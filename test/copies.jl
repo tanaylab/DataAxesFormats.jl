@@ -1378,6 +1378,25 @@ nested_test("copies") do
         end
     end
 
+    # Identical axes are verified by comparing their entries in order, without building a set of each.
+    nested_test("verify_identical_axes") do
+        cell_names = ["c$(index)" for index in 1:100_000]
+        @test add_axis!(source, "cell", cell_names) === nothing
+        @test add_axis!(destination, "cell", copy(cell_names)) === nothing
+        function verify(; allow_missing)
+            return DataAxesFormats.Copies.verify_axis(;
+                destination,
+                destination_axis = "cell",
+                source,
+                source_axis = "cell",
+                allow_missing,
+                what_for = nothing,
+            )
+        end
+        @test verify(; allow_missing = false) == :same
+        @test @allocated(verify(; allow_missing = false)) < 100_000
+    end
+
     # A packed destination is written in column order, so it holds few columns, even when its first column has no source
     # column.
     nested_test("packed_superset") do
@@ -1392,7 +1411,7 @@ nested_test("copies") do
             packed = FilesDaf(path, "w+"; name = "packed!", packed = true)
             @test add_axis!(packed, "gene", gene_names) === nothing
             @test add_axis!(packed, "cell", ["c$(index)" for index in 1:n_cells]) === nothing
-            n_held_blocks = DataAxesFormats.PackedFormat.N_HELD_SHARD_BLOCKS[]
+            DataAxesFormats.PackedFormat.MAX_HELD_SHARD_BLOCKS[] = 0
             @test copy_matrix!(;
                 source,
                 destination = packed,
@@ -1402,7 +1421,7 @@ nested_test("copies") do
                 empty = -1,
                 relayout = false,
             ) === nothing
-            @test DataAxesFormats.PackedFormat.N_HELD_SHARD_BLOCKS[] - n_held_blocks < 20
+            @test DataAxesFormats.PackedFormat.MAX_HELD_SHARD_BLOCKS[] < 20
             @test get_matrix(packed, "gene", "cell", "UMIs"; relayout = false) == hcat(fill(Float32(-1), n_genes), umis)
             return nothing
         end

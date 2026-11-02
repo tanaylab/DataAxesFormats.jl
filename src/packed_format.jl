@@ -2077,9 +2077,9 @@ function grow_buffer!(buffer::Vector{UInt8}, n_bytes::Integer)::Nothing
     return nothing
 end
 
-# The number of blocks of all shards that arrived before their turn and were held, so tests can check that a writer of
-# columns in order holds few.
-const N_HELD_SHARD_BLOCKS = Threads.Atomic{Int}(0)
+# The most blocks that any shard writer held at once, because they arrived before their turn. Tests reset it, to check
+# that a writer of columns in order holds few at a time.
+const MAX_HELD_SHARD_BLOCKS = Threads.Atomic{Int}(0)
 
 # A block of consecutive chunks that arrived before its turn. `bytes` holds their ZIP entries, one after the other, and
 # `entries` their metadata.
@@ -2182,7 +2182,7 @@ function write_shard_block!(
         if first_chunk_index != writer.next_chunk_index
             @assert first_chunk_index > writer.next_chunk_index && !haskey(writer.held_blocks, first_chunk_index)
             writer.held_blocks[first_chunk_index] = HeldShardBlock(scratch.entry[1:n_bytes], copy(scratch.entries))
-            atomic_add!(N_HELD_SHARD_BLOCKS, 1)
+            atomic_max!(MAX_HELD_SHARD_BLOCKS, length(writer.held_blocks))
             return nothing
         end
         block_offset = reserve_shard_block!(writer, first_chunk_index, scratch.entries)
@@ -2948,8 +2948,9 @@ function sparse_matrix_json_bytes(
 end
 
 # The number of consecutive inner chunks [`write_shard_data!`](@ref) encodes and writes as one block. A block takes one
-# loop claim, one hold of the writer's lock and one write, instead of one per chunk.
-const SHARD_WRITE_BLOCK_CHUNKS = 8
+# loop claim, one hold of the writer's lock and one write, instead of one per chunk. At the target chunk size, a block
+# holds about 1 MB before compression. A network disk takes such writes to one file much faster than smaller ones.
+const SHARD_WRITE_BLOCK_CHUNKS = 128
 
 # Write all the inner chunks of `data` to the shard of the `writer`. Blocks of consecutive chunks are encoded in
 # parallel, each into the scratch of its thread, and written in chunk order (see [`write_shard_block!`](@ref)), so the

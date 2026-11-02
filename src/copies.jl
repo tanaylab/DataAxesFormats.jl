@@ -892,18 +892,26 @@ function verify_axis(;
         return :same
     end
 
-    source_entries = Set(axis_vector(source, source_axis))
-    destination_entries = Set(axis_vector(destination, destination_axis))
-
-    if destination_entries == source_entries
+    # The axes are usually identical, which comparing the entries in order finds quickly. Otherwise, the entries of the
+    # source are looked up in the (cached) dictionary of the destination, which also tells subsets apart.
+    source_entries = axis_vector(source, source_axis)
+    destination_entries = axis_vector(destination, destination_axis)
+    if source_entries == destination_entries
         return :same
     end
 
-    if source_entries > destination_entries
+    destination_dict = axis_dict(destination, destination_axis)
+    n_common_entries = count(entry -> haskey(destination_dict, entry), source_entries)
+
+    if n_common_entries == length(source_entries) == length(destination_entries)
+        return :same
+    end
+
+    if n_common_entries == length(destination_entries)
         return :destination_is_subset
     end
 
-    if source_entries < destination_entries
+    if n_common_entries == length(source_entries)
         verify_subset(;
             source_name = source.name,
             source_axis,
