@@ -7,6 +7,11 @@ Copy data between `Daf` data sets.
     is fast. In contrast, copying into a disk-based data set (e.g. using HDF5 or simple files) **will** create a
     duplicate of the data on disk. This is slow. However, both directions will not significantly increase the amount of
     memory allocated by the application.
+
+!!! note
+
+    Each copy holds the write lock of the `destination` and the read lock of the `source` until it is done. Two copies
+    in opposite directions between the same two data sets may deadlock if they run at the same time. Don't do that.
 """
 module Copies
 
@@ -30,12 +35,23 @@ using SparseArrays
 using TanayLabUtilities
 
 import ..Chains.stored_repository_path
-import ..Formats.as_named_matrix
 import ..Formats.as_named_vector
+import ..Formats.with_data_read_lock
 import ..Formats.with_data_write_lock
 import ..Readers.stored_base_daf_links
 import ..Writers.relocated_base_daf_links
 import ..Writers.write_base_daf_links!
+
+# How the entries of a destination axis relate to the entries of a source axis. The `kind` is `:same`,
+# `:destination_is_subset` or `:source_is_subset`. A subset also has the position of each of its entries in the other
+# axis.
+struct AxisRelation
+    kind::Symbol
+    source_index_per_destination_entry::Maybe{Vector{Int}}
+    destination_index_per_source_entry::Maybe{Vector{Int}}
+end
+
+const SAME_AXIS = AxisRelation(:same, nothing, nothing)
 
 """
     copy_scalar(;
@@ -183,7 +199,50 @@ source axis contains entries that do not exist in the target, they are discarded
     overwrite::Bool = false,
     insist::Bool = true,
     packed::Maybe{Bool} = nothing,
-    relation::Maybe{Symbol} = nothing,
+    relation::Maybe{AxisRelation} = nothing,
+)::Nothing
+    with_data_write_lock(destination, "copy_vector! of:", name) do
+        with_data_read_lock(source, "copy_vector! of:", name) do
+            return locked_copy_vector!(;
+                destination,
+                source,
+                axis,
+                name,
+                reaxis,
+                rename,
+                eltype,
+                default,
+                empty,
+                bestify,
+                min_sparse_saving_fraction,
+                overwrite,
+                insist,
+                packed,
+                relation,
+            )
+        end
+    end
+    return nothing
+end
+
+# Copy the vector of `copy_vector!`, while holding the data write lock of the `destination` and the data read lock of
+# the `source`.
+function locked_copy_vector!(;
+    destination::DafWriter,
+    source::DafReader,
+    axis::AbstractString,
+    name::AbstractString,
+    reaxis::Maybe{AbstractString},
+    rename::Maybe{AbstractString},
+    eltype::Maybe{Type{<:StorageScalarBase}},
+    default::Union{StorageScalar, StorageVector, Nothing, UndefInitializer},
+    empty::Maybe{StorageScalar},
+    bestify::Bool,
+    min_sparse_saving_fraction::AbstractFloat,
+    overwrite::Bool,
+    insist::Bool,
+    packed::Maybe{Bool},
+    relation::Maybe{AxisRelation},
 )::Nothing
     reaxis = new_name(reaxis, axis)
     rename = new_name(rename, name)
@@ -202,7 +261,6 @@ source axis contains entries that do not exist in the target, they are discarded
             allow_missing = false,
             what_for,
         )
-        @assert relation !== nothing
     end
 
     value = get_vector(source, axis, name; default)
@@ -210,9 +268,9 @@ source axis contains entries that do not exist in the target, they are discarded
         return nothing
     end
 
-    if relation == :destination_is_subset
-        value = value[axis_vector(destination, reaxis)]
-        relation = :same
+    if relation.kind == :destination_is_subset
+        value = as_named_vector(destination, reaxis, value.array[source_indices(relation, length(value))])
+        relation = SAME_AXIS
     end
 
     concrete_eltype, abstract_eltype = target_types(eltype === nothing ? Base.eltype(value) : eltype)
@@ -232,7 +290,7 @@ source axis contains entries that do not exist in the target, they are discarded
     # Assigned once, so the closures below capture it without a box.
     copied_value = value
 
-    if relation == :same
+    if relation.kind == :same
         if Base.eltype(copied_value) <: abstract_eltype
             set_vector!(destination, reaxis, rename, copied_value; overwrite, packed)
         elseif issparse(copied_value.array)
@@ -261,7 +319,6 @@ source axis contains entries that do not exist in the target, they are discarded
         return nothing
     end
 
-    @assert relation == :source_is_subset
     verify_subset(;
         source_name = source.name,
         source_axis = axis,
@@ -269,23 +326,20 @@ source axis contains entries that do not exist in the target, they are discarded
         destination_axis = reaxis,
         what_for,
     )
+    destination_index_per_source_entry = destination_indices(relation, length(copied_value))
 
-    with_data_write_lock(destination) do
-        if issparse(copied_value.array) || concrete_eltype <: AbstractString
-            dense = Vector{concrete_eltype}(undef, axis_length(destination, reaxis))
-            named = as_named_vector(destination, reaxis, dense)
-            named .= empty
-            named[names(copied_value, 1)] .= copied_value
-            filled_value =
-                issparse(copied_value.array) && !(concrete_eltype <: AbstractString) ? sparse_vector(dense) : dense
-            set_vector!(destination, reaxis, rename, filled_value; overwrite, packed)
-        else
-            empty_dense_vector!(destination, reaxis, rename, concrete_eltype; overwrite, packed) do empty_vector
-                empty_vector .= empty
-                named_vector = Formats.as_named_vector(destination, reaxis, empty_vector)
-                named_vector[names(copied_value, 1)] .= copied_value
-                return nothing
-            end
+    if issparse(copied_value.array) || concrete_eltype <: AbstractString
+        dense = Vector{concrete_eltype}(undef, axis_length(destination, reaxis))
+        dense .= empty
+        dense[destination_index_per_source_entry] .= copied_value.array
+        filled_value =
+            issparse(copied_value.array) && !(concrete_eltype <: AbstractString) ? sparse_vector(dense) : dense
+        set_vector!(destination, reaxis, rename, filled_value; overwrite, packed)
+    else
+        empty_dense_vector!(destination, reaxis, rename, concrete_eltype; overwrite, packed) do empty_vector
+            empty_vector .= empty
+            empty_vector[destination_index_per_source_entry] .= copied_value.array
+            return nothing
         end
     end
 
@@ -353,8 +407,59 @@ axis contains entries that do not exist in the target, they are discarded (not c
     overwrite::Bool = false,
     insist::Bool = true,
     packed::Maybe{Bool} = nothing,
-    rows_relation::Maybe{Symbol} = nothing,
-    columns_relation::Maybe{Symbol} = nothing,
+    rows_relation::Maybe{AxisRelation} = nothing,
+    columns_relation::Maybe{AxisRelation} = nothing,
+)::Nothing
+    with_data_write_lock(destination, "copy_matrix! of:", name) do
+        with_data_read_lock(source, "copy_matrix! of:", name) do
+            return locked_copy_matrix!(;
+                destination,
+                source,
+                rows_axis,
+                columns_axis,
+                name,
+                rows_reaxis,
+                columns_reaxis,
+                rename,
+                eltype,
+                default,
+                empty,
+                bestify,
+                min_sparse_saving_fraction,
+                relayout,
+                overwrite,
+                insist,
+                packed,
+                rows_relation,
+                columns_relation,
+            )
+        end
+    end
+    return nothing
+end
+
+# Copy the matrix of `copy_matrix!`, while holding the data write lock of the `destination` and the data read lock of
+# the `source`.
+function locked_copy_matrix!(;
+    destination::DafWriter,
+    source::DafReader,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+    rows_reaxis::Maybe{AbstractString},
+    columns_reaxis::Maybe{AbstractString},
+    rename::Maybe{AbstractString},
+    eltype::Maybe{Type{<:StorageScalarBase}},
+    default::Union{StorageReal, StorageMatrix, Nothing, UndefInitializer},
+    empty::Maybe{StorageReal},
+    bestify::Bool,
+    min_sparse_saving_fraction::AbstractFloat,
+    relayout::Bool,
+    overwrite::Bool,
+    insist::Bool,
+    packed::Maybe{Bool},
+    rows_relation::Maybe{AxisRelation},
+    columns_relation::Maybe{AxisRelation},
 )::Nothing
     relayout = relayout && rows_axis != columns_axis
     rows_reaxis = new_name(rows_reaxis, rows_axis)
@@ -375,7 +480,6 @@ axis contains entries that do not exist in the target, they are discarded (not c
             allow_missing = false,
             what_for,
         )
-        @assert rows_relation !== nothing
     end
     if columns_relation === nothing
         columns_relation = verify_axis(;
@@ -386,7 +490,6 @@ axis contains entries that do not exist in the target, they are discarded (not c
             allow_missing = false,
             what_for,
         )
-        @assert columns_relation !== nothing
     end
 
     value = get_matrix(source, rows_axis, columns_axis, name; default, relayout)
@@ -399,7 +502,7 @@ axis contains entries that do not exist in the target, they are discarded (not c
     end
 
     if relayout && has_matrix(source, columns_axis, rows_axis, name; relayout = false)
-        copy_matrix!(;
+        copy_matrix!(;  # NOJET
             destination,
             source,
             rows_axis = columns_axis,
@@ -424,13 +527,13 @@ axis contains entries that do not exist in the target, they are discarded (not c
 
         # A subset of the rows of the source reads all its stored values. The copy of the other layout holds just the
         # wanted data, so this layout is its relayout.
-        if rows_relation == :destination_is_subset
+        if rows_relation.kind == :destination_is_subset
             relayout_matrix!(destination, columns_reaxis, rows_reaxis, rename; overwrite, packed)
             return nothing
         end
     end
 
-    if columns_relation == :source_is_subset
+    if columns_relation.kind == :source_is_subset
         verify_subset(;
             source_name = source.name,
             source_axis = columns_axis,
@@ -440,7 +543,7 @@ axis contains entries that do not exist in the target, they are discarded (not c
         )
     end
 
-    if rows_relation == :source_is_subset
+    if rows_relation.kind == :source_is_subset
         verify_subset(;
             source_name = source.name,
             source_axis = rows_axis,
@@ -450,16 +553,17 @@ axis contains entries that do not exist in the target, they are discarded (not c
         )
     end
 
-    if (rows_relation == :destination_is_subset || rows_relation == :same) &&
-       (columns_relation == :destination_is_subset || columns_relation == :same) &&
-       (rows_relation == :destination_is_subset || columns_relation == :destination_is_subset)
-        if columns_relation == :same
-            value = gathered_rows(parent(value), axis_indices(source, rows_axis, axis_vector(destination, rows_reaxis)))
+    if rows_relation.kind != :source_is_subset &&
+       columns_relation.kind != :source_is_subset &&
+       (rows_relation.kind == :destination_is_subset || columns_relation.kind == :destination_is_subset)
+        source_rows_indices = source_indices(rows_relation, size(value, 1))
+        if columns_relation.kind == :same
+            value = gathered_rows(parent(value), source_rows_indices)
         else
-            value = value[axis_vector(destination, rows_reaxis), axis_vector(destination, columns_reaxis)]
+            value = parent(value)[source_rows_indices, source_indices(columns_relation, size(value, 2))]
         end
-        rows_relation = :same
-        columns_relation = :same
+        rows_relation = SAME_AXIS
+        columns_relation = SAME_AXIS
     end
 
     concrete_eltype, _ = target_types(eltype === nothing ? Base.eltype(value) : eltype)
@@ -468,7 +572,7 @@ axis contains entries that do not exist in the target, they are discarded (not c
     copied_value = value
     copied_relayout = relayout
 
-    if rows_relation == :same && columns_relation == :same
+    if rows_relation.kind == :same && columns_relation.kind == :same
         if Base.eltype(copied_value) == concrete_eltype || concrete_eltype <: AbstractString
             set_matrix!(
                 destination,
@@ -515,106 +619,100 @@ axis contains entries that do not exist in the target, they are discarded (not c
         return nothing
     end
 
-    @assert rows_relation == :source_is_subset || columns_relation == :source_is_subset
+    @assert rows_relation.kind == :source_is_subset || columns_relation.kind == :source_is_subset
+    rows_indices = destination_indices(rows_relation, size(copied_value, 1))
+    columns_indices = destination_indices(columns_relation, size(copied_value, 2))
 
-    with_data_write_lock(destination) do
-        if empty == 0 && !(concrete_eltype <: AbstractString)
-            rows_indices = axis_indices(destination, rows_reaxis, names(copied_value, 1))
-            columns_indices = axis_indices(destination, columns_reaxis, names(copied_value, 2))
-            n_rows = axis_length(destination, rows_reaxis)
-            n_columns = axis_length(destination, columns_reaxis)
-            if issparse(copied_value)
-                sparse_value = sparse_matrix_csc(copied_value)
-                embedded = embed_sparse_matrix_in_sparse_matrix(
-                    convert(SparseMatrixCSC{concrete_eltype, Base.eltype(sparse_value.colptr)}, sparse_value);
-                    rows_indices,
-                    n_rows,
-                    columns_indices,
-                    n_columns,
-                )
-            else
-                dense_value = plain_array(copied_value)
-                if Base.eltype(dense_value) != concrete_eltype
-                    dense_value = Matrix{concrete_eltype}(dense_value)
-                end
-                embedded =
-                    embed_dense_matrix_in_sparse_matrix(dense_value; rows_indices, n_rows, columns_indices, n_columns)
+    if empty == 0 && !(concrete_eltype <: AbstractString)
+        n_rows = axis_length(destination, rows_reaxis)
+        n_columns = axis_length(destination, columns_reaxis)
+        if issparse(copied_value)
+            sparse_value = sparse_matrix_csc(copied_value)
+            embedded = embed_sparse_matrix_in_sparse_matrix(
+                convert(SparseMatrixCSC{concrete_eltype, Base.eltype(sparse_value.colptr)}, sparse_value);
+                rows_indices,
+                n_rows,
+                columns_indices,
+                n_columns,
+            )
+        else
+            dense_value = plain_array(copied_value)
+            if Base.eltype(dense_value) != concrete_eltype
+                dense_value = Matrix{concrete_eltype}(dense_value)
             end
+            embedded =
+                embed_dense_matrix_in_sparse_matrix(dense_value; rows_indices, n_rows, columns_indices, n_columns)
+        end
+        set_matrix!(
+            destination,
+            rows_reaxis,
+            columns_reaxis,
+            rename,
+            embedded;
+            overwrite,
+            relayout = copied_relayout,
+            packed,
+        )
+    elseif issparse(copied_value) || concrete_eltype <: AbstractString
+        dense = Matrix{concrete_eltype}(
+            undef,
+            axis_length(destination, rows_reaxis),
+            axis_length(destination, columns_reaxis),
+        )
+        dense .= empty
+        dense[rows_indices, columns_indices] .= parent(copied_value)
+        if concrete_eltype <: AbstractString
+            set_matrix!(  # UNTESTED
+                destination,
+                rows_reaxis,
+                columns_reaxis,
+                rename,
+                dense;
+                overwrite,
+                relayout = copied_relayout,
+                packed,
+            )
+        else
+            sparse = sparse_matrix_csc(dense)
             set_matrix!(
                 destination,
                 rows_reaxis,
                 columns_reaxis,
                 rename,
-                embedded;
+                sparse;
                 overwrite,
                 relayout = copied_relayout,
                 packed,
             )
-        elseif issparse(copied_value) || concrete_eltype <: AbstractString
-            dense = Matrix{concrete_eltype}(
-                undef,
-                axis_length(destination, rows_reaxis),
-                axis_length(destination, columns_reaxis),
-            )
-            named = as_named_matrix(destination, rows_reaxis, columns_reaxis, dense)
-            named .= empty
-            named[names(copied_value, 1), names(copied_value, 2)] .= copied_value
-            if concrete_eltype <: AbstractString
-                set_matrix!(  # UNTESTED
-                    destination,
-                    rows_reaxis,
-                    columns_reaxis,
-                    rename,
-                    dense;
-                    overwrite,
-                    relayout = copied_relayout,
-                    packed,
-                )
-            else
-                sparse = sparse_matrix_csc(dense)
-                set_matrix!(
-                    destination,
-                    rows_reaxis,
-                    columns_reaxis,
-                    rename,
-                    sparse;
-                    overwrite,
-                    relayout = copied_relayout,
-                    packed,
-                )
-            end
-        else
-            empty_dense_matrix!(
-                destination,
-                rows_reaxis,
-                columns_reaxis,
-                rename,
-                concrete_eltype;
-                overwrite,
-                relayout = copied_relayout,
-                packed,
-            ) do empty_matrix
-                # Each column is written once, whole and in order, as a packed destination requires. A destination
-                # column of a source column gets its values. The other destination columns hold only the `empty` value.
-                filled_rows_indices = axis_indices(destination, rows_reaxis, names(copied_value, 1))
-                filled_columns_indices = axis_indices(destination, columns_reaxis, names(copied_value, 2))
-                value_column_per_column = zeros(Int, size(empty_matrix, 2))
-                value_column_per_column[filled_columns_indices] .= 1:length(filled_columns_indices)
-                column_reader_per_thread = new_column_reader_per_thread(parent(copied_value))
-                parallel_loop_wo_rng(1:size(empty_matrix, 2); name = "copy_matrix!") do column_index
-                    fill_column!(empty_matrix, column_index) do column_values
-                        column_values .= empty
-                        value_column = value_column_per_column[column_index]
-                        if value_column > 0
-                            column_values[filled_rows_indices] .=
-                                read_column(column_reader_per_thread[threadid()], value_column)
-                        end
-                        return nothing
+        end
+    else
+        empty_dense_matrix!(
+            destination,
+            rows_reaxis,
+            columns_reaxis,
+            rename,
+            concrete_eltype;
+            overwrite,
+            relayout = copied_relayout,
+            packed,
+        ) do empty_matrix
+            # Each column is written once, whole and in order, as a packed destination requires. A destination column of
+            # a source column gets its values. The other destination columns hold only the `empty` value.
+            value_column_per_column = zeros(Int, size(empty_matrix, 2))
+            value_column_per_column[columns_indices] .= 1:length(columns_indices)
+            column_reader_per_thread = new_column_reader_per_thread(parent(copied_value))
+            parallel_loop_wo_rng(1:size(empty_matrix, 2); name = "copy_matrix!") do column_index
+                fill_column!(empty_matrix, column_index) do column_values
+                    column_values .= empty
+                    value_column = value_column_per_column[column_index]
+                    if value_column > 0
+                        column_values[rows_indices] .= read_column(column_reader_per_thread[threadid()], value_column)
                     end
                     return nothing
                 end
                 return nothing
             end
+            return nothing
         end
     end
 
@@ -672,10 +770,83 @@ which exist in the destination but do not exist in the source. If a tensor matri
     overwrite::Bool = false,
     insist::Bool = true,
     packed::Maybe{Bool} = nothing,
-    rows_relation::Maybe{Symbol} = nothing,
-    columns_relation::Maybe{Symbol} = nothing,
+    rows_relation::Maybe{AxisRelation} = nothing,
+    columns_relation::Maybe{AxisRelation} = nothing,
+)::Nothing
+    with_data_write_lock(destination, "copy_tensor! of:", name) do
+        with_data_read_lock(source, "copy_tensor! of:", name) do
+            return locked_copy_tensor!(;
+                destination,
+                source,
+                main_axis,
+                rows_axis,
+                columns_axis,
+                name,
+                rows_reaxis,
+                columns_reaxis,
+                rename,
+                eltype,
+                empty,
+                bestify,
+                min_sparse_saving_fraction,
+                relayout,
+                overwrite,
+                insist,
+                packed,
+                rows_relation,
+                columns_relation,
+            )
+        end
+    end
+    return nothing
+end
+
+# Copy the tensor of `copy_tensor!`, while holding the data write lock of the `destination` and the data read lock of
+# the `source`.
+function locked_copy_tensor!(;
+    destination::DafWriter,
+    source::DafReader,
+    main_axis::AbstractString,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+    rows_reaxis::Maybe{AbstractString},
+    columns_reaxis::Maybe{AbstractString},
+    rename::Maybe{AbstractString},
+    eltype::Maybe{Type{<:StorageScalarBase}},
+    empty::Maybe{StorageReal},
+    bestify::Bool,
+    min_sparse_saving_fraction::AbstractFloat,
+    relayout::Bool,
+    overwrite::Bool,
+    insist::Bool,
+    packed::Maybe{Bool},
+    rows_relation::Maybe{AxisRelation},
+    columns_relation::Maybe{AxisRelation},
 )::Nothing
     entries = axis_vector(destination, main_axis)
+    if !isempty(entries)
+        if rows_relation === nothing
+            rows_relation = verify_axis(;
+                destination,
+                destination_axis = new_name(rows_reaxis, rows_axis),
+                source,
+                source_axis = rows_axis,
+                allow_missing = false,
+                what_for = nothing,
+            )
+        end
+        if columns_relation === nothing
+            columns_relation = verify_axis(;
+                destination,
+                destination_axis = new_name(columns_reaxis, columns_axis),
+                source,
+                source_axis = columns_axis,
+                allow_missing = false,
+                what_for = nothing,
+            )
+        end
+    end
     for entry in entries
         copy_matrix!(;
             destination,
@@ -770,6 +941,26 @@ it gives a repository holding all its data.
     relayout::Bool = true,
     packed::Maybe{Bool} = nothing,
 )::Nothing
+    with_data_write_lock(destination, "copy_all!") do
+        with_data_read_lock(source, "copy_all!") do
+            return locked_copy_all!(; destination, source, empty, types, overwrite, insist, relayout, packed)
+        end
+    end
+    return nothing
+end
+
+# Copy the data of `copy_all!`, while holding the data write lock of the `destination` and the data read lock of the
+# `source`.
+function locked_copy_all!(;
+    destination::DafWriter,
+    source::DafReader,
+    empty::Maybe{EmptyData},
+    types::Maybe{DataTypes},
+    overwrite::Bool,
+    insist::Bool,
+    relayout::Bool,
+    packed::Maybe{Bool},
+)::Nothing
     empty = pairs_as_dict(empty)
     types = pairs_as_dict(types)
 
@@ -861,12 +1052,30 @@ function expand_tensors(;
     return new_data
 end
 
+# The indices in the source axis of the `n_entries` entries of the destination axis, which is the same or a subset.
+function source_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{Int}
+    if relation.kind == :same
+        return 1:n_entries
+    end
+    @assert relation.kind == :destination_is_subset
+    return relation.source_index_per_destination_entry::Vector{Int}
+end
+
+# The indices in the destination axis of the `n_entries` entries of the source axis, which is the same or a subset.
+function destination_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{Int}
+    if relation.kind == :same
+        return 1:n_entries
+    end
+    @assert relation.kind == :source_is_subset
+    return relation.destination_index_per_source_entry::Vector{Int}
+end
+
 function verify_axes(;
     destination::DafWriter,
     source::DafReader,
     what_for::Maybe{AbstractString},
-)::Dict{AbstractString, Symbol}
-    axis_relations = Dict{AbstractString, Symbol}()
+)::Dict{AbstractString, AxisRelation}
+    axis_relations = Dict{AbstractString, AxisRelation}()
     for axis in axes_set(source)
         axis_relations[axis] = verify_axis(;
             destination,
@@ -887,9 +1096,9 @@ function verify_axis(;
     source_axis::AbstractString,
     allow_missing::Bool,
     what_for::Maybe{AbstractString},
-)::Maybe{Symbol}
+)::AxisRelation
     if allow_missing && !has_axis(destination, destination_axis)
-        return :same
+        return SAME_AXIS
     end
 
     # The axes are usually identical, which comparing the entries in order finds quickly. Otherwise, the entries of the
@@ -897,18 +1106,20 @@ function verify_axis(;
     source_entries = axis_vector(source, source_axis)
     destination_entries = axis_vector(destination, destination_axis)
     if source_entries == destination_entries
-        return :same
+        return SAME_AXIS
     end
 
-    destination_dict = axis_dict(destination, destination_axis)
-    n_common_entries = count(entry -> haskey(destination_dict, entry), source_entries)
+    destination_index_per_source_entry =
+        axis_indices(destination, destination_axis, source_entries; allow_empty = true, allow_missing = true)
+    n_common_entries = count(!iszero, destination_index_per_source_entry)
 
     if n_common_entries == length(source_entries) == length(destination_entries)
-        return :same
+        return SAME_AXIS
     end
 
     if n_common_entries == length(destination_entries)
-        return :destination_is_subset
+        source_index_per_destination_entry = inverse_indices(destination_index_per_source_entry, n_common_entries)
+        return AxisRelation(:destination_is_subset, source_index_per_destination_entry, nothing)
     end
 
     if n_common_entries == length(source_entries)
@@ -919,7 +1130,7 @@ function verify_axis(;
             destination_axis,
             what_for,
         )
-        return :source_is_subset
+        return AxisRelation(:source_is_subset, nothing, destination_index_per_source_entry)
     end
 
     return error(chomp("""
@@ -928,6 +1139,18 @@ function verify_axis(;
                  and the axis: $(destination_axis)
                  of the target daf data: $(destination.name)
                  """))
+end
+
+# Given the index of each entry of one axis in another (zero if it isn't there), the index in the first axis of each of
+# the `n_entries` entries of the other.
+function inverse_indices(indices::AbstractVector{<:Integer}, n_entries::Integer)::Vector{Int}
+    inverse = Vector{Int}(undef, n_entries)
+    for (index, other_index) in enumerate(indices)
+        if other_index > 0
+            inverse[other_index] = index
+        end
+    end
+    return inverse
 end
 
 function verify_subset(;
@@ -1001,7 +1224,7 @@ end
 function copy_vectors(;
     destination::DafWriter,
     source::DafReader,
-    axis_relations::Dict{AbstractString, Symbol},
+    axis_relations::Dict{AbstractString, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
     overwrite::Bool,
@@ -1039,7 +1262,7 @@ end
 function copy_matrices(;
     destination::DafWriter,
     source::DafReader,
-    axis_relations::Dict{AbstractString, Symbol},
+    axis_relations::Dict{AbstractString, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
     overwrite::Bool,
@@ -1052,7 +1275,7 @@ function copy_matrices(;
             if !relayout || columns_axis >= rows_axis
                 for name in matrices_set(source, rows_axis, columns_axis; relayout)
                     if name[1] != '/'
-                        copy_single_matrix(;  # NOJET
+                        copy_single_matrix(;
                             destination,
                             source,
                             empty,
@@ -1077,7 +1300,7 @@ end
 function ensure_tensors(;
     destination::DafWriter,
     source::DafReader,
-    axis_relations::Dict{AbstractString, Symbol},
+    axis_relations::Dict{AbstractString, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
     overwrite::Bool,
@@ -1119,9 +1342,9 @@ function copy_single_matrix(;
     overwrite::Bool,
     insist::Bool,
     rows_axis::AbstractString,
-    rows_relation::Symbol,
+    rows_relation::AxisRelation,
     columns_axis::AbstractString,
-    columns_relation::Symbol,
+    columns_relation::AxisRelation,
     name::AbstractString,
     relayout::Bool,
     is_packed::Maybe{Bool},

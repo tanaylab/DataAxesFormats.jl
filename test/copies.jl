@@ -1393,8 +1393,114 @@ nested_test("copies") do
                 what_for = nothing,
             )
         end
-        @test verify(; allow_missing = false) == :same
+        @test verify(; allow_missing = false).kind == :same
         @test @allocated(verify(; allow_missing = false)) < 100_000
+    end
+
+    # A tensor copy verifies the axes once for all its matrices.
+    nested_test("subset_tensor_copies") do
+        cell_names = ["c$(index)" for index in 1:100_000]
+        add_axis!(source, "cell", cell_names)
+        add_axis!(destination, "cell", cell_names[1:2:end])
+        for daf in (source, destination)
+            add_axis!(daf, "gene", ["g1", "g2"])
+            add_axis!(daf, "batch", ["b$(index)" for index in 1:10])
+        end
+        for index in 1:10
+            umis = Float32.(hcat(1:100_000, 1:100_000)) .* index
+            set_matrix!(source, "cell", "gene", "b$(index)_UMIs", umis; relayout = false)
+        end
+        function copy_umis()::Nothing
+            return copy_tensor!(;
+                destination,
+                source,
+                main_axis = "batch",
+                rows_axis = "cell",
+                columns_axis = "gene",
+                name = "UMIs",
+                relayout = false,
+                overwrite = true,
+            )
+        end
+        copy_umis()
+        @test get_matrix(destination, "cell", "gene", "b3_UMIs") == Float32.(hcat(1:2:100_000, 1:2:100_000)) .* 3
+        @test @allocated(copy_umis()) < 7_000_000
+    end
+
+    # Given the relations of the axes, a copy between an axis and its subset doesn't look up the entry names.
+    nested_test("subset_copies") do
+        cell_names = ["c$(index)" for index in 1:100_000]
+        add_axis!(source, "gene", ["g1", "g2"])
+        add_axis!(destination, "gene", ["g1", "g2"])
+
+        function verify(axis::AbstractString)
+            return DataAxesFormats.Copies.verify_axis(;
+                destination,
+                destination_axis = axis,
+                source,
+                source_axis = axis,
+                allow_missing = false,
+                what_for = nothing,
+            )
+        end
+
+        function measure_copies()::Tuple{Int, Int}
+            n_cells = axis_length(source, "cell")
+            set_vector!(source, "cell", "value", Float32.(1:n_cells))
+            set_matrix!(source, "cell", "gene", "UMIs", Float32.(hcat(1:n_cells, 1:n_cells)); relayout = false)
+            cells_relation = verify("cell")
+            genes_relation = verify("gene")
+            function copy_value()::Nothing
+                return copy_vector!(;
+                    destination,
+                    source,
+                    axis = "cell",
+                    name = "value",
+                    empty = 0,
+                    overwrite = true,
+                    relation = cells_relation,
+                )
+            end
+            function copy_umis()::Nothing
+                return copy_matrix!(;
+                    destination,
+                    source,
+                    rows_axis = "cell",
+                    columns_axis = "gene",
+                    name = "UMIs",
+                    empty = 0,
+                    relayout = false,
+                    overwrite = true,
+                    rows_relation = cells_relation,
+                    columns_relation = genes_relation,
+                )
+            end
+            copy_value()
+            copy_umis()
+            return (@allocated(copy_value()), @allocated(copy_umis()))
+        end
+
+        nested_test("destination_is_subset") do
+            add_axis!(source, "cell", cell_names)
+            add_axis!(destination, "cell", cell_names[1:2:end])
+            n_vector_bytes, n_matrix_bytes = measure_copies()
+            @test get_vector(destination, "cell", "value") == Float32.(1:2:100_000)
+            @test get_matrix(destination, "cell", "gene", "UMIs") == Float32.(hcat(1:2:100_000, 1:2:100_000))
+            @test n_vector_bytes < 1_000_000
+            @test n_matrix_bytes < 600_000
+        end
+
+        nested_test("source_is_subset") do
+            add_axis!(source, "cell", cell_names[1:2:end])
+            add_axis!(destination, "cell", cell_names)
+            n_vector_bytes, n_matrix_bytes = measure_copies()
+            expected = zeros(Float32, 100_000)
+            expected[1:2:end] .= 1:50_000
+            @test get_vector(destination, "cell", "value") == expected
+            @test get_matrix(destination, "cell", "gene", "UMIs") == hcat(expected, expected)
+            @test n_vector_bytes < 1_000_000
+            @test n_matrix_bytes < 1_500_000
+        end
     end
 
     # A packed destination is written in column order, so it holds few columns, even when its first column has no source
