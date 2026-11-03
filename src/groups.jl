@@ -75,16 +75,28 @@ end
 
 """
     collect_group_members(
-        group_indices::AbstractVector{T},
+        group_indices::AbstractVector{T};
+        n_groups::Maybe{Integer} = nothing,
     )::Vector{Vector{T}} where {T <: Integer}
 
 Given an array `group_indices` which assigns each entry of some axis to a non-negative group index (with zero
 meaning "no group"), where the group indices are compact (in the range `1...N`), return a vector of vectors,
 one for each group, containing the (sorted) indices of the entries of the group.
+
+If `n_groups` is specified, the result has this many groups, even if the last ones have no entries. The group indices
+must not exceed it.
 """
-function collect_group_members(group_indices::AbstractVector{T})::Vector{Vector{T}} where {T <: Integer}
-    entries_of_groups = Vector{Vector{T}}()
+function collect_group_members(
+    group_indices::AbstractVector{T};
+    n_groups::Maybe{Integer} = nothing,
+)::Vector{Vector{T}} where {T <: Integer}
+    if n_groups === nothing
+        entries_of_groups = Vector{Vector{T}}()
+    else
+        entries_of_groups = [Vector{T}() for _ in 1:n_groups]
+    end
     for (entry_index, group_index) in enumerate(group_indices)
+        @assert n_groups === nothing || group_index <= n_groups
         if group_index != 0
             while length(entries_of_groups) < group_index
                 push!(entries_of_groups, Vector{T}())
