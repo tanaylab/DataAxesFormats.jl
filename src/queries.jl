@@ -75,6 +75,7 @@ import ..Formats.CacheKey
 import ..Formats.CachedQuery
 import ..Operations.compute_grouped_columns_reduction!
 import ..Operations.is_column_streamable
+import ..Readers.do_keys_match
 import ..Readers.require_axis
 import ..Readers.require_matrix
 import ..Readers.require_scalar
@@ -3448,7 +3449,9 @@ function looked_up_vector_values(
     named_lookup_values::NamedVector,
 )::AbstractVector
     if vector_state.pending_final_values === nothing && vector_state.is_complete_property_axis
-        @assert axis_vector(query_state.daf, vector_state.property_axis_name) == vector_state.vector_values  # NOJET
+        property_axis_entries = axis_vector(query_state.daf, vector_state.property_axis_name)  # NOJET
+        @assert property_axis_entries === vector_state.vector_values ||
+                property_axis_entries == vector_state.vector_values
         return named_lookup_values.array
     end
 
@@ -5823,7 +5826,7 @@ function get_frame(
         end
         column_query = full_vector_query(axis_query, column_query, column_name)
         vector = get_query(daf, column_query; cache)
-        if !(vector isa StorageVector) || !(vector isa NamedArray) || names(vector, 1) != names_of_rows
+        if !(vector isa StorageVector) || !(vector isa NamedArray) || !do_keys_match(vector.dicts[1], names_of_rows)
             error(chomp("""
                         invalid column query: $(column_query)
                         for the axis query: $(axis_query)

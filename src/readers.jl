@@ -710,8 +710,7 @@ function get_vector(
         if name == "name" || name == "index"
             values = Formats.get_axis_vector_through_cache(daf, axis)
             if name == "index"
-                dictionary = Formats.get_axis_dict_through_cache(daf, axis)
-                values = getindex.(Ref(dictionary), values)
+                values = 1:length(values)
             end
             vector = Formats.as_named_vector(daf, axis, values)
             @debug (
@@ -1720,6 +1719,11 @@ function collect_tensors(
 
     all_axes = axes_set(daf)
     all_matrices = matrices_set(daf, rows_axis, columns_axis; relayout = false, tensors = false)
+
+    # Only a matrix name with a `_` can be a tensor matrix. Otherwise, there's no need for the axis dictionaries.
+    if !any(matrix_name -> occursin('_', matrix_name), all_matrices)
+        return nothing
+    end
 
     for tensor_axis in all_axes
         tensor_axis_entries_set = keys(axis_dict(daf, tensor_axis))

@@ -1620,6 +1620,15 @@ nested_test("queries") do
     end
 
     nested_test("dataframes") do
+        # Checking the entry names of each column doesn't copy them.
+        nested_test("large") do
+            add_axis!(daf, "cell", ["c$(index)" for index in 1:100_000])
+            set_vector!(daf, "cell", "value", zeros(Float32, 100_000))
+            set_vector!(daf, "cell", "other", zeros(Float32, 100_000))
+            get_frame(daf, "cell", ["value", "other"])
+            @test @allocated(get_frame(daf, "cell", ["value", "other"])) < 1_500_000
+        end
+
         nested_test("simple") do
             add_axis!(daf, "cell", ["A", "B"])
             set_vector!(daf, "cell", "is_doublet", [true, false])

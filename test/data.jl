@@ -3833,6 +3833,29 @@ nested_test("data") do
         @test @allocated(set_vector!(daf, "cell", "value", vector; overwrite = true)) < 100_000
     end
 
+    # Listing the matrices doesn't build the axis dictionaries, unless a matrix name may be a tensor matrix.
+    nested_test("matrices_without_tensors") do
+        mktempdir() do path
+            writer = FilesDaf(path * "/daf", "w+"; name = "files!")
+            add_axis!(writer, "cell", ["c$(index)" for index in 1:100_000])
+            add_axis!(writer, "gene", ["g1", "g2"])
+            set_matrix!(writer, "cell", "gene", "UMIs", zeros(Float32, 100_000, 2); relayout = false)
+            matrices_set(FilesDaf(path * "/daf", "r"; name = "warm!"), "cell", "gene")
+            reader = FilesDaf(path * "/daf", "r"; name = "files!")
+            @test @allocated(matrices_set(reader, "cell", "gene")) < 1_000_000
+            @test matrices_set(reader, "cell", "gene") == Set(["UMIs"])
+            return nothing
+        end
+    end
+
+    # The index vector of an axis doesn't look up its entries.
+    nested_test("index_vector") do
+        daf = MemoryDaf(; name = "memory!")
+        add_axis!(daf, "cell", ["c$(index)" for index in 1:100_000])
+        @test get_vector(daf, "cell", "index") == 1:100_000
+        @test @allocated(get_vector(daf, "cell", "index")) < 100_000
+    end
+
     # Adding an axis caches the dictionary built while checking that its entries are unique.
     nested_test("add_axis_dict") do
         cell_names = ["c$(index)" for index in 1:100_000]
