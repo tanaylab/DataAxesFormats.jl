@@ -13,6 +13,7 @@ using TanayLabUtilities
 export collect_group_members
 export compact_groups!
 export group_names
+export members_of_groups
 
 """
     group_names(
@@ -105,6 +106,39 @@ function collect_group_members(
         end
     end
     return entries_of_groups
+end
+
+"""
+    members_of_groups(
+        members_per_group::AbstractVector{<:AbstractVector{T}},
+        is_selected_per_group::AbstractVector{Bool},
+    )::Vector{T} where {T <: Integer}
+
+Given the (sorted) members of each group, as returned by [`collect_group_members`](@ref), return the (sorted) members of
+the selected groups.
+"""
+function members_of_groups(
+    members_per_group::AbstractVector{<:AbstractVector{T}},
+    is_selected_per_group::AbstractVector{Bool},
+)::Vector{T} where {T <: Integer}
+    @assert length(is_selected_per_group) == length(members_per_group)
+    n_members = 0
+    for (members, is_selected) in zip(members_per_group, is_selected_per_group)
+        if is_selected
+            n_members += length(members)
+        end
+    end
+
+    selected_members = Vector{T}(undef, n_members)
+    n_collected = 0
+    for (members, is_selected) in zip(members_per_group, is_selected_per_group)
+        if is_selected
+            selected_members[(n_collected + 1):(n_collected + length(members))] .= members
+            n_collected += length(members)
+        end
+    end
+
+    return sort!(selected_members)
 end
 
 end # module
