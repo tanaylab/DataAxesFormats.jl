@@ -703,7 +703,7 @@ function get_vector(
         if default isa StorageVector
             require_axis_length(daf, length(default), "default for the vector: $(name)", axis)
             if default isa NamedVector
-                require_axis_names(daf, axis, "entry names of the: default", names(default, 1))
+                require_axis_names(daf, axis, "entry names of the: default", default.dicts[1])
             end
         end
 
@@ -1080,8 +1080,8 @@ function get_matrix(
                 columns_axis,
             )
             if default isa NamedMatrix
-                require_axis_names(daf, rows_axis, "row names of the: default", names(default, 1))
-                require_axis_names(daf, columns_axis, "column names of the: default", names(default, 2))
+                require_axis_names(daf, rows_axis, "row names of the: default", default.dicts[1])
+                require_axis_names(daf, columns_axis, "column names of the: default", default.dicts[2])
             end
         end
 
@@ -1250,17 +1250,29 @@ function require_axis_names(
     daf::DafReader,
     axis::AbstractString,
     what::AbstractString,
-    names::AbstractVector{<:AbstractString},
+    names_dict::AbstractDict{<:AbstractString},
 )::Nothing
     @assert Formats.has_data_read_lock(daf)
-    expected_names = axis_vector(daf, axis)
-    if names != expected_names
+    if names_dict !== Formats.cached_axis_dict(daf, axis) && !do_keys_match(names_dict, axis_vector(daf, axis))
         error(chomp("""
                     $(what)
                     mismatch the entry names of the axis: $(axis)
                     in the daf data: $(daf.name)
                     """))
     end
+end
+
+# Whether the keys of the `dict`, in their order, are the `names`. This doesn't copy the keys.
+function do_keys_match(dict::AbstractDict{<:AbstractString}, names::AbstractVector{<:AbstractString})::Bool
+    if length(dict) != length(names)
+        return false
+    end
+    for (index, name) in enumerate(keys(dict))
+        if name != names[index]
+            return false
+        end
+    end
+    return true
 end
 
 """

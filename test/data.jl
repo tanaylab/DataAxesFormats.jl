@@ -3761,6 +3761,97 @@ nested_test("data") do
         return nothing
     end
 
+    # Checking the names of a named vector or matrix doesn't copy them.
+    nested_test("named_writes") do
+        daf = MemoryDaf(; name = "memory!")
+        cell_names = ["c$(index)" for index in 1:100_000]
+        add_axis!(daf, "cell", cell_names)
+        add_axis!(daf, "gene", ["g1", "g2"])
+
+        nested_test("vector") do
+            set_vector!(daf, "cell", "base", zeros(Float32, 100_000))
+            nested_test("own") do
+                vector = NamedArray(zeros(Float32, 100_000); names = (cell_names,), dimnames = ("cell",))
+                @test set_vector!(daf, "cell", "copy", vector) === nothing
+                @test @allocated(set_vector!(daf, "cell", "copy", vector; overwrite = true)) < 100_000
+            end
+            nested_test("cached") do
+                vector = get_vector(daf, "cell", "base")
+                @test set_vector!(daf, "cell", "copy", vector) === nothing
+                @test @allocated(set_vector!(daf, "cell", "copy", vector; overwrite = true)) < 100_000
+            end
+            nested_test("chain") do
+                chain = chain_writer([daf]; name = "chain!")
+                vector = get_vector(chain, "cell", "base")
+                @test set_vector!(chain, "cell", "copy", vector) === nothing
+                @test @allocated(set_vector!(chain, "cell", "copy", vector; overwrite = true)) < 100_000
+            end
+            nested_test("view") do
+                nested_test("identity") do
+                    view = viewer(daf; axes = ["cell" => "="], data = [VIEW_ALL_VECTORS])
+                    default = get_vector(view, "cell", "base")
+                    @test get_vector(view, "cell", "missing"; default) == default
+                end
+                nested_test("masked") do
+                    set_vector!(daf, "cell", "is_kept", [index <= 10 for index in 1:100_000])
+                    view = viewer(daf; axes = ["cell" => "@ cell [ is_kept ]"], data = [VIEW_ALL_VECTORS])
+                    default = get_vector(view, "cell", "base")
+                    @test get_vector(view, "cell", "missing"; default) == default
+                end
+            end
+        end
+
+        nested_test("matrix") do
+            set_matrix!(daf, "cell", "gene", "base", zeros(Float32, 100_000, 2); relayout = false)
+            nested_test("own") do
+                matrix = NamedArray(
+                    zeros(Float32, 100_000, 2);
+                    names = (cell_names, ["g1", "g2"]),
+                    dimnames = ("cell", "gene"),
+                )
+                @test set_matrix!(daf, "cell", "gene", "copy", matrix; relayout = false) === nothing
+                n_bytes =
+                    @allocated(set_matrix!(daf, "cell", "gene", "copy", matrix; overwrite = true, relayout = false))
+                @test n_bytes < 100_000
+            end
+            nested_test("cached") do
+                matrix = get_matrix(daf, "cell", "gene", "base")
+                @test set_matrix!(daf, "cell", "gene", "copy", matrix; relayout = false) === nothing
+                n_bytes =
+                    @allocated(set_matrix!(daf, "cell", "gene", "copy", matrix; overwrite = true, relayout = false))
+                @test n_bytes < 100_000
+            end
+        end
+    end
+
+    # Writing a vector of `String` doesn't copy it.
+    nested_test("string_writes") do
+        daf = MemoryDaf(; name = "memory!")
+        add_axis!(daf, "cell", ["c$(index)" for index in 1:100_000])
+        vector = ["v$(index)" for index in 1:100_000]
+        @test set_vector!(daf, "cell", "value", vector) === nothing
+        @test @allocated(set_vector!(daf, "cell", "value", vector; overwrite = true)) < 100_000
+    end
+
+    # Adding an axis caches the dictionary built while checking that its entries are unique.
+    nested_test("add_axis_dict") do
+        cell_names = ["c$(index)" for index in 1:100_000]
+        nested_test("memory") do
+            daf = MemoryDaf(; name = "memory!")
+            add_axis!(daf, "warm", ["w"])
+            axis_dict(daf, "warm")
+            add_axis!(daf, "cell", cell_names)
+            @test @allocated(axis_dict(daf, "cell")) < 100_000
+        end
+        nested_test("chain") do
+            chain = chain_writer([MemoryDaf(; name = "memory!")]; name = "chain!")
+            add_axis!(chain, "warm", ["w"])
+            axis_dict(chain, "warm")
+            add_axis!(chain, "cell", cell_names)
+            @test @allocated(axis_dict(chain, "cell")) < 100_000
+        end
+    end
+
     nested_test("contract") do
         daf = MemoryDaf(; name = "memory!")
         contract = Contract(;

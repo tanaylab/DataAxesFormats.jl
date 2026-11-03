@@ -1220,6 +1220,18 @@ function Formats.get_axis_dict_through_cache(
     @assert false
 end
 
+function Formats.cached_axis_dict(
+    chain::AnyChain,
+    axis::AbstractString,
+)::Maybe{AbstractDict{<:AbstractString, <:Integer}}
+    for daf in reverse(chain.dafs)
+        if Formats.format_has_axis(daf, axis; for_change = false)
+            return Formats.cached_axis_dict(daf, axis)
+        end
+    end
+    @assert false
+end
+
 function Formats.cache_scalar!(
     chain::WriteChain,
     name::AbstractString,
@@ -1238,6 +1250,15 @@ function Formats.cache_vector!(
     cache_group::Maybe{Formats.CacheGroup},
 )::Nothing
     Formats.cache_vector!(chain.daf, axis, name, vector, cache_group)
+    return nothing
+end
+
+function Formats.cache_axis_dict!(
+    chain::WriteChain,
+    axis::AbstractString,
+    dict::AbstractDict{<:AbstractString, <:Integer},
+)::Nothing
+    Formats.cache_axis_dict!(chain.daf, axis, dict)
     return nothing
 end
 

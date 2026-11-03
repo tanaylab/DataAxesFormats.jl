@@ -262,12 +262,14 @@ function add_axis!(
 
         require_no_axis(daf, axis; for_change = true)
 
-        if !allunique(entries)
+        entries_dict = Formats.names_dict_if_unique(entries)
+        if entries_dict === nothing
             error("non-unique entries for new axis: $(axis)\nin the daf data: $(daf.name)")
         end
 
         Formats.invalidate_cached!(daf, Formats.axes_set_cache_key())
         Formats.format_add_axis!(daf, axis, entries)
+        Formats.cache_axis_dict!(daf, axis, entries_dict)
 
         # Formats.assert_valid_cache(daf)
         return nothing
@@ -423,9 +425,8 @@ function locked_set_vector!(
 
     if vector isa StorageVector
         require_axis_length(daf, length(vector), "vector: $(name)", axis)
-        require_axis_length(daf, length(vector), "vector: $(name)", axis)
         if vector isa NamedVector
-            require_axis_names(daf, axis, "entry names of the: vector", names(vector, 1))
+            require_axis_names(daf, axis, "entry names of the: vector", vector.dicts[1])
         end
         vector = canonical_array(vector)
         if eltype === nothing
@@ -450,9 +451,7 @@ function locked_set_vector!(
     end
 
     update_before_set_vector(daf, axis, name)
-    if occursin("Chain", "$(brief(daf))")
-    end
-    if Base.eltype(vector) <: AbstractString
+    if Base.eltype(vector) <: AbstractString && !(vector isa Vector{String})
         vector = String.(vector)
     end
     Formats.format_set_vector!(daf, axis, name, vector, resolve_packed(packed, daf))
@@ -879,8 +878,8 @@ function locked_set_matrix!(
         require_axis_length(daf, size(matrix, Rows), "rows of the matrix: $(name)", rows_axis)
         require_axis_length(daf, size(matrix, Columns), "columns of the matrix: $(name)", columns_axis)
         if matrix isa NamedMatrix
-            require_axis_names(daf, rows_axis, "row names of the: matrix", names(matrix, 1))
-            require_axis_names(daf, columns_axis, "column names of the: matrix", names(matrix, 2))
+            require_axis_names(daf, rows_axis, "row names of the: matrix", matrix.dicts[1])
+            require_axis_names(daf, columns_axis, "column names of the: matrix", matrix.dicts[2])
         end
         matrix = canonical_array(matrix)
         if eltype === nothing

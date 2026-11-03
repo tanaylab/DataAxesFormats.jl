@@ -1264,12 +1264,21 @@ end
 # `AbstractString` so that lookups accept any string type; if it were the concrete type of `names` (for memory-mapped
 # data, a zero-copy `SubString{StringView{...}}`), `NamedArray` would only accept that exact type as a lookup key.
 function names_dict(names::AbstractVector{<:AbstractString})::OrderedDict{AbstractString, Int}
+    dict = names_dict_if_unique(names)
+    dict === nothing && error("Cannot have duplicated names for indices")
+    return dict
+end
+
+# Like `names_dict`, but returns `nothing` if some of the `names` repeat.
+function names_dict_if_unique(names::AbstractVector{<:AbstractString})::Maybe{OrderedDict{AbstractString, Int}}
     dict = OrderedDict{AbstractString, Int}()
     sizehint!(dict, length(names))
     for (index, name) in enumerate(names)
         dict[name] = index
     end
-    length(dict) == length(names) || error("Cannot have duplicated names for indices")
+    if length(dict) != length(names)
+        return nothing
+    end
     return dict
 end
 
@@ -1281,6 +1290,24 @@ function get_axis_dict_through_cache(
         names = get_axis_vector_through_cache(format, axis)
         return (names_dict(names), MemoryData)
     end
+end
+
+# Cache the `dict` of an `axis`, which `names_dict` built from its entries.
+function cache_axis_dict!(
+    format::FormatReader,
+    axis::AbstractString,
+    dict::AbstractDict{<:AbstractString, <:Integer},
+)::Nothing
+    set_in_cache!(format, axis_dict_cache_key(axis), dict, MemoryData)
+    return nothing
+end
+
+# The cached dictionary of the `axis`, or `nothing` if it isn't cached. This never builds it.
+function cached_axis_dict(format::FormatReader, axis::AbstractString)::Maybe{AbstractDict{<:AbstractString, <:Integer}}
+    cache_entry = with_cache_read_lock(format, "for cached_axis_dict:", axis) do
+        return get(format.internal.cache, axis_dict_cache_key(axis), nothing)
+    end
+    return result_from_cache(cache_entry)::Maybe{AbstractDict{<:AbstractString, <:Integer}}
 end
 
 function get_vector_through_cache(format::FormatReader, axis::AbstractString, name::AbstractString)::NamedArray

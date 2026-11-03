@@ -617,6 +617,15 @@ function Formats.get_axis_dict_through_cache(
     end
 end
 
+function Formats.cached_axis_dict(view::DafView, axis::AbstractString)::Maybe{AbstractDict{<:AbstractString, <:Integer}}
+    if is_identity_axis(view, axis)
+        return Formats.cached_axis_dict(view.daf, axis)
+    else
+        cached = Formats.valid_result_from_cache(view, Formats.axis_dict_cache_key(axis))
+        return cached::Maybe{AbstractDict{<:AbstractString, <:Integer}}
+    end
+end
+
 # The version of a property or a names set of a view is derived from the base daf. The view keeps a counter per key,
 # and the signature it last saw: for a property, its base query and the versions of the query dependencies; for a names
 # set, its names. The counter is incremented whenever the signature changes. The results of queries run on the view
