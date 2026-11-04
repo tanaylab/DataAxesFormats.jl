@@ -710,7 +710,7 @@ function get_vector(
         if name == "name" || name == "index"
             values = Formats.get_axis_vector_through_cache(daf, axis)
             if name == "index"
-                values = 1:length(values)
+                values = UnitRange{Formats.smallest_unsigned_type(length(values))}(1, length(values))
             end
             vector = Formats.as_named_vector(daf, axis, values)
             @debug (
@@ -777,7 +777,8 @@ end
     vector_metadata(daf::DafReader, axis::AbstractString, name::AbstractString)::PropertyMetadata
 
 Get the [`PropertyMetadata`](@ref) of the vector property with some `name` for some `axis` in `daf`, without reading its
-data. The special property `name` is a dense `String` vector. The special property `index` is a dense `Int64` vector.
+data. The special property `name` is a dense `String` vector. The special property `index` is a dense vector of the
+smallest unsigned integer type that holds the axis length.
 
 This first verifies the `axis` exists in `daf`, and that the `name` vector exists for it.
 
@@ -795,7 +796,8 @@ function vector_metadata(daf::DafReader, axis::AbstractString, name::AbstractStr
         if name == "name"
             result = PropertyMetadata(String, false, nothing, nothing, false)
         elseif name == "index"
-            result = PropertyMetadata(Int64, false, nothing, nothing, false)
+            index_type = Formats.smallest_unsigned_type(Formats.format_axis_length(daf, axis))
+            result = PropertyMetadata(index_type, false, nothing, nothing, false)
         else
             require_vector(daf, axis, name)
             result = Formats.format_vector_metadata(daf, axis, name)

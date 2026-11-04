@@ -4652,12 +4652,7 @@ function count_by_values(
     @assert length(rows_values.vector_values) == length(columns_values.vector_values)
     n_values = length(rows_values.vector_values)
 
-    matrix_type = UInt64
-    for type in (UInt32, UInt16, UInt8)
-        if n_values <= typemax(type)
-            matrix_type = type
-        end
-    end
+    matrix_type = Formats.smallest_unsigned_type(n_values)
 
     n_rows = length(rows_axis.vector_values)
     n_columns = length(columns_axis.vector_values)

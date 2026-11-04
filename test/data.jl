@@ -3848,12 +3848,23 @@ nested_test("data") do
         end
     end
 
-    # The index vector of an axis doesn't look up its entries.
+    # The index vector of an axis doesn't look up its entries, and has the smallest unsigned type that holds them.
     nested_test("index_vector") do
         daf = MemoryDaf(; name = "memory!")
         add_axis!(daf, "cell", ["c$(index)" for index in 1:100_000])
+        add_axis!(daf, "metacell", ["m$(index)" for index in 1:300])
+        add_axis!(daf, "type", ["t$(index)" for index in 1:3])
+        set_vector!(daf, "cell", "metacell", ["m$(1 + index % 300)" for index in 1:100_000])
+        set_vector!(daf, "metacell", "type", ["t$(1 + index % 3)" for index in 1:300])
         @test get_vector(daf, "cell", "index") == 1:100_000
         @test @allocated(get_vector(daf, "cell", "index")) < 100_000
+        @test eltype(get_vector(daf, "cell", "index")) == UInt32
+        @test eltype(get_vector(daf, "metacell", "index")) == UInt16
+        @test eltype(get_vector(daf, "type", "index")) == UInt8
+        @test vector_metadata(daf, "cell", "index").eltype == UInt32
+        @test eltype(daf["@ cell : metacell : index"]) == UInt16
+        @test eltype(daf["@ cell : metacell : type : index"]) == UInt8
+        @test daf["@ cell : metacell : type : index"] == [1 + (1 + index % 300) % 3 for index in 1:100_000]
     end
 
     # Adding an axis caches the dictionary built while checking that its entries are unique.
