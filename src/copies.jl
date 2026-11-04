@@ -1105,7 +1105,7 @@ function verify_axis(;
     # source are looked up in the (cached) dictionary of the destination, which also tells subsets apart.
     source_entries = axis_vector(source, source_axis)
     destination_entries = axis_vector(destination, destination_axis)
-    if source_entries == destination_entries
+    if is_equal_array(source_entries, destination_entries)
         return SAME_AXIS
     end
 
