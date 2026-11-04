@@ -2197,13 +2197,13 @@ function compute_grouped_columns_reduction!(
     @assert all(!isempty(column_indices) for column_indices in column_indices_per_group)
 
     weight_per_group = n_values_per_group_of_columns(matrix, column_indices_per_group)
-    column_reader_per_thread = new_column_reader_per_thread(matrix)
+    column_reader_per_worker = new_column_reader_per_worker(matrix; n_positions = length(column_indices_per_group))
     if supports_grouped_reduction(operation)
         compute_streamed_grouped_columns_reduction!(
             output,
             operation,
             eltype(matrix),
-            column_reader_per_thread,
+            column_reader_per_worker,
             column_indices_per_group,
             weight_per_group,
         )
@@ -2212,7 +2212,7 @@ function compute_grouped_columns_reduction!(
             output,
             operation,
             buffer_reduction_eltype(operation, eltype(matrix)),
-            column_reader_per_thread,
+            column_reader_per_worker,
             column_indices_per_group,
             weight_per_group,
         )
@@ -2244,15 +2244,16 @@ function compute_streamed_grouped_columns_reduction!(
     output::AbstractMatrix,
     operation::ReductionOperation,
     input_eltype::Type{T},
-    column_reader_per_thread::AbstractVector{<:ColumnReader},
+    column_reader_per_worker::AbstractVector{<:ColumnReader},
     column_indices_per_group::AbstractVector{<:AbstractVector{<:Integer}},
     weight_per_group::AbstractVector{<:Integer},
 )::Nothing where {T}
     n_rows = size(output, 1)
     n_groups = length(column_indices_per_group)
     empty_state = empty_reduction_state(operation, input_eltype)
-    state_per_row_per_thread = [Vector{typeof(empty_state)}(undef, n_rows) for _ in 1:maxthreadid()]
-    n_seen_per_row_per_thread = [Vector{Int}(undef, n_rows) for _ in 1:maxthreadid()]
+    n_workers = max_worker_id(n_groups)
+    state_per_row_per_worker = [Vector{typeof(empty_state)}(undef, n_rows) for _ in 1:n_workers]
+    n_seen_per_row_per_worker = [Vector{Int}(undef, n_rows) for _ in 1:n_workers]
 
     parallel_loop_wo_rng(
         1:n_groups;
@@ -2260,9 +2261,10 @@ function compute_streamed_grouped_columns_reduction!(
         weights = weight_per_group,
         progress = DebugProgress(sum(weight_per_group); group = :daf_loops, desc = "compute_grouped_columns_reduction"),
     ) do group_index
-        column_reader = column_reader_per_thread[threadid()]
-        state_per_row = state_per_row_per_thread[threadid()]
-        n_seen_per_row = n_seen_per_row_per_thread[threadid()]
+        worker_id = current_worker_id(group_index, n_groups)
+        column_reader = column_reader_per_worker[worker_id]
+        state_per_row = state_per_row_per_worker[worker_id]
+        n_seen_per_row = n_seen_per_row_per_worker[worker_id]
         state_per_row .= Ref(empty_state)
         n_seen_per_row .= 0
         column_indices = column_indices_per_group[group_index]
@@ -2297,17 +2299,18 @@ function compute_buffered_grouped_columns_reduction!(
     output::AbstractMatrix,
     operation::ReductionOperation,
     buffer_eltype::Type{T},
-    column_reader_per_thread::AbstractVector{<:ColumnReader},
+    column_reader_per_worker::AbstractVector{<:ColumnReader},
     column_indices_per_group::AbstractVector{<:AbstractVector{<:Integer}},
     weight_per_group::AbstractVector{<:Integer},
 )::Nothing where {T}
     n_rows = size(output, 1)
     n_groups = length(column_indices_per_group)
-    row_index_per_collected_per_thread = [Int[] for _ in 1:maxthreadid()]
-    value_per_collected_per_thread = [Vector{buffer_eltype}() for _ in 1:maxthreadid()]
-    buffer_per_thread = [Vector{buffer_eltype}() for _ in 1:maxthreadid()]
-    n_stored_per_row_per_thread = [Vector{Int}(undef, n_rows) for _ in 1:maxthreadid()]
-    next_position_per_row_per_thread = [Vector{Int}(undef, n_rows) for _ in 1:maxthreadid()]
+    n_workers = max_worker_id(n_groups)
+    row_index_per_collected_per_worker = [Int[] for _ in 1:n_workers]
+    value_per_collected_per_worker = [Vector{buffer_eltype}() for _ in 1:n_workers]
+    buffer_per_worker = [Vector{buffer_eltype}() for _ in 1:n_workers]
+    n_stored_per_row_per_worker = [Vector{Int}(undef, n_rows) for _ in 1:n_workers]
+    next_position_per_row_per_worker = [Vector{Int}(undef, n_rows) for _ in 1:n_workers]
 
     parallel_loop_wo_rng(
         1:n_groups;
@@ -2315,12 +2318,13 @@ function compute_buffered_grouped_columns_reduction!(
         weights = weight_per_group,
         progress = DebugProgress(sum(weight_per_group); group = :daf_loops, desc = "compute_grouped_columns_reduction"),
     ) do group_index
-        column_reader = column_reader_per_thread[threadid()]
-        row_index_per_collected = row_index_per_collected_per_thread[threadid()]
-        value_per_collected = value_per_collected_per_thread[threadid()]
-        buffer = buffer_per_thread[threadid()]
-        n_stored_per_row = n_stored_per_row_per_thread[threadid()]
-        next_position_per_row = next_position_per_row_per_thread[threadid()]
+        worker_id = current_worker_id(group_index, n_groups)
+        column_reader = column_reader_per_worker[worker_id]
+        row_index_per_collected = row_index_per_collected_per_worker[worker_id]
+        value_per_collected = value_per_collected_per_worker[worker_id]
+        buffer = buffer_per_worker[worker_id]
+        n_stored_per_row = n_stored_per_row_per_worker[worker_id]
+        next_position_per_row = next_position_per_row_per_worker[worker_id]
 
         empty!(row_index_per_collected)
         empty!(value_per_collected)
