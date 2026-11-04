@@ -76,21 +76,31 @@ end
 
 """
     collect_group_members(
-        group_indices::AbstractVector{T};
+        group_indices::AbstractVector{<:Integer};
         n_groups::Maybe{Integer} = nothing,
-    )::Vector{Vector{T}} where {T <: Integer}
+    )::Vector{<:Vector{<:Unsigned}}
 
 Given an array `group_indices` which assigns each entry of some axis to a non-negative group index (with zero
 meaning "no group"), where the group indices are compact (in the range `1...N`), return a vector of vectors,
-one for each group, containing the (sorted) indices of the entries of the group.
+one for each group, containing the (sorted) indices of the entries of the group. The indices are of the smallest
+unsigned type that holds the number of entries.
 
 If `n_groups` is specified, the result has this many groups, even if the last ones have no entries. The group indices
 must not exceed it.
 """
 function collect_group_members(
-    group_indices::AbstractVector{T};
+    group_indices::AbstractVector{<:Integer};
     n_groups::Maybe{Integer} = nothing,
-)::Vector{Vector{T}} where {T <: Integer}
+)::Vector{<:Vector{<:Unsigned}}
+    return collect_group_members_of_type(Formats.smallest_unsigned_type(length(group_indices)), group_indices, n_groups)
+end
+
+# Like `collect_group_members`, with indices of the type `T`.
+function collect_group_members_of_type(
+    ::Type{T},
+    group_indices::AbstractVector{<:Integer},
+    n_groups::Maybe{Integer},
+)::Vector{Vector{T}} where {T <: Unsigned}
     if n_groups === nothing
         entries_of_groups = Vector{Vector{T}}()
     else

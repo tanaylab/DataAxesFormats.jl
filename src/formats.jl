@@ -1282,6 +1282,16 @@ function names_dict_if_unique(names::AbstractVector{<:AbstractString})::Maybe{Or
     return dict
 end
 
+# The smallest unsigned integer type that holds all the values up to `max_value`.
+function smallest_unsigned_type(max_value::Integer)::Type{<:Unsigned}
+    for type in (UInt8, UInt16, UInt32)
+        if max_value <= typemax(type)
+            return type
+        end
+    end
+    return UInt64
+end
+
 function get_axis_dict_through_cache(
     format::FormatReader,
     axis::AbstractString,
