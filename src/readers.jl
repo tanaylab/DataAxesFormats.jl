@@ -395,18 +395,19 @@ end
 """
     axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, <:Integer}
 
-Return a dictionary converting axis entry names to their integer index.
+Return a dictionary converting axis entry names to their integer index. The indices are of the smallest unsigned type
+that holds the axis length.
 
 ```jldoctest
 axis_dict(example_metacells_daf(), "type")
 
 # output
 
-OrderedCollections.OrderedDict{AbstractString, Int64} with 4 entries:
-  "memory-B" => 1
-  "MEBEMP-E" => 2
-  "MEBEMP-L" => 3
-  "MPP"      => 4
+OrderedCollections.OrderedDict{AbstractString, UInt8} with 4 entries:
+  "memory-B" => 0x01
+  "MEBEMP-E" => 0x02
+  "MEBEMP-L" => 0x03
+  "MPP"      => 0x04
 ```
 """
 function axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, <:Integer}
@@ -431,16 +432,16 @@ end
 
 Return a vector of the indices of the `entries` in the `axis`. If `allow_empty`, the empty string is converted to a zero
 index. If `allow_missing`, any non-empty strings that do not exist are likewise converted to a zero index. Otherwise,
-all `entries` must exist in the `axis`.
+all `entries` must exist in the `axis`. The indices are of the smallest unsigned type that holds the axis length.
 
 ```jldoctest
 axis_indices(example_metacells_daf(), "type", ["MPP", ""]; allow_empty = true)
 
 # output
 
-2-element Vector{Int64}:
- 4
- 0
+2-element Vector{UInt8}:
+ 0x04
+ 0x00
 ```
 """
 function axis_indices(
@@ -468,7 +469,7 @@ end
     value = get(dict, entry, nothing)
     if value === nothing
         if (entry == "" && allow_empty) || (entry != "" && allow_missing)
-            value = 0
+            value = zero(valtype(dict))
         else
             error(chomp("""
                         missing entry: $(entry)

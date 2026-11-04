@@ -47,8 +47,8 @@ import ..Writers.write_base_daf_links!
 # axis.
 struct AxisRelation
     kind::Symbol
-    source_index_per_destination_entry::Maybe{Vector{Int}}
-    destination_index_per_source_entry::Maybe{Vector{Int}}
+    source_index_per_destination_entry::Maybe{AbstractVector{<:Unsigned}}
+    destination_index_per_source_entry::Maybe{AbstractVector{<:Unsigned}}
 end
 
 const SAME_AXIS = AxisRelation(:same, nothing, nothing)
@@ -1053,21 +1053,21 @@ function expand_tensors(;
 end
 
 # The indices in the source axis of the `n_entries` entries of the destination axis, which is the same or a subset.
-function source_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{Int}
+function source_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{<:Integer}
     if relation.kind == :same
         return 1:n_entries
     end
     @assert relation.kind == :destination_is_subset
-    return relation.source_index_per_destination_entry::Vector{Int}
+    return relation.source_index_per_destination_entry::AbstractVector{<:Unsigned}
 end
 
 # The indices in the destination axis of the `n_entries` entries of the source axis, which is the same or a subset.
-function destination_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{Int}
+function destination_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{<:Integer}
     if relation.kind == :same
         return 1:n_entries
     end
     @assert relation.kind == :source_is_subset
-    return relation.destination_index_per_source_entry::Vector{Int}
+    return relation.destination_index_per_source_entry::AbstractVector{<:Unsigned}
 end
 
 function verify_axes(;
@@ -1142,9 +1142,18 @@ function verify_axis(;
 end
 
 # Given the index of each entry of one axis in another (zero if it isn't there), the index in the first axis of each of
-# the `n_entries` entries of the other.
-function inverse_indices(indices::AbstractVector{<:Integer}, n_entries::Integer)::Vector{Int}
-    inverse = Vector{Int}(undef, n_entries)
+# the `n_entries` entries of the other. The result is of the smallest unsigned type that holds the length of `indices`.
+function inverse_indices(indices::AbstractVector{<:Integer}, n_entries::Integer)::Vector{<:Unsigned}
+    return inverse_indices_of_type(Formats.smallest_unsigned_type(length(indices)), indices, n_entries)
+end
+
+# Like `inverse_indices`, with indices of the type `T`.
+function inverse_indices_of_type(
+    ::Type{T},
+    indices::AbstractVector{<:Integer},
+    n_entries::Integer,
+)::Vector{T} where {T <: Unsigned}
+    inverse = Vector{T}(undef, n_entries)
     for (index, other_index) in enumerate(indices)
         if other_index > 0
             inverse[other_index] = index
