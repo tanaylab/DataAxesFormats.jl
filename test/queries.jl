@@ -1055,6 +1055,34 @@ nested_test("queries") do
                     @test get_result(daf, "@ cell [ name = Y ] @ gene :: UMIs") == expected
                     @test issparse(daf["@ cell [ name = Y ] @ gene :: UMIs"].array)
                 end
+
+                # Read from the other layout, the rows are relayouted from its columns in one pass.
+                nested_test("large") do
+                    large_daf = MemoryDaf(; name = "large!")
+                    add_axis!(large_daf, "metacell", ["M$(index)" for index in 1:2000])
+                    add_axis!(large_daf, "gene", ["G$(index)" for index in 1:1000])
+                    set_vector!(large_daf, "gene", "is_skeleton", [index % 10 == 0 for index in 1:1000])
+                    fraction = rand(Float32, 2000, 1000)
+                    is_skeleton = [index % 10 == 0 for index in 1:1000]
+
+                    nested_test("dense") do
+                        set_matrix!(large_daf, "metacell", "gene", "fraction", fraction; relayout = false)
+                        query = "@ gene [ is_skeleton ] @ metacell :: fraction"
+                        result = large_daf[query].array
+                        @test result == transpose(fraction[:, is_skeleton])
+                        @test major_axis(result) == Columns
+                        @test @allocated(large_daf[query]) < 1_200_000
+                    end
+
+                    nested_test("sparse") do
+                        sparse_fraction = sprand(Float32, 2000, 1000, 0.1)
+                        set_matrix!(large_daf, "metacell", "gene", "fraction", sparse_fraction; relayout = false)
+                        result = large_daf["@ gene [ is_skeleton ] @ metacell :: fraction"].array
+                        @test result == transpose(sparse_fraction[:, is_skeleton])
+                        @test issparse(result)
+                        @test major_axis(result) == Columns
+                    end
+                end
             end
 
             nested_test("vector") do

@@ -4444,7 +4444,10 @@ function matrix_lookup(
            has_matrix(query_state.daf, columns_axis, rows_axis, name; relayout = false)
             push!(query_state.dependency_keys, Formats.matrix_cache_key(columns_axis, rows_axis, name))  # NOJET
             named_flipped_values = get_matrix(query_state.daf, columns_axis, rows_axis, name; relayout = false)  # NOJET
-            matrix_values = flipped(named_flipped_values[:, rows_state.vector_values].array)
+            row_entries = rows_state.vector_values
+            @assert row_entries isa AbstractVector{<:AbstractString}
+            row_indices = axis_indices(query_state.daf, rows_axis, row_entries)  # NOJET
+            matrix_values = flipped(view(named_flipped_values.array, :, row_indices))
         else
             default = default_value(if_missing)
             named_matrix_values = get_matrix(query_state.daf, rows_axis, columns_axis, name; default)
