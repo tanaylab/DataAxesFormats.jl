@@ -1344,6 +1344,7 @@ function Formats.format_get_empty_sparse_matrix!(
     nnz::StorageInteger,
     indtype::Type{I};
     is_packed::Bool,
+    is_streaming::Bool,  # NOLINT
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -1444,6 +1445,7 @@ function Formats.format_relayout_matrix!(
     @assert Formats.has_data_write_lock(h5df)
 
     if issparse(matrix)
+        # The relayout writes each element twice (see `relayout!`), so it doesn't stream.
         sparse_colptr, sparse_rowval, sparse_nzval, _ = Formats.format_get_empty_sparse_matrix!(
             h5df,
             columns_axis,
@@ -1453,6 +1455,7 @@ function Formats.format_relayout_matrix!(
             nnz(matrix),
             SparseArrays.indtype(matrix);
             is_packed,
+            is_streaming = false,
         )
         sparse_colptr .= length(sparse_nzval) + 1
         sparse_colptr[1] = 1

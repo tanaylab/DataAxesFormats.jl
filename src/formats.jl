@@ -774,7 +774,8 @@ end
         eltype::Type{T},
         nnz::StorageInteger,
         indtype::Type{I};
-        is_packed::Bool
+        is_packed::Bool,
+        is_streaming::Bool
     )::Tuple{AbstractVector{I}, AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}}
     where {T <: StorageReal, I <: StorageInteger}
 
@@ -785,6 +786,10 @@ caching.
 
 The resolved `is_packed` flag indicates the requested encoding for this write. Backends that do not support packed
 encoding ignore the flag.
+
+If `is_streaming`, the caller writes the `colptr` first, then each element of the `rowval` and the `nzval` once, by
+`copyto!` of ranges (as `copy_columns!` does). A packed backend may then return `rowval` and `nzval` that encode their
+writes as they arrive, instead of holding them until the matrix is filled. Other backends ignore the flag.
 
 This trusts we have a write lock on the data set, that the `rows_axis` and `columns_axis` exist in `format` and that the
 `name` matrix property does not exist for them.

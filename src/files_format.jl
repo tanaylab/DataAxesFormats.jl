@@ -243,6 +243,7 @@ import ..PackedFormat.json_eltype_name
 import ..PackedFormat.open_packed_shard_from_buffer
 import ..PackedFormat.open_streaming_shard_writer
 import ..PackedFormat.packed_array_json_bytes
+import ..PackedFormat.packed_can_stream_concurrently
 import ..PackedFormat.packed_entry_size
 import ..PackedFormat.packed_finalize_entry!
 import ..PackedFormat.packed_format_filled_empty_dense_matrix!
@@ -882,6 +883,7 @@ function Formats.format_get_empty_sparse_matrix!(
     nnz::StorageInteger,
     ::Type{I};
     is_packed::Bool,
+    is_streaming::Bool,
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -890,7 +892,18 @@ function Formats.format_get_empty_sparse_matrix!(
 } where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(files)
     ncols = Formats.format_axis_length(files, columns_axis)
-    return packed_format_get_empty_sparse_matrix!(files, rows_axis, columns_axis, name, T, nnz, I, ncols; is_packed)
+    return packed_format_get_empty_sparse_matrix!(
+        files,
+        rows_axis,
+        columns_axis,
+        name,
+        T,
+        nnz,
+        I,
+        ncols;
+        is_packed,
+        is_streaming,
+    )
 end
 
 function Formats.format_filled_empty_sparse_matrix!(
@@ -918,6 +931,7 @@ function Formats.format_relayout_matrix!(
     @assert Formats.has_data_write_lock(files)
 
     if issparse(matrix)
+        # The relayout writes each element twice (see `relayout!`), so it doesn't stream.
         colptr, rowval, nzval, _ = Formats.format_get_empty_sparse_matrix!(
             files,
             columns_axis,
@@ -927,6 +941,7 @@ function Formats.format_relayout_matrix!(
             nnz(matrix),
             indtype(matrix);
             is_packed,
+            is_streaming = false,
         )
         flame_timed("FilesDaf.init_empty_sparse_matrix") do
             colptr[1] = 1
@@ -1311,6 +1326,10 @@ function packed_make_streaming_shard_writer(
     codec::PackedCodec,
 )::IncrementalShardWriter where {T}
     return open_streaming_shard_writer("$(files.path)/$(shard_key)", T, chunks_per_shard, v3_bytes_codecs_for(codec, T))
+end
+
+function packed_can_stream_concurrently(::FilesDaf)::Bool
+    return true
 end
 
 # Append `"key":<descriptor>` to `metadata.json` via byte-level surgery on the trailing `}`. A trailing newline in

@@ -473,6 +473,7 @@ function fill_permuted_sparse_matrix(
         nnz(source),
         eltype(source.colptr);
         is_packed = false,
+        is_streaming = false,
     )
     permute_sparse_matrix_into!(;
         destination_colptr,

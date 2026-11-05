@@ -683,6 +683,209 @@ function TanayLabUtilities.MatrixLayouts.unnamed_relayout(
     return destination
 end
 
+# Streaming write wrapper of a component (`rowval` or `nzval`) of a packed sparse matrix, handed to the `fill` of
+# `empty_sparse_matrix!`. It is written only by `copyto!` of ranges, each element once, from any number of tasks at once
+# (as `copy_columns!` writes it). The elements are staged per chunk. A chunk is encoded as soon as all its elements were
+# written, and its staging is then reused for another chunk. Element reads and writes are not supported.
+#
+# The `nzval` of a `Bool` matrix is written optimistically (when given a `start`). While no `false` was written, a
+# completed chunk is only listed as all true, and nothing is encoded. The first `false` calls `start` (which creates the
+# writer the `encoder` uses), and the listed chunks are encoded as all true. If no `false` is written at all, nothing is
+# encoded, and the matrix needs no `nzval`.
+struct PackedSparseComponent{T} <: AbstractVector{T}
+    n_elements::Int
+    chunk_length::Int
+    staging::ReusableStorage{Vector{T}}
+    staged_per_chunk::AtomicMemory{Any}
+    n_unwritten_per_chunk::AtomicMemory{Int}
+    encoder::Function
+    finalizer::Function
+    start::Function
+    all_true_chunks::Maybe{Vector{Int}}
+    is_only_true::AtomicMemory{Bool}
+    all_true_lock::ReentrantLock
+end
+
+# The `encoder` has the signature `(chunk_index::Int, values::Vector{T}) -> Nothing`, gets each chunk padded to the full
+# `chunk_length`, and keeps no reference to its values. The `finalizer` (signature `() -> Nothing`) runs once all the
+# elements were written.
+function PackedSparseComponent{T}(
+    n_elements::Integer,
+    chunk_length::Integer,
+    encoder::Function;
+    finalizer::Function,
+    start::Maybe{Function} = nothing,
+)::PackedSparseComponent{T} where {T}
+    @assert start === nothing || T == Bool
+    n_chunks = cld(n_elements, chunk_length)
+    staged_per_chunk = AtomicMemory{Any}(undef, n_chunks)
+    n_unwritten_per_chunk = AtomicMemory{Int}(undef, n_chunks)
+    for chunk_index in 1:n_chunks
+        @atomic staged_per_chunk[chunk_index] = nothing
+        @atomic n_unwritten_per_chunk[chunk_index] = n_chunk_elements(n_elements, chunk_length, chunk_index)
+    end
+    is_only_true = AtomicMemory{Bool}(undef, 1)
+    @atomic is_only_true[1] = start !== nothing
+    return PackedSparseComponent{T}(
+        Int(n_elements),
+        Int(chunk_length),
+        ReusableStorage(() -> Vector{T}(undef, chunk_length)),
+        staged_per_chunk,
+        n_unwritten_per_chunk,
+        encoder,
+        finalizer,
+        start === nothing ? () -> nothing : start,
+        start === nothing ? nothing : Int[],
+        is_only_true,
+        ReentrantLock(),
+    )
+end
+
+# The number of elements in the chunk `chunk_index` of `n_elements` split into chunks of `chunk_length`.
+function n_chunk_elements(n_elements::Integer, chunk_length::Integer, chunk_index::Integer)::Int
+    return min(chunk_length, n_elements - (chunk_index - 1) * chunk_length)
+end
+
+function Base.size(component::PackedSparseComponent)::Tuple{Int}
+    return (component.n_elements,)
+end
+
+function Base.getindex(::PackedSparseComponent, ::Int)::Nothing  # UNTESTED
+    return error("can't read the elements of a streaming packed sparse component")
+end
+
+function Base.setindex!(::PackedSparseComponent, ::Any, ::Int)::Nothing  # UNTESTED
+    return error("a streaming packed sparse component is written only by copyto! of ranges")
+end
+
+function Base.copyto!(
+    component::PackedSparseComponent{T},
+    first_element::Integer,
+    source::AbstractVector,
+    first_source_element::Integer,
+    n_copied::Integer,
+)::PackedSparseComponent{T} where {T}
+    last_element = first_element + n_copied - 1
+    @assert 1 <= first_element && last_element <= component.n_elements
+    if component.all_true_chunks !== nothing &&
+       (@atomic component.is_only_true[1]) &&
+       !all(view(source, first_source_element:(first_source_element + n_copied - 1)))
+        stop_only_true!(component)
+    end
+
+    element = first_element
+    source_element = first_source_element
+    while element <= last_element
+        chunk_index = cld(element, component.chunk_length)
+        chunk_first_element = (chunk_index - 1) * component.chunk_length + 1
+        n_copied_into_chunk = min(last_element, chunk_first_element + component.chunk_length - 1) - element + 1
+        staged = staged_chunk!(component, chunk_index)
+        copyto!(staged, element - chunk_first_element + 1, source, source_element, n_copied_into_chunk)
+        n_unwritten = @atomic component.n_unwritten_per_chunk[chunk_index] -= n_copied_into_chunk
+        @assert n_unwritten >= 0 "wrote elements of a streaming packed sparse component twice"
+        if n_unwritten == 0
+            complete_chunk!(component, chunk_index)
+        end
+        element += n_copied_into_chunk
+        source_element += n_copied_into_chunk
+    end
+    return component
+end
+
+# The staging of the elements of a chunk, taken from the reusable storage by the first write into the chunk.
+function staged_chunk!(component::PackedSparseComponent{T}, chunk_index::Int)::Vector{T} where {T}
+    staged = @atomic component.staged_per_chunk[chunk_index]
+    if staged === nothing
+        new_staged = get_reusable!(component.staging)
+        staged, is_replaced = @atomicreplace component.staged_per_chunk[chunk_index] nothing => new_staged
+        if is_replaced
+            staged = new_staged
+        else
+            put_reusable!(component.staging, new_staged)
+        end
+    end
+    return staged::Vector{T}
+end
+
+# Encode a chunk all of whose elements were written (or list it as all true), and reuse its staging.
+function complete_chunk!(component::PackedSparseComponent{T}, chunk_index::Int)::Nothing where {T}
+    staged = (@atomicswap component.staged_per_chunk[chunk_index] = nothing)::Vector{T}
+    try
+        all_true_chunks = component.all_true_chunks
+        if all_true_chunks !== nothing
+            is_listed = lock(component.all_true_lock) do
+                if @atomic component.is_only_true[1]
+                    push!(all_true_chunks, chunk_index)
+                    return true
+                else
+                    return false
+                end
+            end
+            if is_listed
+                return nothing
+            end
+        end
+        pad_chunk!(staged, n_chunk_elements(component.n_elements, component.chunk_length, chunk_index))
+        component.encoder(chunk_index, staged)
+    finally
+        put_reusable!(component.staging, staged)
+    end
+    return nothing
+end
+
+# Pad the elements of a chunk after its first `n_elements` with the fill value of the shard.
+function pad_chunk!(values::Vector{T}, n_elements::Integer)::Nothing where {T}
+    if n_elements < length(values)
+        values[(n_elements + 1):end] .= shard_fill_value(T)
+    end
+    return nothing
+end
+
+# The first `false` written into an optimistic `nzval`: start writing it, encode the chunks listed as all true, and let
+# the next chunks be encoded as usual.
+function stop_only_true!(component::PackedSparseComponent{T})::Nothing where {T}
+    lock(component.all_true_lock) do
+        if @atomic component.is_only_true[1]
+            component.start()
+            all_true_chunks = component.all_true_chunks
+            @assert all_true_chunks !== nothing
+            all_true_values = Vector{T}(undef, component.chunk_length)
+            for chunk_index in all_true_chunks
+                all_true_values .= true
+                pad_chunk!(all_true_values, n_chunk_elements(component.n_elements, component.chunk_length, chunk_index))
+                component.encoder(chunk_index, all_true_values)
+            end
+            empty!(all_true_chunks)
+            @atomic component.is_only_true[1] = false
+        end
+        return nothing
+    end
+    return nothing
+end
+
+# Whether all the elements of the `component` were written.
+function is_fully_written(component::PackedSparseComponent)::Bool
+    return all(
+        chunk_index -> (@atomic component.n_unwritten_per_chunk[chunk_index]) == 0,
+        1:length(component.n_unwritten_per_chunk),
+    )
+end
+
+# Whether only `true` values were written into an optimistic `nzval`, so nothing was encoded, and the matrix needs no
+# `nzval`.
+function is_only_true(component::PackedSparseComponent)::Bool
+    return component.all_true_chunks !== nothing && (@atomic component.is_only_true[1])
+end
+
+# Finish writing the `component` once the `fill` returned. Every chunk was then encoded as soon as it was complete.
+function flush_packed_sparse_component!(component::PackedSparseComponent)::Nothing
+    if !is_fully_written(component)
+        error("a streaming packed sparse component was left partly written")
+    end
+    component.finalizer()
+    return nothing
+end
+
 # The materialization of a lazy array: a concrete copy, built on first use and shared while anyone uses it. The cell
 # holds it through weak references (see `weakly_held`), so it is freed once no caller holds it, and the next use builds
 # it again. Concurrent first callers wait for a single build instead of each building their own.
@@ -3545,6 +3748,12 @@ function packed_make_streaming_shard_writer(  # UNTESTED
     return error("packed_make_streaming_shard_writer not implemented for $(typeof(daf))")
 end
 
+# Whether the format can write more than one streaming shard at once. `FilesDaf` writes each shard to its own file.
+# `ZipDaf` appends to one archive, which has at most one reserved entry at a time.
+function packed_can_stream_concurrently(daf::PackedDaf)::Bool  # UNTESTED
+    return error("packed_can_stream_concurrently not implemented for $(typeof(daf))")
+end
+
 # Read a numeric `Vector{T}` from the entry at the logical key. Returns `(vector, cache_group)`. The `vector` keeps its
 # memory alive. `FilesDaf` mmap-loads from a file; `ZipDaf` mmap-loads when the entry is uncompressed and aligned,
 # otherwise decodes into a fresh `Vector{UInt8}` and wraps it as a typed view.
@@ -3877,6 +4086,7 @@ function packed_format_get_empty_sparse_matrix!(
     ::Type{I},
     n_columns::Integer;
     is_packed::Bool,
+    is_streaming::Bool,
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -3884,9 +4094,32 @@ function packed_format_get_empty_sparse_matrix!(
     Maybe{Formats.CacheGroup},
 } where {T <: StorageReal, I <: StorageInteger}
     if chunks_for((Int(nnz),), T; is_packed) !== nothing
-        # The packed sparse writer encodes whole components: hand the user fresh in-RAM buffers and encode them at
-        # fill time.
-        return (Vector{I}(undef, Int(n_columns) + 1), Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
+        colptr_vector = Vector{I}(undef, Int(n_columns) + 1)
+        if !is_streaming
+            # The packed sparse writer encodes whole components: hand the user fresh in-RAM buffers and encode them at
+            # fill time.
+            return (colptr_vector, Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
+        end
+        base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
+        rowval_vector = packed_sparse_matrix_component(
+            daf,
+            base_key,
+            "rowval",
+            I,
+            Int(nnz);
+            is_deferred = false,
+            is_optimistic = false,
+        )
+        nzval_vector = packed_sparse_matrix_component(
+            daf,
+            base_key,
+            "nzval",
+            T,
+            Int(nnz);
+            is_deferred = !packed_can_stream_concurrently(daf),
+            is_optimistic = T == Bool,
+        )
+        return (colptr_vector, rowval_vector, nzval_vector, nothing)
     end
     base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
     json_bytes = sparse_matrix_json_bytes(T, I, Int(nnz), Int(n_columns))
@@ -3908,7 +4141,9 @@ function packed_format_filled_empty_sparse_matrix!(
     nzval::AbstractVector{<:StorageReal},
 )::Nothing
     base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
-    if !packed_has_entry(daf, "$(base_key).json")
+    if nzval isa PackedSparseComponent
+        packed_format_filled_streaming_sparse_matrix!(daf, base_key, colptr, rowval, nzval)
+    elseif !packed_has_entry(daf, "$(base_key).json")
         # The packed branch in `packed_format_get_empty_sparse_matrix!` defers all writes until fill time.
         filled = Formats.filled_sparse_matrix(daf, rows_axis, colptr, rowval, nzval)
         packed_format_write_sparse_numeric_matrix!(daf, rows_axis, columns_axis, name, filled; is_packed = true)
@@ -3917,6 +4152,114 @@ function packed_format_filled_empty_sparse_matrix!(
         packed_finalize_entry!(daf, "$(base_key).rowval")
         packed_finalize_entry!(daf, "$(base_key).nzval")
     end
+    return nothing
+end
+
+# The streaming `rowval` or `nzval` of a packed sparse matrix (see [`PackedSparseComponent`](@ref)), encoded into the
+# shard of the `.zip` entry of the `component`. If `is_deferred`, the shard is encoded in memory, and is written into
+# the entry when the component is flushed. If `is_optimistic`, the shard is created only when the first `false` is
+# written. A component too small to be packed is a plain vector instead, written whole when the matrix is filled.
+function packed_sparse_matrix_component(
+    daf::PackedDaf,
+    base_key::AbstractString,
+    component::AbstractString,
+    ::Type{T},
+    n_elements::Int;
+    is_deferred::Bool,
+    is_optimistic::Bool,
+)::AbstractVector{T} where {T <: StorageReal}
+    chunk_shape = chunks_for((n_elements,), T; is_packed = true)
+    if chunk_shape === nothing
+        return Vector{T}(undef, n_elements)
+    end
+    chunk_length = chunk_shape[1]
+    chunks_per_shard = (cld(n_elements, chunk_length),)
+    codec = compressor_for()
+    shard_key = "$(base_key).$(component).zip"
+    sink = InMemorySink()
+    writer = Ref{Maybe{IncrementalShardWriter}}(nothing)
+    start =
+        () -> begin
+            if is_deferred
+                writer[] = make_streaming_shard_writer(sink, T, chunks_per_shard, v3_bytes_codecs_for(codec, T))
+            else
+                raw_bytes_bound = shard_raw_bytes_bound(T, chunk_shape, chunks_per_shard[1])
+                writer[] =
+                    packed_make_streaming_shard_writer(daf, shard_key, T, chunks_per_shard, raw_bytes_bound, codec)
+            end
+            return nothing
+        end
+    if !is_optimistic
+        start()
+    end
+
+    scratches = ReusableStorage(() -> ShardChunkScratch())
+    encoder =
+        (chunk_index::Int, values::Vector{T}) -> begin
+            shard_writer = writer[]
+            @assert shard_writer !== nothing
+            with_reusable(scratches) do scratch
+                submit_shard_block!(shard_writer, scratch, chunk_index, chunk_index) do _
+                    return values
+                end
+                return nothing
+            end
+            return nothing
+        end
+    finalizer = () -> begin
+        shard_writer = writer[]
+        if shard_writer !== nothing
+            finalize_shard!(shard_writer)
+            if is_deferred
+                packed_write_bytes!(daf, shard_key, take_bytes!(sink))
+            end
+        end
+        return nothing
+    end
+    return PackedSparseComponent{T}(
+        n_elements,
+        chunk_length,
+        encoder;
+        finalizer,
+        start = is_optimistic ? start : nothing,
+    )
+end
+
+# Finish writing a packed sparse matrix whose `nzval` (and maybe `rowval`) streamed. The `rowval` is flushed first, so a
+# `ZipDaf` closes its reserved entry before the `nzval` shard is written after it.
+function packed_format_filled_streaming_sparse_matrix!(
+    daf::PackedDaf,
+    base_key::AbstractString,
+    colptr::AbstractVector{I},
+    rowval::AbstractVector{I},
+    nzval::PackedSparseComponent{T},
+)::Nothing where {T <: StorageReal, I <: StorageInteger}
+    if rowval isa PackedSparseComponent
+        flush_packed_sparse_component!(rowval)
+        rowval_chunk_shape = (rowval.chunk_length,)
+    else
+        rowval_chunk_shape = nothing
+        packed_format_write_sparse_component!(daf, base_key, "rowval", rowval, rowval_chunk_shape)
+    end
+    flush_packed_sparse_component!(nzval)
+    nzval_present = !is_only_true(nzval)
+
+    n_columns = length(colptr) - 1
+    colptr_chunk_shape = chunks_for((n_columns + 1,), I; is_packed = true)
+    packed_format_write_sparse_component!(daf, base_key, "colptr", colptr, colptr_chunk_shape)
+
+    json_bytes = sparse_matrix_json_bytes(
+        T,
+        I,
+        length(nzval),
+        n_columns;
+        colptr_chunk_shape,
+        rowval_chunk_shape,
+        nzval_chunk_shape = nzval_present ? (nzval.chunk_length,) : nothing,
+        nzval_present,
+    )
+    packed_write_bytes!(daf, "$(base_key).json", json_bytes)
+    packed_register_metadata!(daf, base_key, json_bytes)
     return nothing
 end
 

@@ -128,6 +128,7 @@ import ..PackedFormat.is_packed_component
 import ..PackedFormat.make_streaming_shard_writer
 import ..PackedFormat.open_packed_shard_from_buffer
 import ..PackedFormat.MmapShardRegion
+import ..PackedFormat.packed_can_stream_concurrently
 import ..PackedFormat.packed_entry_size
 import ..PackedFormat.packed_finalize_entry!
 import ..PackedFormat.packed_format_filled_empty_dense_matrix!
@@ -799,6 +800,10 @@ function packed_make_streaming_shard_writer(
     return make_streaming_shard_writer(sink, T, chunks_per_shard, v3_bytes_codecs_for(codec, T))
 end
 
+function packed_can_stream_concurrently(::ZipDaf)::Bool
+    return false
+end
+
 # --------------------------------------------------------------------------------------------
 # Append-only error helpers
 # --------------------------------------------------------------------------------------------
@@ -1189,6 +1194,7 @@ function Formats.format_get_empty_sparse_matrix!(
     nnz::StorageInteger,
     ::Type{I};
     is_packed::Bool,
+    is_streaming::Bool,
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -1197,7 +1203,18 @@ function Formats.format_get_empty_sparse_matrix!(
 } where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(zip_daf)
     ncols = Formats.format_axis_length(zip_daf, columns_axis)
-    return packed_format_get_empty_sparse_matrix!(zip_daf, rows_axis, columns_axis, name, T, nnz, I, ncols; is_packed)
+    return packed_format_get_empty_sparse_matrix!(
+        zip_daf,
+        rows_axis,
+        columns_axis,
+        name,
+        T,
+        nnz,
+        I,
+        ncols;
+        is_packed,
+        is_streaming,
+    )
 end
 
 function Formats.format_filled_empty_sparse_matrix!(
@@ -1225,6 +1242,7 @@ function Formats.format_relayout_matrix!(
     @assert Formats.has_data_write_lock(zip_daf)
 
     if issparse(matrix)
+        # The relayout writes each element twice (see `relayout!`), so it doesn't stream.
         colptr_vector, rowval_vector, nzval_vector, _ = Formats.format_get_empty_sparse_matrix!(
             zip_daf,
             columns_axis,
@@ -1234,6 +1252,7 @@ function Formats.format_relayout_matrix!(
             nnz(matrix),
             indtype(matrix);
             is_packed,
+            is_streaming = false,
         )
         colptr_vector[1] = 1
         colptr_vector[2:end] .= length(nzval_vector) + 1

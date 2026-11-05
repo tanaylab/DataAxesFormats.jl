@@ -1128,6 +1128,11 @@ result, so the data would also be stored in row-major layout (that is, with the 
 If `packed` is non-`nothing`, it overrides the per-daf `packed` default for this single write. Otherwise the per-daf
 default applies. The flag has no observable effect on backends that do not support packed encoding.
 
+If the matrix is stored packed, `fill` must write each element of `rowval` and `nzval` exactly once, by `copyto!` of
+ranges (as `copy_columns!` does). Any number of tasks may write at once. These two vectors can't be read. Each of their
+chunks is encoded as soon as all its elements were written, so the whole matrix isn't held in memory. Writing an element
+twice, or leaving one unwritten, is an error.
+
 !!! warning
 
     It is the caller's responsibility to fill the three vectors with valid data. Specifically, you must ensure:
@@ -1161,8 +1166,19 @@ function empty_sparse_matrix!(
     end
     @assert isbitstype(eltype)
     @assert isbitstype(indtype)
-    colptr, rowval, nzval, cache_group =
-        get_empty_sparse_matrix!(daf, rows_axis, columns_axis, name, eltype, nnz, indtype; overwrite, relayout, packed)
+    colptr, rowval, nzval, cache_group = begin_empty_sparse_matrix!(
+        daf,
+        rows_axis,
+        columns_axis,
+        name,
+        eltype,
+        nnz,
+        indtype;
+        overwrite,
+        relayout,
+        packed,
+        is_streaming = true,
+    )
     try
         result = fill(colptr, rowval, nzval)
         filled_empty_sparse_matrix!(daf, rows_axis, columns_axis, name, colptr, rowval, nzval, cache_group; relayout)
@@ -1184,6 +1200,42 @@ function get_empty_sparse_matrix!(
     overwrite::Bool = false,
     relayout::Bool = true,
     packed::Maybe{Bool} = nothing,
+)::Tuple{
+    AbstractVector{I},
+    AbstractVector{I},
+    AbstractVector{T},
+    Maybe{Formats.CacheGroup},
+} where {T <: StorageReal, I <: StorageInteger}
+    return begin_empty_sparse_matrix!(
+        daf,
+        rows_axis,
+        columns_axis,
+        name,
+        eltype,
+        nnz,
+        indtype;
+        overwrite,
+        relayout,
+        packed,
+        is_streaming = false,
+    )
+end
+
+# Take the write lock and return the parts of an empty sparse matrix for the caller to fill. If `is_streaming`, the
+# caller writes each element of `rowval` and `nzval` once, by `copyto!` of ranges, so a packed format may encode them as
+# they arrive.
+function begin_empty_sparse_matrix!(
+    daf::DafWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+    eltype::Type{T},
+    nnz::StorageInteger,
+    indtype::Type{I};
+    overwrite::Bool,
+    relayout::Bool,
+    packed::Maybe{Bool},
+    is_streaming::Bool,
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -1215,6 +1267,7 @@ function get_empty_sparse_matrix!(
             nnz,
             indtype;
             is_packed = resolve_packed(daf; packed),
+            is_streaming,
         )
     catch
         Formats.end_data_write_lock(daf, "empty_sparse_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)

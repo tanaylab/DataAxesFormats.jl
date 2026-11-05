@@ -324,9 +324,7 @@ function test_packed_empty_sparse(create_daf::Function)::Nothing
                     relayout = false,
                     packed,
                 ) do colptr, rowval, nzval
-                    colptr .= expected_matrix.colptr
-                    rowval .= expected_matrix.rowval
-                    nzval .= expected_matrix.nzval
+                    copy_columns!(colptr, rowval, nzval, expected_matrix)
                     return nothing
                 end
             end
@@ -397,6 +395,55 @@ function with_packed_streaming_dense_matrix_fill(
             parallel_loop_wo_rng(1:n_cols; name = "streaming_fill_columns", policy = :static) do column_index
                 @views filled[:, column_index] .= original[:, column_index]
             end
+        end
+        @test get_matrix(daf, "row", "col", "data") == original
+        action(daf, path)
+        return nothing
+    end
+    return nothing
+end
+
+function with_packed_streaming_sparse_matrix_fill(
+    action::Function,
+    create_daf::Function;
+    nzval_of::Function = row -> Float32(row),
+    is_reversed::Bool = false,
+)::Nothing
+    # Streaming-fill round-trip: `empty_sparse_matrix!(...; packed = true)` returns a `rowval` and an `nzval` that
+    # encode each chunk as soon as all its elements were written. Each of the 16 columns of 4096 rows stores every
+    # fourth row, so the 16,384 stored values span several chunks of each component. If `is_reversed`, the columns are
+    # written last to first, so the chunks complete out of order.
+    mktempdir() do path
+        n_rows = 4096
+        n_cols = 16
+        n_stored_per_column = length(1:4:n_rows)
+        original_colptr = collect(1:n_stored_per_column:(n_cols * n_stored_per_column + 1))
+        original_rowval = repeat(collect(1:4:n_rows), n_cols)
+        original = SparseMatrixCSC(n_rows, n_cols, original_colptr, original_rowval, map(nzval_of, original_rowval))
+        daf = create_daf(path; packed = true)
+        add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
+        add_axis!(daf, "col", ["c$(index)" for index in 1:n_cols])
+        empty_sparse_matrix!(
+            daf,
+            "row",
+            "col",
+            "data",
+            eltype(original),
+            nnz(original);
+            packed = true,
+        ) do colptr, rowval, nzval
+            if is_reversed
+                colptr .= original.colptr
+                for column in n_cols:-1:1
+                    first_stored = original.colptr[column]
+                    n_stored = original.colptr[column + 1] - first_stored
+                    copyto!(rowval, first_stored, original.rowval, first_stored, n_stored)
+                    copyto!(nzval, first_stored, original.nzval, first_stored, n_stored)
+                end
+            else
+                copy_columns!(colptr, rowval, nzval, original)
+            end
+            return nothing
         end
         @test get_matrix(daf, "row", "col", "data") == original
         action(daf, path)
@@ -1889,6 +1936,82 @@ nested_test("packed_format") do
             end
         end
 
+        nested_test("streaming_sparse_matrix_fill") do
+            data_path(path, suffix) = joinpath(path, "test.daf", "matrices", "row", "col", "data$(suffix)")
+
+            nested_test("in_order") do
+                with_packed_streaming_sparse_matrix_fill(files_factory) do _daf, path
+                    @test isfile(data_path(path, ".rowval.zip"))
+                    @test isfile(data_path(path, ".nzval.zip"))
+                    return nothing
+                end
+            end
+
+            nested_test("reversed") do
+                with_packed_streaming_sparse_matrix_fill(files_factory; is_reversed = true) do _daf, _path
+                    return nothing
+                end
+            end
+
+            nested_test("bool") do
+                with_packed_streaming_sparse_matrix_fill(files_factory; nzval_of = row -> row % 3 != 1) do _daf, path
+                    @test isfile(data_path(path, ".nzval.zip"))
+                    return nothing
+                end
+            end
+
+            nested_test("all_true") do
+                with_packed_streaming_sparse_matrix_fill(files_factory; nzval_of = _ -> true) do _daf, path
+                    @test !isfile(data_path(path, ".nzval.zip"))
+                    @test !isfile(data_path(path, ".nzval"))
+                    return nothing
+                end
+            end
+
+            nested_test("twice") do
+                mktempdir() do path
+                    daf = files_factory(path; packed = true)
+                    add_axis!(daf, "row", ["r$(index)" for index in 1:4096])
+                    add_axis!(daf, "col", ["c$(index)" for index in 1:16])
+                    @test_throws "wrote elements of a streaming packed sparse component twice" empty_sparse_matrix!(
+                        daf,
+                        "row",
+                        "col",
+                        "data",
+                        Float32,
+                        16384;
+                        packed = true,
+                    ) do _colptr, _rowval, nzval
+                        # The first chunk of 2048 `Float32` values is encoded, then written into again.
+                        copyto!(nzval, 1, ones(Float32, 2048), 1, 2048)
+                        copyto!(nzval, 1, ones(Float32, 10), 1, 10)
+                        return nothing
+                    end
+                    return nothing
+                end
+            end
+
+            nested_test("partly") do
+                mktempdir() do path
+                    daf = files_factory(path; packed = true)
+                    add_axis!(daf, "row", ["r$(index)" for index in 1:4096])
+                    add_axis!(daf, "col", ["c$(index)" for index in 1:16])
+                    @test_throws "a streaming packed sparse component was left partly written" empty_sparse_matrix!(
+                        daf,
+                        "row",
+                        "col",
+                        "data",
+                        Float32,
+                        16384;
+                        packed = true,
+                    ) do _colptr, _rowval, _nzval
+                        return nothing
+                    end
+                    return nothing
+                end
+            end
+        end
+
         nested_test("empty_dense_vector_packed_round_trip") do
             with_packed_empty_dense_vector_round_trip(files_factory) do _daf, path
                 @test isfile(joinpath(path, "test.daf", "vectors", "elem", "data.zip"))
@@ -2049,6 +2172,38 @@ nested_test("packed_format") do
         nested_test("streaming_dense_matrix_fill_uneven_rows") do
             with_packed_streaming_dense_matrix_fill(zip_factory; n_rows = 5000) do _daf, _path
                 return nothing
+            end
+        end
+
+        nested_test("streaming_sparse_matrix_fill") do
+            data_keys(path) = entry_keys(joinpath(path, "test.daf.zip"))
+
+            nested_test("in_order") do
+                with_packed_streaming_sparse_matrix_fill(zip_factory) do _daf, path
+                    @test "matrices/row/col/data.rowval.zip" in data_keys(path)
+                    @test "matrices/row/col/data.nzval.zip" in data_keys(path)
+                    return nothing
+                end
+            end
+
+            nested_test("reversed") do
+                with_packed_streaming_sparse_matrix_fill(zip_factory; is_reversed = true) do _daf, _path
+                    return nothing
+                end
+            end
+
+            nested_test("bool") do
+                with_packed_streaming_sparse_matrix_fill(zip_factory; nzval_of = row -> row % 3 != 1) do _daf, path
+                    @test "matrices/row/col/data.nzval.zip" in data_keys(path)
+                    return nothing
+                end
+            end
+
+            nested_test("all_true") do
+                with_packed_streaming_sparse_matrix_fill(zip_factory; nzval_of = _ -> true) do _daf, path
+                    @test !("matrices/row/col/data.nzval.zip" in data_keys(path))
+                    return nothing
+                end
             end
         end
 

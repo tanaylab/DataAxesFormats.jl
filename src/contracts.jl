@@ -1482,6 +1482,7 @@ function Formats.format_get_empty_sparse_matrix!(
     nnz::StorageInteger,
     ::Type{I};
     is_packed::Bool,
+    is_streaming::Bool,
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -1498,6 +1499,7 @@ function Formats.format_get_empty_sparse_matrix!(
         nnz,
         I;
         is_packed,
+        is_streaming,
     )
 end
 

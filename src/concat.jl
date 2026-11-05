@@ -1052,8 +1052,8 @@ function concatenate_merge_sparse_vector(
             @assert issparse(vector)
             nnz_offset = nnz_offsets[source_index]
             nnz_size = nnz_sizes[source_index]
-            sparse_nzval[(nnz_offset + 1):(nnz_offset + nnz_size)] = nzval(vector)
-            sparse_rowval[(nnz_offset + 1):(nnz_offset + nnz_size)] = nzind(vector)
+            copyto!(sparse_nzval, nnz_offset + 1, nzval(vector), 1, nnz_size)
+            copyto!(sparse_rowval, nnz_offset + 1, nzind(vector), 1, nnz_size)
             sparse_colptr[source_index + 1] = nnz_offset + nnz_size + 1
             return nothing
         end
