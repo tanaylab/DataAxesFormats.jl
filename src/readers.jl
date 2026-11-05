@@ -1402,7 +1402,7 @@ function description(
         indent = replace(indent, "-" => " ")
     end
 
-    Formats.format_description_header(daf, indent, lines, deep)
+    Formats.format_description_header(daf, indent, lines; deep)
 
     base_daf_links = stored_base_daf_links(daf)
     if base_daf_links !== nothing

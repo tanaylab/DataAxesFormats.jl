@@ -578,7 +578,7 @@ function Formats.format_set_vector!(
     files::FilesDaf,
     axis::AbstractString,
     name::AbstractString,
-    vector::Union{StorageScalar, StorageVector},
+    vector::Union{StorageScalar, StorageVector};
     is_packed::Bool,
 )::Nothing
     @assert Formats.has_data_write_lock(files)
@@ -601,11 +601,11 @@ function Formats.format_set_vector!(
 
     elseif issparse(vector)
         flame_timed("FilesDaf.write_sparse_vector") do
-            return packed_format_write_sparse_numeric_vector!(files, axis, name, vector, is_packed)
+            return packed_format_write_sparse_numeric_vector!(files, axis, name, vector; is_packed)
         end
 
     elseif eltype(vector) <: AbstractString
-        packed_format_write_string_vector!(files, axis, name, vector, is_packed)
+        packed_format_write_string_vector!(files, axis, name, vector; is_packed)
 
     else
         chunk_shape = chunks_for(is_packed, size(vector), eltype(vector))
@@ -625,7 +625,7 @@ function Formats.format_get_empty_dense_vector!(
     files::FilesDaf,
     axis::AbstractString,
     name::AbstractString,
-    ::Type{T},
+    ::Type{T};
     is_packed::Bool,
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(files)
@@ -634,8 +634,8 @@ function Formats.format_get_empty_dense_vector!(
         axis,
         name,
         T,
+        Formats.format_axis_length(files, axis);
         is_packed,
-        Formats.format_axis_length(files, axis),
     )
 end
 
@@ -656,11 +656,11 @@ function Formats.format_get_empty_sparse_vector!(
     name::AbstractString,
     ::Type{T},
     nnz::StorageInteger,
-    ::Type{I},
+    ::Type{I};
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(files)
-    return packed_format_get_empty_sparse_vector!(files, axis, name, T, nnz, I, is_packed)
+    return packed_format_get_empty_sparse_vector!(files, axis, name, T, nnz, I; is_packed)
 end
 
 function Formats.format_filled_empty_sparse_vector!(
@@ -799,7 +799,7 @@ function Formats.format_set_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::Union{StorageScalarBase, StorageMatrix},
+    matrix::Union{StorageScalarBase, StorageMatrix};
     is_packed::Bool,
 )::Nothing
     @assert Formats.has_data_write_lock(files)
@@ -826,11 +826,11 @@ function Formats.format_set_matrix!(
     elseif issparse(matrix)
         @assert matrix isa AbstractMatrix
         flame_timed("FilesDaf.write_sparse_matrix") do
-            return packed_format_write_sparse_numeric_matrix!(files, rows_axis, columns_axis, name, matrix, is_packed)
+            return packed_format_write_sparse_numeric_matrix!(files, rows_axis, columns_axis, name, matrix; is_packed)
         end
 
     elseif eltype(matrix) <: AbstractString
-        packed_format_write_string_matrix!(files, rows_axis, columns_axis, name, matrix, is_packed)
+        packed_format_write_string_matrix!(files, rows_axis, columns_axis, name, matrix; is_packed)
 
     else
         @assert eltype(matrix) <: Real
@@ -852,13 +852,13 @@ function Formats.format_get_empty_dense_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    ::Type{T},
+    ::Type{T};
     is_packed::Bool,
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(files)
     nrows = Formats.format_axis_length(files, rows_axis)
     ncols = Formats.format_axis_length(files, columns_axis)
-    return packed_format_get_empty_dense_matrix!(files, rows_axis, columns_axis, name, T, is_packed, nrows, ncols)
+    return packed_format_get_empty_dense_matrix!(files, rows_axis, columns_axis, name, T, nrows, ncols; is_packed)
 end
 
 function Formats.format_filled_empty_dense_matrix!(
@@ -880,7 +880,7 @@ function Formats.format_get_empty_sparse_matrix!(
     name::AbstractString,
     ::Type{T},
     nnz::StorageInteger,
-    ::Type{I},
+    ::Type{I};
     is_packed::Bool,
 )::Tuple{
     AbstractVector{I},
@@ -890,7 +890,7 @@ function Formats.format_get_empty_sparse_matrix!(
 } where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(files)
     ncols = Formats.format_axis_length(files, columns_axis)
-    return packed_format_get_empty_sparse_matrix!(files, rows_axis, columns_axis, name, T, nnz, I, ncols, is_packed)
+    return packed_format_get_empty_sparse_matrix!(files, rows_axis, columns_axis, name, T, nnz, I, ncols; is_packed)
 end
 
 function Formats.format_filled_empty_sparse_matrix!(
@@ -912,7 +912,7 @@ function Formats.format_relayout_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::StorageMatrix,
+    matrix::StorageMatrix;
     is_packed::Bool,
 )::StorageMatrix
     @assert Formats.has_data_write_lock(files)
@@ -925,7 +925,7 @@ function Formats.format_relayout_matrix!(
             name,
             eltype(matrix),
             nnz(matrix),
-            indtype(matrix),
+            indtype(matrix);
             is_packed,
         )
         flame_timed("FilesDaf.init_empty_sparse_matrix") do
@@ -939,12 +939,12 @@ function Formats.format_relayout_matrix!(
 
     elseif eltype(matrix) <: AbstractString
         relayout_matrix = flipped(matrix)
-        packed_format_write_string_matrix!(files, columns_axis, rows_axis, name, relayout_matrix, is_packed)
+        packed_format_write_string_matrix!(files, columns_axis, rows_axis, name, relayout_matrix; is_packed)
 
     else
         @assert eltype(matrix) <: Real
         relayout_matrix, _ =
-            Formats.format_get_empty_dense_matrix!(files, columns_axis, rows_axis, name, eltype(matrix), is_packed)
+            Formats.format_get_empty_dense_matrix!(files, columns_axis, rows_axis, name, eltype(matrix); is_packed)
         relayout!(flip(relayout_matrix), matrix)
         Formats.format_filled_empty_dense_matrix!(files, columns_axis, rows_axis, name, relayout_matrix)
     end
@@ -1658,8 +1658,8 @@ end
 function Formats.format_description_header(
     files::FilesDaf,
     indent::AbstractString,
-    lines::Vector{String},
-    ::Bool,
+    lines::Vector{String};
+    deep::Bool,  # NOLINT
 )::Nothing
     @assert Formats.has_data_read_lock(files)
     push!(lines, "$(indent)type: FilesDaf")

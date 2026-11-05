@@ -369,7 +369,7 @@ function write_permuted_vector(
     replacement_progress::Maybe{AbstractProgress},
 )::Nothing
     permuted = stage_permuted_vector(source, planned_axis, replacement_progress)
-    Formats.format_set_vector!(writer, planned.axis, planned.name, permuted, is_packed)
+    Formats.format_set_vector!(writer, planned.axis, planned.name, permuted; is_packed)
     return nothing
 end
 
@@ -406,7 +406,7 @@ function write_permuted_matrix(
         )
     else
         permuted = stage_permuted_matrix(source, planned_rows, planned_columns, replacement_progress)
-        Formats.format_set_matrix!(writer, planned.rows_axis, planned.columns_axis, planned.name, permuted, is_packed)
+        Formats.format_set_matrix!(writer, planned.rows_axis, planned.columns_axis, planned.name, permuted; is_packed)
     end
     return nothing
 end
@@ -428,7 +428,7 @@ function stream_permuted_dense_matrix(
         planned.rows_axis,
         planned.columns_axis,
         planned.name,
-        eltype(source),
+        eltype(source);
         is_packed,
     )
     for column in 1:n_columns
@@ -471,8 +471,8 @@ function fill_permuted_sparse_matrix(
         planned.name,
         eltype(source),
         nnz(source),
-        eltype(source.colptr),
-        false,
+        eltype(source.colptr);
+        is_packed = false,
     )
     permute_sparse_matrix_into!(;
         destination_colptr,

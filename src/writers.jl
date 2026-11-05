@@ -454,7 +454,7 @@ function locked_set_vector!(
     if Base.eltype(vector) <: AbstractString && !(vector isa Vector{String})
         vector = String.(vector)
     end
-    Formats.format_set_vector!(daf, axis, name, vector, resolve_packed(packed, daf))
+    Formats.format_set_vector!(daf, axis, name, vector; is_packed = resolve_packed(packed, daf))
     # Formats.assert_valid_cache(daf)
     return nothing
 end
@@ -528,7 +528,7 @@ function get_empty_dense_vector!(
         end
 
         update_before_set_vector(daf, axis, name)
-        return Formats.format_get_empty_dense_vector!(daf, axis, name, eltype, resolve_packed(packed, daf))
+        return Formats.format_get_empty_dense_vector!(daf, axis, name, eltype; is_packed = resolve_packed(packed, daf))
     catch
         Formats.end_data_write_lock(daf, "empty_dense_vector! of:", name, "of:", axis)
         rethrow()
@@ -663,8 +663,8 @@ function get_empty_sparse_vector!(
             name,
             eltype,
             nnz,
-            indtype,
-            resolve_packed(packed, daf),
+            indtype;
+            is_packed = resolve_packed(packed, daf),
         )
     catch
         Formats.end_data_write_lock(daf, "empty_sparse_vector! of:", name, "of:", axis)
@@ -912,7 +912,7 @@ function locked_set_matrix!(
 
     is_resolved_packed = resolve_packed(packed, daf)
     update_before_set_matrix(daf, rows_axis, columns_axis, name)
-    Formats.format_set_matrix!(daf, rows_axis, columns_axis, name, matrix, is_resolved_packed)
+    Formats.format_set_matrix!(daf, rows_axis, columns_axis, name, matrix; is_packed = is_resolved_packed)
     return relayout_stored_matrix!(daf, rows_axis, columns_axis, name, matrix, relayout, is_resolved_packed)
     # Formats.assert_valid_cache(daf)
 end
@@ -1041,8 +1041,8 @@ function get_empty_dense_matrix!(
             rows_axis,
             columns_axis,
             name,
-            eltype,
-            resolve_packed(packed, daf),
+            eltype;
+            is_packed = resolve_packed(packed, daf),
         )
     catch
         Formats.end_data_write_lock(daf, "empty_dense_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
@@ -1213,8 +1213,8 @@ function get_empty_sparse_matrix!(
             name,
             eltype,
             nnz,
-            indtype,
-            resolve_packed(packed, daf),
+            indtype;
+            is_packed = resolve_packed(packed, daf),
         )
     catch
         Formats.end_data_write_lock(daf, "empty_sparse_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
@@ -1372,7 +1372,7 @@ function relayout_stored_matrix!(
             packed = Formats.format_matrix_metadata(daf, rows_axis, columns_axis, name).is_packed
         end
         update_before_set_matrix(daf, columns_axis, rows_axis, name)
-        Formats.format_relayout_matrix!(daf, rows_axis, columns_axis, name, matrix, packed)
+        Formats.format_relayout_matrix!(daf, rows_axis, columns_axis, name, matrix; is_packed = packed)
     end
     return nothing
 end

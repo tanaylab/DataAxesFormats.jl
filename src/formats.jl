@@ -510,8 +510,8 @@ function format_has_vector end
         format::FormatWriter,
         axis::AbstractString,
         name::AbstractString,
-        vector::Union{StorageScalar, StorageVector},
-        is_packed::Bool,
+        vector::Union{StorageScalar, StorageVector};
+        is_packed::Bool
     )::Nothing
 
 Implement setting a vector property with some `name` for some `axis` in `format`.
@@ -532,8 +532,8 @@ function format_set_vector! end
         format::FormatWriter,
         axis::AbstractString,
         name::AbstractString,
-        eltype::Type{T},
-        is_packed::Bool,
+        eltype::Type{T};
+        is_packed::Bool
     )::Tuple{AbstractVector{T}, Maybe{CacheGroup}} where {T <: StorageReal}
 
 Implement creating an empty dense vector property with some `name` for some `axis` in `format`. Return the buffer to be
@@ -585,8 +585,8 @@ end
         name::AbstractString,
         eltype::Type{T},
         nnz::StorageInteger,
-        indtype::Type{I},
-        is_packed::Bool,
+        indtype::Type{I};
+        is_packed::Bool
     )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}}
     where {T <: StorageReal, I <: StorageInteger}
 
@@ -695,8 +695,8 @@ function format_has_matrix end
         rows_axis::AbstractString,
         columns_axis::AbstractString,
         name::AbstractString,
-        matrix::StorageMatrix,
-        is_packed::Bool,
+        matrix::StorageMatrix;
+        is_packed::Bool
     )::Nothing
 
 Implement setting the matrix property with some `name` for some `rows_axis` and `columns_axis` in `format`.
@@ -717,8 +717,8 @@ function format_set_matrix! end
         rows_axis::AbstractString,
         columns_axis::AbstractString,
         name::AbstractString,
-        eltype::Type{T},
-        is_packed::Bool,
+        eltype::Type{T};
+        is_packed::Bool
     )::Tuple{AbstractMatrix{T}, Maybe{CacheGroup}} where {T <: StorageReal}
 
 Implement creating an empty dense matrix property with some `name` for some `rows_axis` and `columns_axis` in `format`.
@@ -773,8 +773,8 @@ end
         name::AbstractString,
         eltype::Type{T},
         nnz::StorageInteger,
-        indtype::Type{I},
-        is_packed::Bool,
+        indtype::Type{I};
+        is_packed::Bool
     )::Tuple{AbstractVector{I}, AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}}
     where {T <: StorageReal, I <: StorageInteger}
 
@@ -835,8 +835,8 @@ end
         rows_axis::AbstractString,
         columns_axis::AbstractString,
         name::AbstractString,
-        matrix::StorageMatrix,
-        is_packed::Bool,
+        matrix::StorageMatrix;
+        is_packed::Bool
     )::StorageMatrix
 
 `relayout!` the existing `name` column-major `matrix` property for the `rows_axis` and the `columns_axis` and
@@ -915,13 +915,18 @@ This trusts that we have a read lock on the data set, that the `rows_axis` and `
 function format_matrix_metadata end
 
 """
-    format_description_header(format::FormatReader, lines::Vector{String}, deep::Bool)::Nothing
+    format_description_header(format::FormatReader, lines::Vector{String}; deep::Bool)::Nothing
 
 Allow a `format` to amit additional description header lines.
 
 This trusts that we have a read lock on the data set.
 """
-function format_description_header(format::FormatReader, indent::AbstractString, lines::Vector{String}, ::Bool)::Nothing
+function format_description_header(
+    format::FormatReader,
+    indent::AbstractString,
+    lines::Vector{String};
+    deep::Bool,  # NOLINT
+)::Nothing
     push!(lines, "$(indent)type: $(nameof(typeof(format)))")
     return nothing
 end

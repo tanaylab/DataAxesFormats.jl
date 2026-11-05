@@ -1340,11 +1340,11 @@ function Formats.format_set_vector!(
     contract_daf::ContractDaf,
     axis::AbstractString,
     name::AbstractString,
-    vector::Union{StorageScalar, StorageVector},
+    vector::Union{StorageScalar, StorageVector};
     is_packed::Bool,
 )::Nothing
     access_vector(contract_daf, axis, name; is_for_modify = true)
-    Formats.format_set_vector!(contract_daf.daf, axis, name, vector, is_packed)
+    Formats.format_set_vector!(contract_daf.daf, axis, name, vector; is_packed)
     return nothing
 end
 
@@ -1352,11 +1352,11 @@ function Formats.format_get_empty_dense_vector!(
     contract_daf::ContractDaf,
     axis::AbstractString,
     name::AbstractString,
-    ::Type{T},
+    ::Type{T};
     is_packed::Bool,
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     access_vector(contract_daf, axis, name; is_for_modify = true)
-    return Formats.format_get_empty_dense_vector!(contract_daf.daf, axis, name, T, is_packed)
+    return Formats.format_get_empty_dense_vector!(contract_daf.daf, axis, name, T; is_packed)
 end
 
 function Formats.format_get_empty_sparse_vector!(
@@ -1365,11 +1365,11 @@ function Formats.format_get_empty_sparse_vector!(
     name::AbstractString,
     ::Type{T},
     nnz::StorageInteger,
-    ::Type{I},
+    ::Type{I};
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     access_vector(contract_daf, axis, name; is_for_modify = true)
-    return Formats.format_get_empty_sparse_vector!(contract_daf.daf, axis, name, T, nnz, I, is_packed)
+    return Formats.format_get_empty_sparse_vector!(contract_daf.daf, axis, name, T, nnz, I; is_packed)
 end
 
 function Formats.format_filled_empty_dense_vector!(
@@ -1454,11 +1454,11 @@ function Formats.format_set_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::Union{StorageScalarBase, StorageMatrix},
+    matrix::Union{StorageScalarBase, StorageMatrix};
     is_packed::Bool,
 )::Nothing
     access_matrix(contract_daf, rows_axis, columns_axis, name; is_for_modify = true)
-    return Formats.format_set_matrix!(contract_daf.daf, rows_axis, columns_axis, name, matrix, is_packed)
+    return Formats.format_set_matrix!(contract_daf.daf, rows_axis, columns_axis, name, matrix; is_packed)
 end
 
 function Formats.format_get_empty_dense_matrix!(
@@ -1466,11 +1466,11 @@ function Formats.format_get_empty_dense_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    ::Type{T},
+    ::Type{T};
     is_packed::Bool,
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageScalarBase}
     access_matrix(contract_daf, rows_axis, columns_axis, name; is_for_modify = true)
-    return Formats.format_get_empty_dense_matrix!(contract_daf.daf, rows_axis, columns_axis, name, T, is_packed)
+    return Formats.format_get_empty_dense_matrix!(contract_daf.daf, rows_axis, columns_axis, name, T; is_packed)
 end
 
 function Formats.format_get_empty_sparse_matrix!(
@@ -1480,7 +1480,7 @@ function Formats.format_get_empty_sparse_matrix!(
     name::AbstractString,
     ::Type{T},
     nnz::StorageInteger,
-    ::Type{I},
+    ::Type{I};
     is_packed::Bool,
 )::Tuple{
     AbstractVector{I},
@@ -1496,7 +1496,7 @@ function Formats.format_get_empty_sparse_matrix!(
         name,
         T,
         nnz,
-        I,
+        I;
         is_packed,
     )
 end
@@ -1530,11 +1530,11 @@ function Formats.format_relayout_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::StorageMatrix,
+    matrix::StorageMatrix;
     is_packed::Bool,
 )::StorageMatrix
     access_matrix(contract_daf, rows_axis, columns_axis, name; is_for_modify = false)
-    return Formats.format_relayout_matrix!(contract_daf.daf, rows_axis, columns_axis, name, matrix, is_packed)
+    return Formats.format_relayout_matrix!(contract_daf.daf, rows_axis, columns_axis, name, matrix; is_packed)
 end
 
 function Formats.format_delete_matrix!(

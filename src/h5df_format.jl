@@ -673,7 +673,7 @@ function Formats.format_set_vector!(
     h5df::H5df,
     axis::AbstractString,
     name::AbstractString,
-    vector::Union{StorageScalar, StorageVector},
+    vector::Union{StorageScalar, StorageVector};
     is_packed::Bool,
 )::Nothing
     @assert Formats.has_data_write_lock(h5df)
@@ -784,7 +784,7 @@ function Formats.format_get_empty_dense_vector!(
     h5df::H5df,
     axis::AbstractString,
     name::AbstractString,
-    eltype::Type{T},
+    eltype::Type{T};
     is_packed::Bool,
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(h5df)
@@ -843,7 +843,7 @@ function Formats.format_get_empty_sparse_vector!(
     name::AbstractString,
     eltype::Type{T},
     nnz::StorageInteger,
-    indtype::Type{I},
+    indtype::Type{I};
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(h5df)
@@ -1099,7 +1099,7 @@ function Formats.format_set_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::Union{StorageScalarBase, StorageMatrix},
+    matrix::Union{StorageScalarBase, StorageMatrix};
     is_packed::Bool,
 )::Nothing
     @assert Formats.has_data_write_lock(h5df)
@@ -1230,7 +1230,7 @@ function Formats.format_get_empty_dense_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    eltype::Type{T},
+    eltype::Type{T};
     is_packed::Bool,
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(h5df)
@@ -1342,7 +1342,7 @@ function Formats.format_get_empty_sparse_matrix!(
     name::AbstractString,
     eltype::Type{T},
     nnz::StorageInteger,
-    indtype::Type{I},
+    indtype::Type{I};
     is_packed::Bool,
 )::Tuple{
     AbstractVector{I},
@@ -1438,7 +1438,7 @@ function Formats.format_relayout_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::StorageMatrix,
+    matrix::StorageMatrix;
     is_packed::Bool,
 )::StorageMatrix
     @assert Formats.has_data_write_lock(h5df)
@@ -1451,7 +1451,7 @@ function Formats.format_relayout_matrix!(
             name,
             eltype(matrix),
             nnz(matrix),
-            SparseArrays.indtype(matrix),
+            SparseArrays.indtype(matrix);
             is_packed,
         )
         sparse_colptr .= length(sparse_nzval) + 1
@@ -1489,7 +1489,7 @@ function Formats.format_relayout_matrix!(
 
     else
         relayout_matrix, _ =
-            Formats.format_get_empty_dense_matrix!(h5df, columns_axis, rows_axis, name, eltype(matrix), is_packed)
+            Formats.format_get_empty_dense_matrix!(h5df, columns_axis, rows_axis, name, eltype(matrix); is_packed)
         relayout!(flip(relayout_matrix), matrix)
         Formats.format_filled_empty_dense_matrix!(h5df, columns_axis, rows_axis, name, relayout_matrix)
     end
@@ -1742,7 +1742,12 @@ function dataset_as_materialized_vector(dataset::HDF5.Dataset)::Tuple{Vector, Fo
     end
 end
 
-function Formats.format_description_header(h5df::H5df, indent::AbstractString, lines::Vector{String}, ::Bool)::Nothing
+function Formats.format_description_header(
+    h5df::H5df,
+    indent::AbstractString,
+    lines::Vector{String};
+    deep::Bool,  # NOLINT
+)::Nothing
     @assert Formats.has_data_read_lock(h5df)
     push!(lines, "$(indent)type: H5df")
     push!(lines, "$(indent)root: $(h5df.root)")

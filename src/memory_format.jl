@@ -186,8 +186,8 @@ function Formats.format_set_vector!(
     memory::MemoryDaf,
     axis::AbstractString,
     name::AbstractString,
-    vector::Union{StorageScalar, StorageVector},
-    _is_packed::Bool,  # NOLINT
+    vector::Union{StorageScalar, StorageVector};
+    is_packed::Bool,  # NOLINT
 )::Nothing
     @assert Formats.has_data_write_lock(memory)
     if vector isa StorageVector
@@ -205,8 +205,8 @@ function Formats.format_get_empty_dense_vector!(
     memory::MemoryDaf,
     axis::AbstractString,
     name::AbstractString,
-    ::Type{T},
-    _is_packed::Bool,
+    ::Type{T};
+    is_packed::Bool,  # NOLINT
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(memory)
     nelements = Formats.format_axis_length(memory, axis)
@@ -221,8 +221,8 @@ function Formats.format_get_empty_sparse_vector!(
     ::AbstractString,
     ::Type{T},
     nnz::StorageInteger,
-    ::Type{I},
-    _is_packed::Bool,
+    ::Type{I};
+    is_packed::Bool,  # NOLINT
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(memory)
     nzind = Vector{I}(undef, nnz)
@@ -286,8 +286,8 @@ function Formats.format_set_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::Union{StorageScalarBase, StorageMatrix},
-    _is_packed::Bool,  # NOLINT
+    matrix::Union{StorageScalarBase, StorageMatrix};
+    is_packed::Bool,  # NOLINT
 )::Nothing
     @assert Formats.has_data_write_lock(memory)
     if matrix isa StorageMatrix
@@ -314,8 +314,8 @@ function Formats.format_get_empty_dense_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    ::Type{T},
-    _is_packed::Bool,
+    ::Type{T};
+    is_packed::Bool,  # NOLINT
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(memory)
     nrows = Formats.format_axis_length(memory, rows_axis)
@@ -332,8 +332,8 @@ function Formats.format_get_empty_sparse_matrix!(
     ::AbstractString,
     ::Type{T},
     nnz::StorageInteger,
-    ::Type{I},
-    _is_packed::Bool,
+    ::Type{I};
+    is_packed::Bool,  # NOLINT
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -369,12 +369,12 @@ function Formats.format_relayout_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::StorageMatrix,
+    matrix::StorageMatrix;
     is_packed::Bool,
 )::StorageMatrix
     @assert Formats.has_data_write_lock(memory)
     matrix = flipped(matrix)
-    Formats.format_set_matrix!(memory, columns_axis, rows_axis, name, matrix, is_packed)
+    Formats.format_set_matrix!(memory, columns_axis, rows_axis, name, matrix; is_packed)
     return matrix
 end
 

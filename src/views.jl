@@ -725,7 +725,7 @@ end
 function Formats.format_description_header(
     view::DafView,
     indent::AbstractString,
-    lines::Vector{String},
+    lines::Vector{String};
     deep::Bool,
 )::Nothing
     @assert Formats.has_data_read_lock(view)

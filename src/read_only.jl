@@ -202,7 +202,7 @@ end
 function Formats.format_description_header(  # UNTESTED
     read_only_view::DafReadOnlyWrapper,
     indent::AbstractString,
-    lines::Vector{String},
+    lines::Vector{String};
     deep::Bool,
 )::Nothing
     @assert Formats.has_data_read_lock(read_only_view)

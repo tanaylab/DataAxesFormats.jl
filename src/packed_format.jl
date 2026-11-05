@@ -3331,7 +3331,7 @@ function packed_format_write_string_vector!(
     daf::PackedDaf,
     axis::AbstractString,
     name::AbstractString,
-    vector::AbstractVector{<:AbstractString},
+    vector::AbstractVector{<:AbstractString};
     is_packed::Bool,
 )::Nothing
     n_empty = 0
@@ -3388,7 +3388,7 @@ function packed_format_write_string_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::AbstractMatrix{<:AbstractString},
+    matrix::AbstractMatrix{<:AbstractString};
     is_packed::Bool,
 )::Nothing
     nrows, ncols = size(matrix)
@@ -3464,7 +3464,7 @@ function packed_format_write_sparse_numeric_vector!(
     daf::PackedDaf,
     axis::AbstractString,
     name::AbstractString,
-    vector::AbstractVector,
+    vector::AbstractVector;
     is_packed::Bool,
 )::Nothing
     vector = plain_array(vector)
@@ -3746,8 +3746,8 @@ function packed_format_get_empty_dense_vector!(
     axis::AbstractString,
     name::AbstractString,
     ::Type{T},
+    n_elements::Integer;
     is_packed::Bool,
-    n_elements::Integer,
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     chunk_shape = chunks_for(is_packed, (Int(n_elements),), T)
     if chunk_shape !== nothing
@@ -3788,7 +3788,7 @@ function packed_format_get_empty_sparse_vector!(
     name::AbstractString,
     ::Type{T},
     nnz::Integer,
-    ::Type{I},
+    ::Type{I};
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     if chunks_for(is_packed, (Int(nnz),), T) !== nothing
@@ -3814,7 +3814,7 @@ function packed_format_filled_empty_sparse_vector!(
     base_key = "vectors/$(axis)/$(name)"
     if !packed_has_entry(daf, "$(base_key).json")
         # The packed branch in `packed_format_get_empty_sparse_vector!` defers all writes until fill time.
-        packed_format_write_sparse_numeric_vector!(daf, axis, name, filled, true)
+        packed_format_write_sparse_numeric_vector!(daf, axis, name, filled; is_packed = true)
     else
         packed_finalize_entry!(daf, "$(base_key).nzind")
         packed_finalize_entry!(daf, "$(base_key).nzval")
@@ -3828,9 +3828,9 @@ function packed_format_get_empty_dense_matrix!(
     columns_axis::AbstractString,
     name::AbstractString,
     ::Type{T},
-    is_packed::Bool,
     nrows::Integer,
-    ncols::Integer,
+    ncols::Integer;
+    is_packed::Bool,
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     chunk_shape = chunks_for(is_packed, (Int(nrows), Int(ncols)), T)
     if chunk_shape !== nothing
@@ -3868,7 +3868,7 @@ function packed_format_get_empty_sparse_matrix!(
     ::Type{T},
     nnz::Integer,
     ::Type{I},
-    n_columns::Integer,
+    n_columns::Integer;
     is_packed::Bool,
 )::Tuple{
     AbstractVector{I},
@@ -3904,7 +3904,7 @@ function packed_format_filled_empty_sparse_matrix!(
     if !packed_has_entry(daf, "$(base_key).json")
         # The packed branch in `packed_format_get_empty_sparse_matrix!` defers all writes until fill time.
         filled = Formats.filled_sparse_matrix(daf, rows_axis, colptr, rowval, nzval)
-        packed_format_write_sparse_numeric_matrix!(daf, rows_axis, columns_axis, name, filled, true)
+        packed_format_write_sparse_numeric_matrix!(daf, rows_axis, columns_axis, name, filled; is_packed = true)
     else
         packed_finalize_entry!(daf, "$(base_key).colptr")
         packed_finalize_entry!(daf, "$(base_key).rowval")
@@ -3979,7 +3979,7 @@ function packed_format_write_sparse_numeric_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::AbstractMatrix,
+    matrix::AbstractMatrix;
     is_packed::Bool,
 )::Nothing
     matrix = plain_array(matrix)

@@ -549,8 +549,8 @@ end
 function Formats.format_description_header(
     http::HttpDaf,
     indent::AbstractString,
-    lines::Vector{String},
-    ::Bool,
+    lines::Vector{String};
+    deep::Bool,  # NOLINT
 )::Nothing
     @assert Formats.has_data_read_lock(http)
     push!(lines, "$(indent)type: HttpDaf")
