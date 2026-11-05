@@ -168,6 +168,13 @@ nested_test("concat") do
             @test get_vector(destination, "cell", "!metacell") ==
                   ["source.1!.M1", "source.1!.M1", "source.2!.M1", "source.2!.M2", "source.2!.M1"]
         end
+
+        nested_test("empty") do
+            set_vector!(sources[2], "cell", "metacell", ["M1", "", "M1"]; overwrite = true)
+            concatenate!(destination, ["cell", "metacell"], sources; prefix = [false, true])
+            @test get_vector(destination, "cell", "metacell") ==
+                  ["source.1!.M1", "source.1!.M1", "source.2!.M1", "", "source.2!.M1"]
+        end
     end
 
     nested_test("sparse") do

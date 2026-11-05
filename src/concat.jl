@@ -592,7 +592,10 @@ function concatenate_axis_string_vectors(
                 vector = string.(vector)
             end
             if prefix
-                concatenated_vector[(offset + 1):(offset + size)] = (name * ".") .* vector
+                # An empty value means no value, so it isn't prefixed.
+                name_prefix = name * "."
+                concatenated_vector[(offset + 1):(offset + size)] =
+                    [isempty(value) ? value : name_prefix * value for value in vector]
             else
                 concatenated_vector[(offset + 1):(offset + size)] = vector
             end
