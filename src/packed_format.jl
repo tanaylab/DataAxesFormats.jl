@@ -3896,11 +3896,14 @@ function packed_format_filled_empty_sparse_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    filled::SparseMatrixCSC{<:StorageReal, <:StorageInteger},
+    colptr::AbstractVector{<:StorageInteger},
+    rowval::AbstractVector{<:StorageInteger},
+    nzval::AbstractVector{<:StorageReal},
 )::Nothing
     base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
     if !packed_has_entry(daf, "$(base_key).json")
         # The packed branch in `packed_format_get_empty_sparse_matrix!` defers all writes until fill time.
+        filled = Formats.filled_sparse_matrix(daf, rows_axis, colptr, rowval, nzval)
         packed_format_write_sparse_numeric_matrix!(daf, rows_axis, columns_axis, name, filled, true)
     else
         packed_finalize_entry!(daf, "$(base_key).colptr")

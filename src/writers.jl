@@ -1236,8 +1236,9 @@ end
     )::Nothing where {I <: StorageInteger}
 
 Finalize an empty sparse matrix property after the caller has populated the `colptr`, `rowval` and `nzval` buffers
-previously obtained from `get_empty_sparse_matrix!`. Assembles the `SparseMatrixCSC` and caches it using the given
-`cache_group`. If `relayout` (the default), also store the matrix in the flipped layout, as described in
+previously obtained from `get_empty_sparse_matrix!`. If the `cache_group` isn't `nothing`, assembles the
+`SparseMatrixCSC` and caches it in this group. If `relayout` (the default), also store the matrix in the flipped layout,
+as described in
 [`empty_sparse_matrix!`](@ref).
 
 This is normally invoked automatically by [`empty_sparse_matrix!`](@ref). Use it directly only when driving the
@@ -1255,18 +1256,21 @@ function filled_empty_sparse_matrix!(
     cache_group::Maybe{Formats.CacheGroup};
     relayout::Bool = true,
 )::Nothing where {I <: StorageInteger}
-    filled_matrix = SparseMatrixCSC(axis_length(daf, rows_axis), axis_length(daf, columns_axis), colptr, rowval, nzval)
-    Formats.format_filled_empty_sparse_matrix!(daf, rows_axis, columns_axis, name, filled_matrix)
-    Formats.cache_matrix!(
-        daf,
-        rows_axis,
-        columns_axis,
-        name,
-        Formats.as_named_matrix(daf, rows_axis, columns_axis, filled_matrix),
-        cache_group,
-    )
+    Formats.format_filled_empty_sparse_matrix!(daf, rows_axis, columns_axis, name, colptr, rowval, nzval)
+    # The parts are assembled only to cache them. They may not be plain vectors (e.g., when they stream their writes).
+    if cache_group !== nothing
+        filled_matrix = Formats.filled_sparse_matrix(daf, rows_axis, colptr, rowval, nzval)
+        Formats.cache_matrix!(
+            daf,
+            rows_axis,
+            columns_axis,
+            name,
+            Formats.as_named_matrix(daf, rows_axis, columns_axis, filled_matrix),
+            cache_group,
+        )
+    end
     relayout_stored_matrix!(daf, rows_axis, columns_axis, name, nothing, relayout, nothing)
-    @debug "empty_sparse_matrix! filled matrix: $(brief(filled_matrix)) }" _group = :daf_sets
+    @debug "empty_sparse_matrix! filled matrix: $(length(rowval)) stored values }" _group = :daf_sets
     return nothing
 end
 

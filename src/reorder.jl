@@ -463,7 +463,7 @@ function fill_permuted_sparse_matrix(
     planned_columns::Maybe{PlannedAxis},
     replacement_progress::Maybe{AbstractProgress},
 )::Nothing
-    n_rows, n_columns = size(source)
+    n_rows = size(source, 1)
     destination_colptr, destination_rowval, destination_nzval, _ = Formats.format_get_empty_sparse_matrix!(
         writer,
         planned.rows_axis,
@@ -491,7 +491,9 @@ function fill_permuted_sparse_matrix(
         planned.rows_axis,
         planned.columns_axis,
         planned.name,
-        SparseMatrixCSC(n_rows, n_columns, destination_colptr, destination_rowval, destination_nzval),
+        destination_colptr,
+        destination_rowval,
+        destination_nzval,
     )
     return nothing
 end

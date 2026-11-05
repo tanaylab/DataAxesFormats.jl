@@ -1517,9 +1517,11 @@ function Formats.format_filled_empty_sparse_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    filled::SparseMatrixCSC{<:StorageReal, <:StorageInteger},
+    colptr::AbstractVector{<:StorageInteger},
+    rowval::AbstractVector{<:StorageInteger},
+    nzval::AbstractVector{<:StorageReal},
 )::Nothing
-    Formats.format_filled_empty_sparse_matrix!(contract_daf.daf, rows_axis, columns_axis, name, filled)
+    Formats.format_filled_empty_sparse_matrix!(contract_daf.daf, rows_axis, columns_axis, name, colptr, rowval, nzval)
     return nothing
 end
 

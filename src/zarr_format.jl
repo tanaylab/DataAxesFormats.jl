@@ -2122,12 +2122,15 @@ function Formats.format_filled_empty_sparse_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    filled::SparseMatrixCSC{<:StorageReal, <:StorageInteger},
+    colptr::AbstractVector{<:StorageInteger},
+    rowval::AbstractVector{<:StorageInteger},
+    nzval::AbstractVector{<:StorageReal},
 )::Nothing
     @assert Formats.has_data_write_lock(daf)
     group = columns_axis_group(daf, rows_axis, columns_axis)
     if !haskey(group.groups, name)
         # Packed (sharded): the user filled the intermediate buffers.
+        filled = Formats.filled_sparse_matrix(daf, rows_axis, colptr, rowval, nzval)
         Formats.format_set_matrix!(daf, rows_axis, columns_axis, name, filled, true)
         return nothing
     end
@@ -2190,7 +2193,15 @@ function Formats.format_relayout_matrix!(
             sparse_nzval,
         )
         relayout!(flip(relayout_matrix), matrix)
-        Formats.format_filled_empty_sparse_matrix!(daf, columns_axis, rows_axis, name, relayout_matrix)
+        Formats.format_filled_empty_sparse_matrix!(
+            daf,
+            columns_axis,
+            rows_axis,
+            name,
+            sparse_colptr,
+            sparse_rowval,
+            sparse_nzval,
+        )
         return relayout_matrix
     end
     relayout_matrix, _ =

@@ -1365,7 +1365,9 @@ function Formats.format_filled_empty_sparse_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    filled::SparseMatrixCSC{<:StorageReal, <:StorageInteger},
+    colptr::AbstractVector{<:StorageInteger},
+    rowval::AbstractVector{<:StorageInteger},
+    nzval::AbstractVector{<:StorageReal},
 )::Nothing
     @assert Formats.has_data_write_lock(h5df)
     matrices_group = h5df.root["matrices"]
@@ -1377,9 +1379,9 @@ function Formats.format_filled_empty_sparse_matrix!(
     if !haskey(columns_axis_group, name)
         matrix_group = create_group(columns_axis_group, name)
         try
-            write_packed_dense_dataset!(matrix_group, "colptr", colptr(filled), true)
-            write_packed_dense_dataset!(matrix_group, "rowval", rowval(filled), true)
-            write_packed_dense_dataset!(matrix_group, "nzval", nzval(filled), true)
+            write_packed_dense_dataset!(matrix_group, "colptr", colptr, true)
+            write_packed_dense_dataset!(matrix_group, "rowval", rowval, true)
+            write_packed_dense_dataset!(matrix_group, "nzval", nzval, true)
         finally
             close(matrix_group)
         end
@@ -1462,7 +1464,15 @@ function Formats.format_relayout_matrix!(
             sparse_nzval,
         )
         relayout!(flip(relayout_matrix), matrix)
-        Formats.format_filled_empty_sparse_matrix!(h5df, columns_axis, rows_axis, name, relayout_matrix)
+        Formats.format_filled_empty_sparse_matrix!(
+            h5df,
+            columns_axis,
+            rows_axis,
+            name,
+            sparse_colptr,
+            sparse_rowval,
+            sparse_nzval,
+        )
 
     elseif eltype(matrix) <: AbstractString
         matrices_group = h5df.root["matrices"]

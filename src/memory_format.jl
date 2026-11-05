@@ -354,10 +354,13 @@ function Formats.format_filled_empty_sparse_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    filled::SparseMatrixCSC{<:StorageReal, <:StorageInteger},
+    colptr::AbstractVector{<:StorageInteger},
+    rowval::AbstractVector{<:StorageInteger},
+    nzval::AbstractVector{<:StorageReal},
 )::Nothing
     @assert Formats.has_data_write_lock(memory)
-    memory.matrices[rows_axis][columns_axis][name] = filled
+    memory.matrices[rows_axis][columns_axis][name] =
+        Formats.filled_sparse_matrix(memory, rows_axis, colptr, rowval, nzval)
     return nothing
 end
 

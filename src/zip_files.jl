@@ -1205,10 +1205,12 @@ function Formats.format_filled_empty_sparse_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    filled::SparseMatrixCSC{<:StorageReal, <:StorageInteger},
+    colptr::AbstractVector{<:StorageInteger},
+    rowval::AbstractVector{<:StorageInteger},
+    nzval::AbstractVector{<:StorageReal},
 )::Nothing
     @assert Formats.has_data_write_lock(zip_daf)
-    packed_format_filled_empty_sparse_matrix!(zip_daf, rows_axis, columns_axis, name, filled)
+    packed_format_filled_empty_sparse_matrix!(zip_daf, rows_axis, columns_axis, name, colptr, rowval, nzval)
     return nothing
 end
 
@@ -1243,7 +1245,15 @@ function Formats.format_relayout_matrix!(
             nzval_vector,
         )
         relayout!(flip(relayout_matrix), matrix)
-        Formats.format_filled_empty_sparse_matrix!(zip_daf, columns_axis, rows_axis, name, relayout_matrix)
+        Formats.format_filled_empty_sparse_matrix!(
+            zip_daf,
+            columns_axis,
+            rows_axis,
+            name,
+            colptr_vector,
+            rowval_vector,
+            nzval_vector,
+        )
         return relayout_matrix
 
     elseif eltype(matrix) <: AbstractString

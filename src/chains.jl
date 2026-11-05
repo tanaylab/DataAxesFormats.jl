@@ -986,10 +986,12 @@ function Formats.format_filled_empty_sparse_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    filled::SparseMatrixCSC{T, I},
+    colptr::AbstractVector{I},
+    rowval::AbstractVector{I},
+    nzval::AbstractVector{T},
 )::Nothing where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(chain)
-    Formats.format_filled_empty_sparse_matrix!(chain.daf, rows_axis, columns_axis, name, filled)
+    Formats.format_filled_empty_sparse_matrix!(chain.daf, rows_axis, columns_axis, name, colptr, rowval, nzval)
     return nothing
 end
 

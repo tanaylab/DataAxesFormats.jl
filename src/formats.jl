@@ -797,20 +797,36 @@ function format_get_empty_sparse_matrix! end
         rows_axis::AbstractString,
         columns_axis::AbstractString,
         name::AbstractString,
-        filled::SparseMatrixCSC{<:StorageReal, <:StorageInteger},
+        colptr::AbstractVector{<:StorageInteger},
+        rowval::AbstractVector{<:StorageInteger},
+        nzval::AbstractVector{<:StorageReal},
     )::Nothing
 
-Allow the `format` to perform finalization once the empty sparse matrix has been `filled` (e.g. flushing metadata,
-patching chunk checksums). The default does nothing.
+Allow the `format` to perform finalization once the `colptr`, `rowval` and `nzval` of the empty sparse matrix have been
+filled (e.g. flushing metadata, patching chunk checksums). The default does nothing.
 """
 function format_filled_empty_sparse_matrix!( # UNTESTED
     ::FormatWriter,
     ::AbstractString,
     ::AbstractString,
     ::AbstractString,
-    ::SparseMatrixCSC{<:StorageReal, <:StorageInteger},
+    ::AbstractVector{<:StorageInteger},
+    ::AbstractVector{<:StorageInteger},
+    ::AbstractVector{<:StorageReal},
 )::Nothing
     return nothing
+end
+
+# The sparse matrix of the filled `colptr`, `rowval` and `nzval` of an empty sparse matrix property, whose rows are the
+# entries of the `rows_axis`.
+function filled_sparse_matrix(
+    format::FormatReader,
+    rows_axis::AbstractString,
+    colptr::AbstractVector{<:StorageInteger},
+    rowval::AbstractVector{<:StorageInteger},
+    nzval::AbstractVector{<:StorageReal},
+)::SparseMatrixCSC
+    return SparseMatrixCSC(format_axis_length(format, rows_axis), length(colptr) - 1, colptr, rowval, nzval)
 end
 
 """
