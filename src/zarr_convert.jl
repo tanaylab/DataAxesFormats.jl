@@ -957,7 +957,7 @@ function create_files_to_zarr_packed_dense(
     source_shard_path::AbstractString,
     destination_chunk_path::AbstractString,
 )::Nothing where {T, N}
-    chunk_shape = NTuple{N, Int}(json["chunk_shape"])
+    chunk_shape = NTuple{N, Int}(json["chunk_shape"]::AbstractVector)
     codec = PackedFormat.packed_codec_from_descriptor(json)
     bytes_bytes_codecs = PackedFormat.v3_bytes_codecs_for(codec, T)
     ZarrFormat.sharded_zcreate(T, group, name, shape, chunk_shape, bytes_bytes_codecs)

@@ -271,7 +271,7 @@ function read_rows_of_columns(
     if rows isa Colon || is_all_rows(rows, matrix.n_rows)
         return columns_subset
     else
-        return columns_subset[rows, :]
+        return columns_subset[rows, :]  # NOJET
     end
 end
 

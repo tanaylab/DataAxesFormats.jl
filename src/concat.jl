@@ -968,7 +968,7 @@ function concatenate_merge_vector(
                         """))
         end
 
-        vectors = [get_vector(source, axis, vector_property; default = nothing) for source in sources]
+        vectors = Maybe{NamedVector}[get_vector(source, axis, vector_property; default = nothing) for source in sources]
 
         size = nothing
         for vector in vectors

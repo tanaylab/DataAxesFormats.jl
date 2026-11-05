@@ -932,7 +932,7 @@ function matrices_set(
             end
         end
 
-        @debug (
+        @debug (  # NOJET
             "matrices_set daf: $(brief(daf)) rows_axis: $(rows_axis) columns_axis: $(columns_axis) " *
             "relayout: $(relayout) result: $(brief(names))"
         ) _group = :daf_gets

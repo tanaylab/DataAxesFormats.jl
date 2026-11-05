@@ -1894,7 +1894,8 @@ end
 
 # Whether every dataset of a sparse numeric property group can be overwritten in place.
 function is_overwritable_group(group::HDF5.Group)::Bool
-    return !haskey(group, "nztxt") && all(is_overwritable_dataset(group[component]) for component in keys(group))
+    return !haskey(group, "nztxt") &&
+           all(is_overwritable_dataset(group[component]::HDF5.Dataset) for component in keys(group))
 end
 
 function replace_reorder_vector(
@@ -1908,8 +1909,12 @@ function replace_reorder_vector(
     planned_axis = plan.planned_axes[planned.axis]
     source_vector, _ =  # NOJET
         property_vector(backup_root["vectors"][planned.axis][planned.name], length(planned_axis.permutation))
-    live_axis_vectors = h5df.root["vectors"][planned.axis]
+    live_vectors_group = h5df.root["vectors"]
+    @assert live_vectors_group isa HDF5.Group
+    live_axis_vectors = live_vectors_group[planned.axis]
+    @assert live_axis_vectors isa HDF5.Group
     live_object = live_axis_vectors[planned.name]
+    @assert live_object isa Union{HDF5.Dataset, HDF5.Group}
 
     if live_object isa HDF5.Dataset && is_overwritable_dataset(live_object)
         destination, _ = dataset_as_vector(live_object)
@@ -1924,8 +1929,8 @@ function replace_reorder_vector(
         @assert source_vector isa SparseVector
         has_nzval = haskey(live_object, "nzval")
         permute_sparse_vector_buffers!(;
-            destination_nzind = first(dataset_as_vector(live_object["nzind"])),
-            destination_nzval = has_nzval ? first(dataset_as_vector(live_object["nzval"])) : nothing,
+            destination_nzind = first(dataset_as_vector(live_object["nzind"]::HDF5.Dataset)),
+            destination_nzval = has_nzval ? first(dataset_as_vector(live_object["nzval"]::HDF5.Dataset)) : nothing,
             source_length = length(source_vector),
             source_nzind = SparseArrays.nonzeroinds(source_vector),
             source_nzval = has_nzval ? nonzeros(source_vector) : nothing,
@@ -1959,8 +1964,14 @@ function replace_reorder_matrix(
         n_rows,
         Reorder.old_axis_length(h5df, planned.columns_axis, planned_columns),
     )
-    live_columns_group = h5df.root["matrices"][planned.rows_axis][planned.columns_axis]
+    live_matrices_group = h5df.root["matrices"]
+    @assert live_matrices_group isa HDF5.Group
+    live_rows_axis_group = live_matrices_group[planned.rows_axis]
+    @assert live_rows_axis_group isa HDF5.Group
+    live_columns_group = live_rows_axis_group[planned.columns_axis]
+    @assert live_columns_group isa HDF5.Group
     live_object = live_columns_group[planned.name]
+    @assert live_object isa Union{HDF5.Dataset, HDF5.Group}
 
     if live_object isa HDF5.Dataset && is_overwritable_dataset(live_object)
         destination, _ = dataset_as_matrix(live_object)
@@ -1976,9 +1987,9 @@ function replace_reorder_matrix(
         @assert source_matrix isa SparseMatrixCSC
         has_nzval = haskey(live_object, "nzval")
         Reorder.permute_sparse_matrix_into!(;
-            destination_colptr = first(dataset_as_vector(live_object["colptr"])),
-            destination_rowval = first(dataset_as_vector(live_object["rowval"])),
-            destination_nzval = has_nzval ? first(dataset_as_vector(live_object["nzval"])) : nothing,
+            destination_colptr = first(dataset_as_vector(live_object["colptr"]::HDF5.Dataset)),
+            destination_rowval = first(dataset_as_vector(live_object["rowval"]::HDF5.Dataset)),
+            destination_nzval = has_nzval ? first(dataset_as_vector(live_object["nzval"]::HDF5.Dataset)) : nothing,
             source_n_rows = n_rows,
             source_colptr = source_matrix.colptr,
             source_rowval = source_matrix.rowval,

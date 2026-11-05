@@ -1749,16 +1749,19 @@ function get_query_result(
         @debug "get_query daf: $(brief(daf)) query: $(query_sequence)" _group = :daf_queries
         return get_query_final_state(daf, query_sequence, :compute)
     end
+    dependency_keys = query_state.dependency_keys
+    @assert dependency_keys !== nothing
 
     if is_all_stack(query_state, (NamesState,))
-        return (pop!(query_state.stack).names_set, query_state.dependency_keys)
+        return (pop!(query_state.stack).names_set, dependency_keys)
     end
 
     if is_all_stack(query_state, (ScalarState,))
         scalar_state = pop!(query_state.stack)
         @assert scalar_state isa ScalarState
-        if scalar_state.scalar_value !== nothing
-            return (scalar_state.scalar_value, query_state.dependency_keys)
+        scalar_value = scalar_state.scalar_value
+        if scalar_value !== nothing
+            return (scalar_value, dependency_keys)
         end
     end
 
@@ -1774,7 +1777,7 @@ function get_query_result(
         else
             named_vector = NamedArray(vector_state.vector_values, (entries_dict,), (vector_state.entries_axis_name,))  # NOJET
         end
-        return (named_vector, query_state.dependency_keys)
+        return (named_vector, dependency_keys)
     end
 
     if is_all_stack(query_state, (MatrixState,))
@@ -1808,7 +1811,7 @@ function get_query_result(
                 (row_axis_name, column_axis_name),
             )
 
-            return (named_matrix, query_state.dependency_keys)
+            return (named_matrix, dependency_keys)
         end
     end
 
@@ -3570,10 +3573,11 @@ function add_final_values!(vector_state::VectorState, if_not::IfNot)::Nothing
 end
 
 function finalize_vector_values!(query_state::QueryState, vector_state::VectorState)::Nothing
-    if query_state.what_for === :compute && vector_state.pending_final_values !== nothing
+    pending_final_values = vector_state.pending_final_values
+    if query_state.what_for === :compute && pending_final_values !== nothing
         vector_values = densify(vector_state.vector_values; copy = is_read_only_array(vector_state.vector_values))
         @assert !is_read_only_array(vector_values)
-        apply_final_values!(query_state, vector_values, vector_state.pending_final_values)
+        apply_final_values!(query_state, vector_values, pending_final_values)
         vector_state.vector_values = vector_values
         vector_state.pending_final_values = nothing
     end
@@ -5305,10 +5309,11 @@ function add_final_values!(query_state::QueryState, matrix_state::MatrixState, i
 end
 
 function finalize_matrix_values!(query_state::QueryState, matrix_state::MatrixState)::Nothing
-    if query_state.what_for === :compute && matrix_state.pending_final_values !== nothing
+    pending_final_values = matrix_state.pending_final_values
+    if query_state.what_for === :compute && pending_final_values !== nothing
         matrix_values = densify(matrix_state.matrix_values; copy = is_read_only_array(matrix_state.matrix_values))
         @assert !is_read_only_array(matrix_values)
-        apply_final_values!(query_state, matrix_values, matrix_state.pending_final_values)
+        apply_final_values!(query_state, matrix_values, pending_final_values)
         matrix_state.matrix_values = matrix_values
         matrix_state.pending_final_values = nothing
     end

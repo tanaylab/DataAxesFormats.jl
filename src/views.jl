@@ -666,6 +666,7 @@ function view_signature(view::DafView, cache_key::CacheKey)::Any
             end
             return Formats.format_vectors_set(view, axis)
         else
+            @assert key isa Tuple{AbstractString, AbstractString, Bool}
             rows_axis, columns_axis, relayout = key
             if !Formats.format_has_axis(view, rows_axis; for_change = false) ||
                !Formats.format_has_axis(view, columns_axis; for_change = false)
