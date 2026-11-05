@@ -700,14 +700,15 @@ function locked_copy_matrix!(;
             # a source column gets its values. The other destination columns hold only the `empty` value.
             value_column_per_column = zeros(Int, size(empty_matrix, 2))
             value_column_per_column[columns_indices] .= 1:length(columns_indices)
-            n_columns = size(empty_matrix, 2)
-            column_reader_per_worker = new_column_reader_per_worker(parent(copied_value); n_positions = n_columns)
-            parallel_loop_wo_rng(1:n_columns; name = "copy_matrix!") do column_index
+            n_destination_columns = size(empty_matrix, 2)
+            column_reader_per_worker =
+                new_column_reader_per_worker(parent(copied_value); n_positions = n_destination_columns)
+            parallel_loop_wo_rng(1:n_destination_columns; name = "copy_matrix!") do column_index
                 fill_column!(empty_matrix, column_index) do column_values
                     column_values .= empty
                     value_column = value_column_per_column[column_index]
                     if value_column > 0
-                        column_reader = column_reader_per_worker[current_worker_id(column_index, n_columns)]
+                        column_reader = column_reader_per_worker[current_worker_id(column_index, n_destination_columns)]
                         column_values[rows_indices] .= read_column(column_reader, value_column)
                     end
                     return nothing
