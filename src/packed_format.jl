@@ -127,7 +127,6 @@ import ..MmapZipStores.write_little_endian_uint32!
 import ..MmapZipStores.write_local_file_header!
 import ..Operations.DTYPE_BY_NAME
 
-import Base.Threads.maxthreadid
 import Blosc.MAX_OVERHEAD
 import Blosc.blosc_compress_ctx
 import Blosc.blosc_decompress_ctx
@@ -2953,7 +2952,7 @@ end
 const SHARD_WRITE_BLOCK_CHUNKS = 128
 
 # Write all the inner chunks of `data` to the shard of the `writer`. Blocks of consecutive chunks are encoded in
-# parallel, each into the scratch of its thread, and written in chunk order (see [`write_shard_block!`](@ref)), so the
+# parallel, each into the scratch of its worker, and written in chunk order (see [`write_shard_block!`](@ref)), so the
 # shard holds the same bytes as a serial write. The loop claims one block at a time in order, so few blocks arrive
 # before their turn.
 function write_shard_data!(
@@ -2965,14 +2964,14 @@ function write_shard_data!(
     n_chunks = prod(chunks_per_shard)
     n_blocks = cld(n_chunks, SHARD_WRITE_BLOCK_CHUNKS)
     fill_value = shard_fill_value(T)
-    scratch_per_thread = [ShardChunkScratch() for _ in 1:maxthreadid()]
+    scratch_per_worker = [ShardChunkScratch() for _ in 1:max_worker_id(n_blocks)]
     parallel_loop_wo_rng(
         1:n_blocks;
         name = "write_shard_data!",
         progress = DebugProgress(n_blocks; group = :daf_loops, desc = "write_shard_data!"),
         nested = true,
     ) do block_index
-        scratch = scratch_per_thread[threadid()]
+        scratch = scratch_per_worker[current_worker_id(block_index, n_blocks)]
         first_chunk_index = (block_index - 1) * SHARD_WRITE_BLOCK_CHUNKS + 1
         last_chunk_index = min(block_index * SHARD_WRITE_BLOCK_CHUNKS, n_chunks)
         submit_shard_block!(writer, scratch, first_chunk_index, last_chunk_index) do chunk_index

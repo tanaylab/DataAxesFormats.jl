@@ -69,7 +69,6 @@ using NamedArrays
 using SparseArrays
 using TanayLabUtilities
 
-import Base.Threads.maxthreadid
 import ..Formats.CacheEntry
 import ..Formats.CacheKey
 import ..Formats.CachedQuery

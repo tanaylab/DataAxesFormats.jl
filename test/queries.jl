@@ -760,6 +760,18 @@ nested_test("queries") do
                         @test get_result(daf, "@ cell @ gene :: UMIs >| Sum") == ("cell", ["X" => 3, "Y" => 12])
                     end
 
+                    # A few columns get a state per row for each of them, not for each thread.
+                    nested_test("few") do
+                        large_daf = MemoryDaf(; name = "large!")
+                        add_axis!(large_daf, "cell", ["C$(index)" for index in 1:100_000])
+                        add_axis!(large_daf, "gene", ["A", "B"])
+                        values = rand(100_000, 2)
+                        set_matrix!(large_daf, "cell", "gene", "value", values; relayout = false)
+                        query = "@ cell @ gene :: value >| Sum"
+                        @test large_daf[query].array ≈ vec(sum(values; dims = 2))
+                        @test @allocated(large_daf[query]) < 5_000_000
+                    end
+
                     nested_test("empty") do
                         @test get_result(daf, "@ cell [ name = Q ] @ gene :: UMIs >| Sum || 0") ==
                               ("cell", Pair{String, Int64}[])

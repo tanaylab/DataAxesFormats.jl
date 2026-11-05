@@ -60,7 +60,6 @@ import ..Registry.supports_strings
 import ..Registry.update_reduction_state
 import ..Tokens.error_at_token
 import ..Tokens.Token
-import Base.Threads.maxthreadid
 import Base.MathConstants.e
 import Base.MathConstants.pi
 
@@ -563,9 +562,10 @@ function compute_sparse_to_dense_eltwise(
     name::AbstractString,
 )::Matrix{T} where {T <: StorageReal}
     output = fill(zero_value, size(input))
-    mapped_values_per_thread = [Vector{T}() for _ in 1:maxthreadid()]
-    parallel_foreach_column(input; name) do _, column_index, column  # NOJET
-        mapped_column_values = mapped_values_per_thread[threadid()]
+    n_columns = size(input, 2)
+    mapped_values_per_worker = [Vector{T}() for _ in 1:max_worker_id(n_columns)]
+    parallel_foreach_column(input; name) do position, column_index, column  # NOJET
+        mapped_column_values = mapped_values_per_worker[current_worker_id(position, n_columns)]
         resize!(mapped_column_values, length(nonzeros(column)))
         map_values!(mapped_column_values, nonzeros(column))
         for (position, row_index) in enumerate(SparseArrays.nonzeroinds(column))
@@ -1991,17 +1991,20 @@ function compute_streamed_grouped_reduction!(
     n_rows_per_group::AbstractVector{<:Integer},
 )::Nothing
     n_groups = length(n_rows_per_group)
+    n_columns = size(matrix, 2)
+    n_workers = max_worker_id(n_columns)
     empty_state = empty_reduction_state(operation, eltype(matrix))
-    state_per_group_per_thread = [Vector{typeof(empty_state)}(undef, n_groups) for _ in 1:maxthreadid()]
-    n_seen_per_group_per_thread = [Vector{Int}(undef, n_groups) for _ in 1:maxthreadid()]
+    state_per_group_per_worker = [Vector{typeof(empty_state)}(undef, n_groups) for _ in 1:n_workers]
+    n_seen_per_group_per_worker = [Vector{Int}(undef, n_groups) for _ in 1:n_workers]
 
     parallel_foreach_column(  # NOJET
         matrix;
         name = "compute_grouped_reduction",
-        progress = DebugProgress(size(matrix, 2); group = :daf_loops, desc = "compute_grouped_reduction"),
-    ) do _, column_index, column
-        state_per_group = state_per_group_per_thread[threadid()]
-        n_seen_per_group = n_seen_per_group_per_thread[threadid()]
+        progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_grouped_reduction"),
+    ) do position, column_index, column
+        worker_id = current_worker_id(position, n_columns)
+        state_per_group = state_per_group_per_worker[worker_id]
+        n_seen_per_group = n_seen_per_group_per_worker[worker_id]
         state_per_group .= Ref(empty_state)
         n_seen_per_group .= 0
         row_index_per_stored, value_per_stored = stored_entries_of_column(column)
@@ -2051,18 +2054,21 @@ function compute_buffered_grouped_reduction!(
     n_groups = length(n_rows_per_group)
     buffer_eltype = buffer_reduction_eltype(operation, eltype(matrix))
     n_grouped_rows = sum(n_rows_per_group)
-    buffer_per_thread = [Vector{buffer_eltype}(undef, n_grouped_rows) for _ in 1:maxthreadid()]
-    n_stored_per_group_per_thread = [Vector{Int}(undef, n_groups) for _ in 1:maxthreadid()]
-    next_position_per_group_per_thread = [Vector{Int}(undef, n_groups) for _ in 1:maxthreadid()]
+    n_columns = size(matrix, 2)
+    n_workers = max_worker_id(n_columns)
+    buffer_per_worker = [Vector{buffer_eltype}(undef, n_grouped_rows) for _ in 1:n_workers]
+    n_stored_per_group_per_worker = [Vector{Int}(undef, n_groups) for _ in 1:n_workers]
+    next_position_per_group_per_worker = [Vector{Int}(undef, n_groups) for _ in 1:n_workers]
 
     parallel_foreach_column(
         matrix;
         name = "compute_grouped_reduction",
-        progress = DebugProgress(size(matrix, 2); group = :daf_loops, desc = "compute_grouped_reduction"),
-    ) do _, column_index, column
-        buffer = buffer_per_thread[threadid()]
-        n_stored_per_group = n_stored_per_group_per_thread[threadid()]
-        next_position_per_group = next_position_per_group_per_thread[threadid()]
+        progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_grouped_reduction"),
+    ) do position, column_index, column
+        worker_id = current_worker_id(position, n_columns)
+        buffer = buffer_per_worker[worker_id]
+        n_stored_per_group = n_stored_per_group_per_worker[worker_id]
+        next_position_per_group = next_position_per_group_per_worker[worker_id]
         row_index_per_stored, value_per_stored = stored_entries_of_column(column)
         place_values_per_group!(
             buffer,
@@ -2380,8 +2386,8 @@ function compute_columns_reduction(operation::ReductionOperation, matrix::Storag
     return output
 end
 
-# Reduce all the columns of the `matrix` into the `output` by updating a state per row per thread with each value of
-# each column, then merging the states of the threads.
+# Reduce all the columns of the `matrix` into the `output` by updating a state per row per worker with each value of
+# each column, then merging the states of the workers.
 function compute_streamed_columns_reduction!(
     output::AbstractVector,
     operation::ReductionOperation,
@@ -2390,19 +2396,21 @@ function compute_streamed_columns_reduction!(
 )::Nothing where {T}
     n_rows, n_columns = size(matrix)
     empty_state = empty_reduction_state(operation, input_eltype)
-    state_per_row_per_thread = [fill(empty_state, n_rows) for _ in 1:maxthreadid()]
-    n_seen_per_row_per_thread = [zeros(Int, n_rows) for _ in 1:maxthreadid()]
+    n_workers = max(1, max_worker_id(n_columns))
+    state_per_row_per_worker = [fill(empty_state, n_rows) for _ in 1:n_workers]
+    n_seen_per_row_per_worker = [zeros(Int, n_rows) for _ in 1:n_workers]
 
     parallel_foreach_column(
         matrix;
         name = "compute_columns_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_columns_reduction"),
-    ) do _, _, column
+    ) do position, _, column
+        worker_id = current_worker_id(position, n_columns)
         row_index_per_stored, value_per_stored = stored_entries_of_column(column)
         reduce_column_per_group!(
             operation,
-            state_per_row_per_thread[threadid()],
-            n_seen_per_row_per_thread[threadid()],
+            state_per_row_per_worker[worker_id],
+            n_seen_per_row_per_worker[worker_id],
             row_index_per_stored,
             value_per_stored,
             1:n_rows,
@@ -2412,11 +2420,11 @@ function compute_streamed_columns_reduction!(
 
     parallel_foreach_block(n_rows, "compute_columns_reduction") do row_indices
         for row_index in row_indices
-            state = state_per_row_per_thread[1][row_index]
-            n_seen = n_seen_per_row_per_thread[1][row_index]
-            for thread_index in 2:maxthreadid()
-                state = merge_reduction_states(operation, state, state_per_row_per_thread[thread_index][row_index])
-                n_seen += n_seen_per_row_per_thread[thread_index][row_index]
+            state = state_per_row_per_worker[1][row_index]
+            n_seen = n_seen_per_row_per_worker[1][row_index]
+            for worker_id in 2:n_workers
+                state = merge_reduction_states(operation, state, state_per_row_per_worker[worker_id][row_index])
+                n_seen += n_seen_per_row_per_worker[worker_id][row_index]
             end
             output[row_index] = final_reduction_value(operation, state, n_seen, n_columns)
         end
@@ -2426,7 +2434,7 @@ function compute_streamed_columns_reduction!(
     return nothing
 end
 
-# Reduce all the columns of the `matrix` into the `output` by collecting the stored values of the columns each thread
+# Reduce all the columns of the `matrix` into the `output` by collecting the stored values of the columns each worker
 # read, placing the values of each row together in a buffer, then reducing each row's slice of it, together with its
 # implicit zeros.
 function compute_buffered_columns_reduction!(
@@ -2436,33 +2444,35 @@ function compute_buffered_columns_reduction!(
     ::Type{T},
 )::Nothing where {T}
     n_rows, n_columns = size(matrix)
-    row_index_per_collected_per_thread = [Int[] for _ in 1:maxthreadid()]
-    value_per_collected_per_thread = [Vector{T}() for _ in 1:maxthreadid()]
+    n_workers = max(1, max_worker_id(n_columns))
+    row_index_per_collected_per_worker = [Int[] for _ in 1:n_workers]
+    value_per_collected_per_worker = [Vector{T}() for _ in 1:n_workers]
 
     parallel_foreach_column(
         matrix;
         name = "compute_columns_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_columns_reduction"),
-    ) do _, _, column
+    ) do position, _, column
+        worker_id = current_worker_id(position, n_columns)
         row_index_per_stored, value_per_stored = stored_entries_of_column(column)
-        append!(row_index_per_collected_per_thread[threadid()], row_index_per_stored)
-        append!(value_per_collected_per_thread[threadid()], value_per_stored)
+        append!(row_index_per_collected_per_worker[worker_id], row_index_per_stored)
+        append!(value_per_collected_per_worker[worker_id], value_per_stored)
         return nothing
     end
 
-    buffer = Vector{T}(undef, sum(length, value_per_collected_per_thread))
+    buffer = Vector{T}(undef, sum(length, value_per_collected_per_worker))
     n_stored_per_row = Vector{Int}(undef, n_rows)
     next_position_per_row = Vector{Int}(undef, n_rows)
     place_values_per_group!(
         buffer,
         n_stored_per_row,
         next_position_per_row,
-        row_index_per_collected_per_thread,
-        value_per_collected_per_thread,
+        row_index_per_collected_per_worker,
+        value_per_collected_per_worker,
         1:n_rows,
     )
-    empty!(row_index_per_collected_per_thread)
-    empty!(value_per_collected_per_thread)
+    empty!(row_index_per_collected_per_worker)
+    empty!(value_per_collected_per_worker)
 
     parallel_foreach_block(n_rows, "compute_columns_reduction") do row_indices
         for row_index in row_indices
@@ -2492,7 +2502,7 @@ function parallel_foreach_block(visit::Function, n::Integer, name::AbstractStrin
 end
 
 # Reduce all the values of a column-major `matrix` into one value. Each column is read once, and its values are added to
-# a state of the thread that read it. The states of the threads are then merged.
+# a state of the worker that read it. The states of the workers are then merged.
 function compute_streamed_matrix_reduction(operation::ReductionOperation, matrix::StorageMatrix)::StorageReal
     @assert supports_grouped_reduction(operation)
     @assert require_major_axis(matrix) == Columns
@@ -2504,31 +2514,33 @@ function compute_streamed_matrix_reduction(
     matrix::StorageMatrix,
     input_eltype::Type{T},
 )::StorageReal where {T}
+    n_columns = size(matrix, 2)
+    n_workers = max(1, max_worker_id(n_columns))
     empty_state = empty_reduction_state(operation, input_eltype)
-    state_per_thread = fill(empty_state, maxthreadid())
-    n_seen_per_thread = zeros(Int, maxthreadid())
+    state_per_worker = fill(empty_state, n_workers)
+    n_seen_per_worker = zeros(Int, n_workers)
 
     parallel_foreach_column(
         matrix;
         name = "compute_matrix_reduction",
-        progress = DebugProgress(size(matrix, 2); group = :daf_loops, desc = "compute_matrix_reduction"),
-    ) do _, _, column
+        progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_matrix_reduction"),
+    ) do position, _, column
+        worker_id = current_worker_id(position, n_columns)
         _, value_per_stored = stored_entries_of_column(column)
-        state_per_thread[threadid()] =
-            updated_reduction_state(operation, state_per_thread[threadid()], value_per_stored)
-        n_seen_per_thread[threadid()] += length(value_per_stored)
+        state_per_worker[worker_id] = updated_reduction_state(operation, state_per_worker[worker_id], value_per_stored)
+        n_seen_per_worker[worker_id] += length(value_per_stored)
         return nothing
     end
 
     merged_state = reduce(
-        (thread_state, other_thread_state) -> merge_reduction_states(operation, thread_state, other_thread_state),
-        state_per_thread,
+        (worker_state, other_worker_state) -> merge_reduction_states(operation, worker_state, other_worker_state),
+        state_per_worker,
     )
-    return final_reduction_value(operation, merged_state, sum(n_seen_per_thread), length(matrix))
+    return final_reduction_value(operation, merged_state, sum(n_seen_per_worker), length(matrix))
 end
 
 # Reduce all the values of a column-major `matrix` into one value. Each column is read once, and its stored values are
-# collected by the thread that read it. All the values are then reduced together, with the implicit zeros.
+# collected by the worker that read it. All the values are then reduced together, with the implicit zeros.
 function compute_buffered_matrix_reduction(operation::ReductionOperation, matrix::StorageMatrix)::StorageScalar
     @assert supports_buffer_reduction(operation)
     @assert require_major_axis(matrix) == Columns
@@ -2540,19 +2552,20 @@ function compute_buffered_matrix_reduction(
     matrix::StorageMatrix,
     ::Type{T},
 )::StorageScalar where {T}
-    value_per_collected_per_thread = [Vector{T}() for _ in 1:maxthreadid()]
+    n_columns = size(matrix, 2)
+    value_per_collected_per_worker = [Vector{T}() for _ in 1:max(1, max_worker_id(n_columns))]
 
     parallel_foreach_column(
         matrix;
         name = "compute_matrix_reduction",
-        progress = DebugProgress(size(matrix, 2); group = :daf_loops, desc = "compute_matrix_reduction"),
-    ) do _, _, column
+        progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_matrix_reduction"),
+    ) do position, _, column
         _, value_per_stored = stored_entries_of_column(column)
-        append!(value_per_collected_per_thread[threadid()], value_per_stored)
+        append!(value_per_collected_per_worker[current_worker_id(position, n_columns)], value_per_stored)
         return nothing
     end
 
-    buffer = reduce(vcat, value_per_collected_per_thread)
+    buffer = reduce(vcat, value_per_collected_per_worker)
     return reduce_buffer!(operation, buffer, length(matrix) - length(buffer))
 end
 
