@@ -400,7 +400,7 @@ function set_vector!(
 )::Nothing
     @assert Base.eltype(vector) <: AbstractString || isbitstype(Base.eltype(vector))
     return Formats.with_data_write_lock(daf, "set_vector! of:", name, "of:", axis) do
-        return locked_set_vector!(daf, axis, name, vector, eltype, overwrite, packed)
+        return locked_set_vector!(daf, axis, name, vector, eltype; overwrite, packed)
     end
 end
 
@@ -410,7 +410,7 @@ function locked_set_vector!(
     axis::AbstractString,
     name::AbstractString,
     vector::Union{StorageScalar, StorageVector},
-    eltype::Maybe{Type{<:StorageReal}},
+    eltype::Maybe{Type{<:StorageReal}};
     overwrite::Bool,
     packed::Maybe{Bool},
 )::Nothing
@@ -454,7 +454,7 @@ function locked_set_vector!(
     if Base.eltype(vector) <: AbstractString && !(vector isa Vector{String})
         vector = String.(vector)
     end
-    Formats.format_set_vector!(daf, axis, name, vector; is_packed = resolve_packed(packed, daf))
+    Formats.format_set_vector!(daf, axis, name, vector; is_packed = resolve_packed(daf; packed))
     # Formats.assert_valid_cache(daf)
     return nothing
 end
@@ -528,7 +528,7 @@ function get_empty_dense_vector!(
         end
 
         update_before_set_vector(daf, axis, name)
-        return Formats.format_get_empty_dense_vector!(daf, axis, name, eltype; is_packed = resolve_packed(packed, daf))
+        return Formats.format_get_empty_dense_vector!(daf, axis, name, eltype; is_packed = resolve_packed(daf; packed))
     catch
         Formats.end_data_write_lock(daf, "empty_dense_vector! of:", name, "of:", axis)
         rethrow()
@@ -664,7 +664,7 @@ function get_empty_sparse_vector!(
             eltype,
             nnz,
             indtype;
-            is_packed = resolve_packed(packed, daf),
+            is_packed = resolve_packed(daf; packed),
         )
     catch
         Formats.end_data_write_lock(daf, "empty_sparse_vector! of:", name, "of:", axis)
@@ -845,7 +845,7 @@ function set_matrix!(
     packed::Maybe{Bool} = nothing,
 )::Nothing
     Formats.with_data_write_lock(daf, "set_matrix! of:", name, "of:", rows_axis, "and:", columns_axis) do
-        return locked_set_matrix!(daf, rows_axis, columns_axis, name, matrix, eltype, overwrite, relayout, packed)
+        return locked_set_matrix!(daf, rows_axis, columns_axis, name, matrix, eltype; overwrite, relayout, packed)
     end
 
     return nothing
@@ -858,7 +858,7 @@ function locked_set_matrix!(
     columns_axis::AbstractString,
     name::AbstractString,
     matrix::Union{StorageScalarBase, StorageMatrix},
-    eltype::Maybe{Type{<:StorageScalarBase}},
+    eltype::Maybe{Type{<:StorageScalarBase}};
     overwrite::Bool,
     relayout::Bool,
     packed::Maybe{Bool},
@@ -886,7 +886,7 @@ function locked_set_matrix!(
             eltype = Base.eltype(matrix)
         end
         if eltype <: StorageReal && column_scratch(matrix) !== nothing
-            set_lazy_matrix!(daf, rows_axis, columns_axis, name, matrix, eltype, overwrite, relayout, packed)
+            set_lazy_matrix!(daf, rows_axis, columns_axis, name, matrix, eltype; overwrite, relayout, packed)
             return nothing
         end
         if matrix isa BitMatrix || Base.eltype(matrix) != eltype
@@ -910,10 +910,10 @@ function locked_set_matrix!(
         require_no_matrix(daf, rows_axis, columns_axis, name; relayout)
     end
 
-    is_resolved_packed = resolve_packed(packed, daf)
+    is_resolved_packed = resolve_packed(daf; packed)
     update_before_set_matrix(daf, rows_axis, columns_axis, name)
     Formats.format_set_matrix!(daf, rows_axis, columns_axis, name, matrix; is_packed = is_resolved_packed)
-    return relayout_stored_matrix!(daf, rows_axis, columns_axis, name, matrix, relayout, is_resolved_packed)
+    return relayout_stored_matrix!(daf, rows_axis, columns_axis, name, matrix; relayout, packed = is_resolved_packed)
     # Formats.assert_valid_cache(daf)
 end
 
@@ -925,7 +925,7 @@ function set_lazy_matrix!(
     columns_axis::AbstractString,
     name::AbstractString,
     matrix::AbstractMatrix,
-    eltype::Type{<:StorageReal},
+    eltype::Type{<:StorageReal};
     overwrite::Bool,
     relayout::Bool,
     packed::Maybe{Bool},
@@ -1042,7 +1042,7 @@ function get_empty_dense_matrix!(
             columns_axis,
             name,
             eltype;
-            is_packed = resolve_packed(packed, daf),
+            is_packed = resolve_packed(daf; packed),
         )
     catch
         Formats.end_data_write_lock(daf, "empty_dense_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
@@ -1087,7 +1087,7 @@ function filled_empty_dense_matrix!(
         Formats.as_named_matrix(daf, rows_axis, columns_axis, filled),
         cache_group,
     )
-    relayout_stored_matrix!(daf, rows_axis, columns_axis, name, nothing, relayout, nothing)
+    relayout_stored_matrix!(daf, rows_axis, columns_axis, name, nothing; relayout, packed = nothing)
     @debug "empty_dense_matrix! filled matrix: $(brief(filled)) }" _group = :daf_sets
     return nothing
 end
@@ -1214,7 +1214,7 @@ function get_empty_sparse_matrix!(
             eltype,
             nnz,
             indtype;
-            is_packed = resolve_packed(packed, daf),
+            is_packed = resolve_packed(daf; packed),
         )
     catch
         Formats.end_data_write_lock(daf, "empty_sparse_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
@@ -1269,7 +1269,7 @@ function filled_empty_sparse_matrix!(
             cache_group,
         )
     end
-    relayout_stored_matrix!(daf, rows_axis, columns_axis, name, nothing, relayout, nothing)
+    relayout_stored_matrix!(daf, rows_axis, columns_axis, name, nothing; relayout, packed = nothing)
     @debug "empty_sparse_matrix! filled matrix: $(length(rowval)) stored values }" _group = :daf_sets
     return nothing
 end
@@ -1342,7 +1342,7 @@ function relayout_matrix!(
         matrix = Formats.get_matrix_through_cache(daf, rows_axis, columns_axis, name)
         assert_valid_matrix(daf, rows_axis, columns_axis, name, matrix)
 
-        relayout_stored_matrix!(daf, rows_axis, columns_axis, name, matrix.array, true, packed)
+        relayout_stored_matrix!(daf, rows_axis, columns_axis, name, matrix.array; relayout = true, packed)
 
         @debug "relayout_matrix! }" _group = :daf_sets
         # Formats.assert_valid_cache(daf)
@@ -1360,7 +1360,7 @@ function relayout_stored_matrix!(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::Maybe{Union{StorageScalarBase, StorageMatrix}},
+    matrix::Maybe{Union{StorageScalarBase, StorageMatrix}};
     relayout::Bool,
     packed::Maybe{Bool},
 )::Nothing

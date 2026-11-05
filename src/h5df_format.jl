@@ -700,23 +700,23 @@ function Formats.format_set_vector!(
             flame_timed("H5df.write_sparse_vector") do
                 @assert plain_vector isa AbstractVector
                 vector_group = create_group(axis_vectors_group, name)
-                write_packed_dense_dataset!(vector_group, "nzind", nzind(plain_vector), is_packed)
+                write_packed_dense_dataset!(vector_group, "nzind", nzind(plain_vector); is_packed)
                 if eltype(plain_vector) != Bool || !all(nzval(plain_vector))
                     if eltype(plain_vector) <: AbstractString
                         vector_group["nzval"] = String.(nzval(plain_vector))  # NOJET # UNTESTED
                     else
-                        write_packed_dense_dataset!(vector_group, "nzval", nzval(plain_vector), is_packed)
+                        write_packed_dense_dataset!(vector_group, "nzval", nzval(plain_vector); is_packed)
                     end
                 end
                 return close(vector_group)
             end
 
         elseif eltype(plain_vector) <: AbstractString
-            write_string_vector(axis_vectors_group, name, plain_vector, is_packed)
+            write_string_vector(axis_vectors_group, name, plain_vector; is_packed)
 
         else
             flame_timed("H5df.write_dense_vector") do
-                return write_packed_dense_dataset!(axis_vectors_group, name, plain_vector, is_packed)
+                return write_packed_dense_dataset!(axis_vectors_group, name, plain_vector; is_packed)
             end
         end
     end
@@ -727,7 +727,7 @@ end
 function write_string_vector(
     axis_vectors_group::HDF5.Group,
     name::AbstractString,
-    vector::AbstractVector{<:AbstractString},
+    vector::AbstractVector{<:AbstractString};
     is_packed::Bool,
 )::Nothing
     flame_timed("H5df.write_string_vector") do
@@ -763,12 +763,12 @@ function write_string_vector(
             @assert position == n_nonempty + 1
 
             vector_group = create_group(axis_vectors_group, name)
-            write_packed_dense_dataset!(vector_group, "nzind", nzind_vector, is_packed)
-            write_packed_dense_dataset!(vector_group, "nztxt", nztxt_vector, is_packed)
+            write_packed_dense_dataset!(vector_group, "nzind", nzind_vector; is_packed)
+            write_packed_dense_dataset!(vector_group, "nztxt", nztxt_vector; is_packed)
             close(vector_group)
 
         else
-            write_packed_dense_dataset!(axis_vectors_group, name, as_string_array(vector), is_packed)
+            write_packed_dense_dataset!(axis_vectors_group, name, as_string_array(vector); is_packed)
         end
     end
 
@@ -789,7 +789,7 @@ function Formats.format_get_empty_dense_vector!(
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(h5df)
     n_elements = Formats.format_axis_length(h5df, axis)
-    if chunks_for(is_packed, (Int(n_elements),), T) !== nothing
+    if chunks_for((Int(n_elements),), T; is_packed) !== nothing
         return (Vector{T}(undef, Int(n_elements)), nothing)
     end
     return create_empty_dense_vector_in(h5df.root, axis, name, eltype, n_elements)
@@ -807,7 +807,7 @@ function Formats.format_filled_empty_dense_vector!(
     axis_vectors_group = vectors_group[axis]
     @assert axis_vectors_group isa HDF5.Group
     if !haskey(axis_vectors_group, name)
-        write_packed_dense_dataset!(axis_vectors_group, name, filled, true)
+        write_packed_dense_dataset!(axis_vectors_group, name, filled; is_packed = true)
     end
     return nothing
 end
@@ -847,7 +847,7 @@ function Formats.format_get_empty_sparse_vector!(
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(h5df)
-    if chunks_for(is_packed, (Int(nnz),), T) !== nothing
+    if chunks_for((Int(nnz),), T; is_packed) !== nothing
         return (Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
     end
     nzind_vector, nzval_vector = create_empty_sparse_vector_in(h5df.root, axis, name, eltype, nnz, indtype)
@@ -868,8 +868,8 @@ function Formats.format_filled_empty_sparse_vector!(
     if !haskey(axis_vectors_group, name)
         vector_group = create_group(axis_vectors_group, name)
         try
-            write_packed_dense_dataset!(vector_group, "nzind", nzind(filled), true)
-            write_packed_dense_dataset!(vector_group, "nzval", nzval(filled), true)
+            write_packed_dense_dataset!(vector_group, "nzind", nzind(filled); is_packed = true)
+            write_packed_dense_dataset!(vector_group, "nzval", nzval(filled); is_packed = true)
         finally
             close(vector_group)
         end
@@ -1130,7 +1130,7 @@ function Formats.format_set_matrix!(
         end
 
     elseif eltype(matrix) <: AbstractString
-        write_string_matrix(columns_axis_group, name, matrix, is_packed)
+        write_string_matrix(columns_axis_group, name, matrix; is_packed)
 
     else
         @assert matrix isa AbstractMatrix
@@ -1142,13 +1142,13 @@ function Formats.format_set_matrix!(
             flame_timed("H5df.write_sparse_matrix") do
                 @assert plain_matrix isa AbstractMatrix
                 matrix_group = create_group(columns_axis_group, name)
-                write_packed_dense_dataset!(matrix_group, "colptr", colptr(plain_matrix), is_packed)
-                write_packed_dense_dataset!(matrix_group, "rowval", rowval(plain_matrix), is_packed)
+                write_packed_dense_dataset!(matrix_group, "colptr", colptr(plain_matrix); is_packed)
+                write_packed_dense_dataset!(matrix_group, "rowval", rowval(plain_matrix); is_packed)
                 if eltype(plain_matrix) != Bool || !all(nzval(plain_matrix))
                     if eltype(plain_matrix) <: AbstractString
                         matrix_group["nzval"] = String.(nzval(plain_matrix))  # UNTESTED
                     else
-                        write_packed_dense_dataset!(matrix_group, "nzval", nzval(plain_matrix), is_packed)
+                        write_packed_dense_dataset!(matrix_group, "nzval", nzval(plain_matrix); is_packed)
                     end
                 end
                 return close(matrix_group)
@@ -1156,7 +1156,7 @@ function Formats.format_set_matrix!(
 
         else
             flame_timed("H5df.write_dense_matrix") do
-                return write_packed_dense_dataset!(columns_axis_group, name, plain_matrix, is_packed)
+                return write_packed_dense_dataset!(columns_axis_group, name, plain_matrix; is_packed)
             end
         end
     end
@@ -1167,7 +1167,7 @@ end
 function write_string_matrix(
     columns_axis_group::HDF5.Group,
     name::AbstractString,
-    matrix::AbstractMatrix{<:AbstractString},
+    matrix::AbstractMatrix{<:AbstractString};
     is_packed::Bool,
 )::Nothing
     flame_timed("H5df.write_string_matrix") do
@@ -1213,13 +1213,13 @@ function write_string_matrix(
             colptr_vector[ncols + 1] = n_nonempty + 1
 
             matrix_group = create_group(columns_axis_group, name)
-            write_packed_dense_dataset!(matrix_group, "colptr", colptr_vector, is_packed)
-            write_packed_dense_dataset!(matrix_group, "rowval", rowval_vector, is_packed)
-            write_packed_dense_dataset!(matrix_group, "nztxt", nztxt_vector, is_packed)
+            write_packed_dense_dataset!(matrix_group, "colptr", colptr_vector; is_packed)
+            write_packed_dense_dataset!(matrix_group, "rowval", rowval_vector; is_packed)
+            write_packed_dense_dataset!(matrix_group, "nztxt", nztxt_vector; is_packed)
             close(matrix_group)
 
         else
-            write_packed_dense_dataset!(columns_axis_group, name, as_string_array(matrix), is_packed)
+            write_packed_dense_dataset!(columns_axis_group, name, as_string_array(matrix); is_packed)
         end
     end
     return nothing
@@ -1236,7 +1236,7 @@ function Formats.format_get_empty_dense_matrix!(
     @assert Formats.has_data_write_lock(h5df)
     nrows = Formats.format_axis_length(h5df, rows_axis)
     ncols = Formats.format_axis_length(h5df, columns_axis)
-    chunk_shape = chunks_for(is_packed, (Int(nrows), Int(ncols)), T)
+    chunk_shape = chunks_for((Int(nrows), Int(ncols)), T; is_packed)
     if chunk_shape !== nothing
         return create_packed_streaming_dense_matrix(
             h5df.root,
@@ -1352,7 +1352,7 @@ function Formats.format_get_empty_sparse_matrix!(
 } where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(h5df)
     ncols = Formats.format_axis_length(h5df, columns_axis)
-    if chunks_for(is_packed, (Int(nnz),), T) !== nothing
+    if chunks_for((Int(nnz),), T; is_packed) !== nothing
         return (Vector{I}(undef, Int(ncols) + 1), Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
     end
     colptr_vector, rowval_vector, nzval_vector =
@@ -1379,9 +1379,9 @@ function Formats.format_filled_empty_sparse_matrix!(
     if !haskey(columns_axis_group, name)
         matrix_group = create_group(columns_axis_group, name)
         try
-            write_packed_dense_dataset!(matrix_group, "colptr", colptr, true)
-            write_packed_dense_dataset!(matrix_group, "rowval", rowval, true)
-            write_packed_dense_dataset!(matrix_group, "nzval", nzval, true)
+            write_packed_dense_dataset!(matrix_group, "colptr", colptr; is_packed = true)
+            write_packed_dense_dataset!(matrix_group, "rowval", rowval; is_packed = true)
+            write_packed_dense_dataset!(matrix_group, "nzval", nzval; is_packed = true)
         finally
             close(matrix_group)
         end
@@ -1485,7 +1485,7 @@ function Formats.format_relayout_matrix!(
         @assert rows_axis_group isa HDF5.Group
 
         relayout_matrix = flipped(matrix)
-        write_string_matrix(rows_axis_group, name, relayout_matrix, is_packed)
+        write_string_matrix(rows_axis_group, name, relayout_matrix; is_packed)
 
     else
         relayout_matrix, _ =
@@ -1956,7 +1956,7 @@ function replace_reorder_vector(
     else
         is_packed = is_packed_object(live_object)
         delete_object(live_axis_vectors, planned.name)
-        Reorder.write_permuted_vector(h5df, planned, source_vector, planned_axis, is_packed, replacement_progress)
+        Reorder.write_permuted_vector(h5df, planned, source_vector, planned_axis, replacement_progress; is_packed)
         needs_compaction[] = true
     end
 
@@ -2023,8 +2023,8 @@ function replace_reorder_matrix(
             source_matrix,
             planned_rows,
             planned_columns,
+            replacement_progress;
             is_packed,
-            replacement_progress,
         )
         needs_compaction[] = true
     end
@@ -2151,12 +2151,12 @@ end
 function write_packed_dense_dataset!(
     parent::Union{HDF5.File, HDF5.Group},
     name::AbstractString,
-    data::AbstractArray{T, N},
+    data::AbstractArray{T, N};
     is_packed::Bool,
 )::Nothing where {T, N}
     # HDF5 writes the memory of the data as is, so a view with gaps would be written with wrong values.
     data = plain_array(data; contiguous = true)
-    chunk_shape = chunks_for(is_packed, size(data), T)
+    chunk_shape = chunks_for(size(data), T; is_packed)
     if chunk_shape === nothing
         parent[name] = data  # NOJET
     else

@@ -261,7 +261,7 @@ function MmapZipStore(
 
     io_stream = open(path, writable ? "r+" : "r")
     store = try
-        parse_existing_zip_archive(String(path), io_stream, writable, UInt64(max_file_size))
+        parse_existing_zip_archive(String(path), io_stream, UInt64(max_file_size); is_writable = writable)
     catch exception
         close(io_stream)  # UNTESTED
         rethrow(exception)  # UNTESTED
@@ -285,8 +285,8 @@ end
 function parse_existing_zip_archive(
     path::String,
     io_stream::IOStream,
+    max_file_size::UInt64;
     is_writable::Bool,
-    max_file_size::UInt64,
 )::MmapZipStore
     file_size = UInt64(filesize(path))
     if file_size < END_OF_CENTRAL_DIRECTORY_SIZE

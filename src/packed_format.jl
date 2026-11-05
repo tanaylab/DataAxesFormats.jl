@@ -461,7 +461,7 @@ end
 # write paths. Only 1-D vectors and 2-D matrices are supported. The per-column threshold (rather than total bytes)
 # means matrices with short columns (e.g. `block × gene` shapes) stay flat even if they're large in total — chunks of
 # a few hundred bytes aren't worth the codec overhead.
-function chunks_for(is_packed::Bool, shape::NTuple{N, Int}, ::Type{T})::Maybe{NTuple{N, Int}} where {N, T}
+function chunks_for(shape::NTuple{N, Int}, ::Type{T}; is_packed::Bool)::Maybe{NTuple{N, Int}} where {N, T}
     @assert N == 1 || N == 2
     if !is_packed
         return nothing
@@ -487,9 +487,9 @@ end
 #
 # `daf` is `DafReader` so the helper works equally on read-only wrappers, views, and chains, which all forward
 # `.internal` to the underlying daf. Internal helper for high-level write/copy entry points.
-function resolve_packed(per_call::Maybe{Bool}, daf::DafReader)::Bool
-    if per_call !== nothing
-        return per_call
+function resolve_packed(daf::DafReader; packed::Maybe{Bool})::Bool
+    if packed !== nothing
+        return packed
     else
         return daf.internal.packed_default
     end
@@ -1137,7 +1137,14 @@ function read_decoded_chunks!(
             first_in_array = (chunk_coords[dim] - 1) * array.chunk_shape[dim] + 1
             return first_in_array:(first_in_array + chunk_shape[dim] - 1)
         end
-        read_chunk_into_destination!(array, destination, chunk_coords, ranges, false, scratch) do chunk_destination
+        read_chunk_into_destination!(
+            array,
+            destination,
+            chunk_coords,
+            ranges,
+            scratch;
+            is_padded = false,
+        ) do chunk_destination
             read_chunk!(chunk_destination, chunk_ranges)
             return nothing
         end
@@ -1159,8 +1166,8 @@ function read_chunk_into_destination!(
     destination::AbstractArray{<:Any, N},
     chunk_coords::CartesianIndex{N},
     ranges::NTuple{N, <:AbstractUnitRange},
+    scratch::Maybe{ChunkReadScratch{T, N}};
     is_padded::Bool,
-    scratch::Maybe{ChunkReadScratch{T, N}},
 )::Nothing where {T, N}
     chunk_shape = chunk_shape_in_array(array, chunk_coords)
     stored_chunk_shape = is_padded ? array.chunk_shape : chunk_shape
@@ -1307,8 +1314,8 @@ function fetch_chunks_coalesced!(
             destination,
             chunk_coords,
             ranges,
-            false,
-            scratch,
+            scratch;
+            is_padded = false,
         ) do chunk_destination
             fill!(chunk_destination, shard_fill_value(T))  # NOJET # UNTESTED
             return nothing  # UNTESTED
@@ -1385,8 +1392,8 @@ function fetch_chunk_span!(
             destination,
             chunk_coords,
             ranges,
+            scratch;
             chunk_reader.is_padded,
-            scratch,
         ) do chunk_destination
             chunk_reader.decode_chunk!(chunk_destination, chunk_bytes, chunk_method)
             return nothing
@@ -3354,8 +3361,8 @@ function packed_format_write_string_vector!(
 
     base_key = "vectors/$(axis)/$(name)"
     if sparse_size <= dense_size * 0.75
-        nzind_chunk_shape = chunks_for(is_packed, (n_nonempty,), ind_type)
-        nzval_chunk_shape = chunks_for(is_packed, (n_nonempty,), String)
+        nzind_chunk_shape = chunks_for((n_nonempty,), ind_type; is_packed)
+        nzval_chunk_shape = chunks_for((n_nonempty,), String; is_packed)
         json_bytes = sparse_vector_json_bytes(String, ind_type, n_nonempty; nzind_chunk_shape, nzval_chunk_shape)
         packed_write_bytes!(daf, "$(base_key).json", json_bytes)
         packed_register_metadata!(daf, base_key, json_bytes)
@@ -3376,7 +3383,7 @@ function packed_format_write_string_vector!(
         packed_format_write_sparse_component!(daf, base_key, "nzind", nzind_vector, nzind_chunk_shape)
         packed_format_write_sparse_string_nzval!(daf, base_key, nzval_vector, nzval_chunk_shape)
     else
-        packed_format_write_dense_string_array!(daf, base_key, vector, chunks_for(is_packed, (n_values,), String))
+        packed_format_write_dense_string_array!(daf, base_key, vector, chunks_for((n_values,), String; is_packed))
     end
     return nothing
 end
@@ -3413,9 +3420,9 @@ function packed_format_write_string_matrix!(
 
     base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
     if sparse_size <= dense_size * 0.75
-        colptr_chunk_shape = chunks_for(is_packed, (ncols + 1,), ind_type)
-        rowval_chunk_shape = chunks_for(is_packed, (n_nonempty,), ind_type)
-        nzval_chunk_shape = chunks_for(is_packed, (n_nonempty,), String)
+        colptr_chunk_shape = chunks_for((ncols + 1,), ind_type; is_packed)
+        rowval_chunk_shape = chunks_for((n_nonempty,), ind_type; is_packed)
+        nzval_chunk_shape = chunks_for((n_nonempty,), String; is_packed)
         json_bytes = sparse_matrix_json_bytes(
             String,
             ind_type,
@@ -3451,7 +3458,7 @@ function packed_format_write_string_matrix!(
         packed_format_write_sparse_component!(daf, base_key, "rowval", rowval_vector, rowval_chunk_shape)
         packed_format_write_sparse_string_nzval!(daf, base_key, nzval_vector, nzval_chunk_shape)
     else
-        packed_format_write_dense_string_array!(daf, base_key, matrix, chunks_for(is_packed, (nrows, ncols), String))
+        packed_format_write_dense_string_array!(daf, base_key, matrix, chunks_for((nrows, ncols), String; is_packed))
     end
     return nothing
 end
@@ -3472,8 +3479,8 @@ function packed_format_write_sparse_numeric_vector!(
     nzval_vector = nzval(vector)
     nnz = length(nzind_vector)
     nzval_present = !(eltype(vector) == Bool && all(nzval_vector))
-    nzind_chunk_shape = chunks_for(is_packed, (nnz,), indtype(vector))
-    nzval_chunk_shape = nzval_present ? chunks_for(is_packed, (nnz,), eltype(vector)) : nothing
+    nzind_chunk_shape = chunks_for((nnz,), indtype(vector); is_packed)
+    nzval_chunk_shape = nzval_present ? chunks_for((nnz,), eltype(vector); is_packed) : nothing
     base_key = "vectors/$(axis)/$(name)"
     json_bytes = sparse_vector_json_bytes(
         eltype(vector),
@@ -3749,7 +3756,7 @@ function packed_format_get_empty_dense_vector!(
     n_elements::Integer;
     is_packed::Bool,
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
-    chunk_shape = chunks_for(is_packed, (Int(n_elements),), T)
+    chunk_shape = chunks_for((Int(n_elements),), T; is_packed)
     if chunk_shape !== nothing
         # The vector packed path has no streaming contract: hand the user a fresh in-RAM `Vector{T}` and encode it to
         # the per-property `.zip` entry at fill time.
@@ -3773,7 +3780,7 @@ function packed_format_filled_empty_dense_vector!(
         # The packed branch in `packed_format_get_empty_dense_vector!` defers JSON-write until fill time so the chunk
         # shape can be picked from the actual `filled` size; route through `packed_format_write_dense_array!`, which
         # writes the JSON, the shard, and registers metadata in one step.
-        chunk_shape = chunks_for(true, size(filled), T)
+        chunk_shape = chunks_for(size(filled), T; is_packed = true)
         @assert chunk_shape !== nothing
         packed_format_write_dense_array!(daf, base_key, filled, chunk_shape)
     else
@@ -3791,7 +3798,7 @@ function packed_format_get_empty_sparse_vector!(
     ::Type{I};
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
-    if chunks_for(is_packed, (Int(nnz),), T) !== nothing
+    if chunks_for((Int(nnz),), T; is_packed) !== nothing
         # The packed sparse writer encodes whole components: hand the user fresh in-RAM buffers and encode them at
         # fill time.
         return (Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
@@ -3832,7 +3839,7 @@ function packed_format_get_empty_dense_matrix!(
     ncols::Integer;
     is_packed::Bool,
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
-    chunk_shape = chunks_for(is_packed, (Int(nrows), Int(ncols)), T)
+    chunk_shape = chunks_for((Int(nrows), Int(ncols)), T; is_packed)
     if chunk_shape !== nothing
         return packed_format_streaming_dense_matrix(daf, rows_axis, columns_axis, name, T, nrows, ncols, chunk_shape)
     end
@@ -3876,7 +3883,7 @@ function packed_format_get_empty_sparse_matrix!(
     AbstractVector{T},
     Maybe{Formats.CacheGroup},
 } where {T <: StorageReal, I <: StorageInteger}
-    if chunks_for(is_packed, (Int(nnz),), T) !== nothing
+    if chunks_for((Int(nnz),), T; is_packed) !== nothing
         # The packed sparse writer encodes whole components: hand the user fresh in-RAM buffers and encode them at
         # fill time.
         return (Vector{I}(undef, Int(n_columns) + 1), Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
@@ -3989,9 +3996,9 @@ function packed_format_write_sparse_numeric_matrix!(
     nnz = length(rowval_vector)
     n_columns = size(matrix, 2)
     nzval_present = !(eltype(matrix) == Bool && all(nzval_vector))
-    colptr_chunk_shape = chunks_for(is_packed, (n_columns + 1,), indtype(matrix))
-    rowval_chunk_shape = chunks_for(is_packed, (nnz,), indtype(matrix))
-    nzval_chunk_shape = nzval_present ? chunks_for(is_packed, (nnz,), eltype(matrix)) : nothing
+    colptr_chunk_shape = chunks_for((n_columns + 1,), indtype(matrix); is_packed)
+    rowval_chunk_shape = chunks_for((nnz,), indtype(matrix); is_packed)
+    nzval_chunk_shape = nzval_present ? chunks_for((nnz,), eltype(matrix); is_packed) : nothing
     base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
     json_bytes = sparse_matrix_json_bytes(
         eltype(matrix),

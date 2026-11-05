@@ -785,7 +785,7 @@ function verify_axis_data(
     else
         if is_mandatory(tracker.expectation; is_for_output)
             error(chomp("""
-                  missing $(direction_name(is_for_output)) axis: $(axis)
+                  missing $(direction_name(; is_for_output)) axis: $(axis)
                   for the computation: $(contract_daf.computation)
                   on the daf data: $(contract_daf.daf.name)
                   """))
@@ -813,7 +813,7 @@ function verify_scalar_data(
     if value === nothing
         if is_mandatory(tracker.expectation; is_for_output) && value === nothing
             error(chomp("""
-                  missing $(direction_name(is_for_output)) scalar: $(name)
+                  missing $(direction_name(; is_for_output)) scalar: $(name)
                   with type: $(tracker.type)
                   for the computation: $(contract_daf.computation)
                   on the daf data: $(contract_daf.daf.name)
@@ -833,7 +833,7 @@ function verify_scalar_data(
             error(chomp("""
                   unexpected type: $(typeof(value))
                   instead of type: $(type)
-                  for the $(direction_name(is_for_output)) scalar: $(name)
+                  for the $(direction_name(; is_for_output)) scalar: $(name)
                   for the computation: $(contract_daf.computation)
                   on the daf data: $(contract_daf.daf.name)
                   """))
@@ -866,7 +866,7 @@ function verify_vector_data(
     if value_type === nothing
         if is_mandatory(tracker.expectation; is_for_output)
             error(chomp("""
-                  missing $(direction_name(is_for_output)) vector: $(name)
+                  missing $(direction_name(; is_for_output)) vector: $(name)
                   of the axis: $(axis)
                   with element type: $(tracker.type)
                   for the computation: $(contract_daf.computation)
@@ -888,7 +888,7 @@ function verify_vector_data(
             error(chomp("""
                   unexpected type: $(value_type)
                   instead of type: $(type)
-                  for the $(direction_name(is_for_output)) vector: $(name)
+                  for the $(direction_name(; is_for_output)) vector: $(name)
                   of the axis: $(axis)
                   for the computation: $(contract_daf.computation)
                   on the daf data: $(contract_daf.daf.name)
@@ -935,7 +935,7 @@ function verify_matrix_data(
     if value_type === nothing
         if is_mandatory(tracker.expectation; is_for_output)
             error(chomp("""
-                  missing $(direction_name(is_for_output)) matrix: $(name)
+                  missing $(direction_name(; is_for_output)) matrix: $(name)
                   of the rows axis: $(rows_axis)
                   and the columns axis: $(columns_axis)
                   with element type: $(tracker.type)
@@ -959,7 +959,7 @@ function verify_matrix_data(
             error(chomp("""
                   unexpected type: $(value_type)
                   instead of type: $(type)
-                  for the $(direction_name(is_for_output)) matrix: $(name)
+                  for the $(direction_name(; is_for_output)) matrix: $(name)
                   of the rows axis: $(rows_axis)
                   and the columns axis: $(columns_axis)
                   for the computation: $(contract_daf.computation)
@@ -1807,7 +1807,7 @@ function is_immutable(expectation::ContractExpectation; is_for_modify::Bool)::Bo
     return is_for_modify && expectation in (RequiredInput, OptionalInput)
 end
 
-function direction_name(is_for_output::Bool)::String
+function direction_name(; is_for_output::Bool)::String
     if is_for_output
         return "output"
     else

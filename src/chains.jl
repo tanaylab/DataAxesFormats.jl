@@ -212,7 +212,7 @@ function complete_chain!(;
     name::Maybe{AbstractString} = nothing,
     absolute::Bool = false,
 )::DafWriter
-    bases = recorded_immediate_bases!(new_daf, base_daf, absolute)
+    bases = recorded_immediate_bases!(new_daf, base_daf; absolute)
     base_dafs = DafReader[base.second for base in bases]
     push!(base_dafs, new_daf)
     return chain_writer(base_dafs; name)
@@ -261,7 +261,7 @@ function set_base_daf_links!(
         stored_repository_path(daf)
         write_base_daf_links!(daf, nothing)
     else
-        recorded_immediate_bases!(daf, base_daf, absolute)
+        recorded_immediate_bases!(daf, base_daf; absolute)
     end
     return nothing
 end
@@ -270,11 +270,11 @@ end
 # them, each with the reader it is reached through.
 function recorded_immediate_bases!(
     daf::DafWriter,
-    base_daf::Union{DafReader, BaseDaf, AbstractVector{<:Union{BaseDaf, DafReader}}},
+    base_daf::Union{DafReader, BaseDaf, AbstractVector{<:Union{BaseDaf, DafReader}}};
     absolute::Bool,
 )::Vector{Pair{RecordedBase, DafReader}}
     path = stored_repository_path(daf)
-    bases = immediate_bases(base_daf, dirname(path), absolute)
+    bases = immediate_bases(base_daf, dirname(path); absolute)
     base_dafs = DafReader[base.second for base in bases]
     push!(base_dafs, daf)
     chain_reader(base_dafs; name = "$(daf.name).bases")
@@ -297,30 +297,30 @@ end
 # ones - what each of them in turn rests on is recorded in it, and is found by following the records.
 function immediate_bases(
     base_daf::AbstractVector,
-    new_directory::AbstractString,
+    new_directory::AbstractString;
     absolute::Bool,
 )::Vector{Pair{RecordedBase, DafReader}}
-    return unique_bases([immediate_base(base, new_directory, absolute) for base in base_daf])
+    return unique_bases([immediate_base(base, new_directory; absolute) for base in base_daf])
 end
 
 function immediate_bases(
     base_daf::Union{DafReader, BaseDaf},
-    new_directory::AbstractString,
+    new_directory::AbstractString;
     absolute::Bool,
 )::Vector{Pair{RecordedBase, DafReader}}
-    return [immediate_base(base_daf, new_directory, absolute)]
+    return [immediate_base(base_daf, new_directory; absolute)]
 end
 
 function immediate_base(
     base_daf::DafReader,
-    new_directory::AbstractString,
+    new_directory::AbstractString;
     absolute::Bool,
 )::Pair{RecordedBase, DafReader}
-    return RecordedBase(base_path(base_daf, new_directory, absolute), nothing, nothing) => base_daf
+    return RecordedBase(base_path(base_daf, new_directory; absolute), nothing, nothing) => base_daf
 end
 
-function immediate_base(base_daf::BaseDaf, new_directory::AbstractString, absolute::Bool)::Pair{RecordedBase, DafReader}
-    recorded = RecordedBase(base_path(base_daf.daf, new_directory, absolute), base_daf.axes, base_daf.data)
+function immediate_base(base_daf::BaseDaf, new_directory::AbstractString; absolute::Bool)::Pair{RecordedBase, DafReader}
+    recorded = RecordedBase(base_path(base_daf.daf, new_directory; absolute), base_daf.axes, base_daf.data)
     return recorded => viewer(base_daf.daf; base_daf.axes, base_daf.data)
 end
 
@@ -433,7 +433,7 @@ function view_parameters(json::AbstractVector)::Vector{Pair}
     return pairs
 end
 
-function base_path(base_daf::DafReader, new_directory::AbstractString, absolute::Bool)::AbstractString
+function base_path(base_daf::DafReader, new_directory::AbstractString; absolute::Bool)::AbstractString
     path = complete_path(base_daf)
     @assert path !== nothing
     if absolute

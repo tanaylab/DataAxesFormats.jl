@@ -613,64 +613,64 @@ nested_test("packed_format") do
 
     nested_test("chunks_for") do
         nested_test("not_packed_returns_nothing") do
-            @test DataAxesFormats.PackedFormat.chunks_for(false, (10,), Float32) === nothing
-            @test DataAxesFormats.PackedFormat.chunks_for(false, (1_000_000,), Float32) === nothing
-            @test DataAxesFormats.PackedFormat.chunks_for(false, (10, 20), Float32) === nothing
-            @test DataAxesFormats.PackedFormat.chunks_for(false, (1_000_000, 30), Float32) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((10,), Float32; is_packed = false) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((1_000_000,), Float32; is_packed = false) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((10, 20), Float32; is_packed = false) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((1_000_000, 30), Float32; is_packed = false) === nothing
         end
 
         # Default threshold = 8 KB = 8192 bytes; Float32 → 2048 elements per chunk at threshold.
         # Sanity table (also serves as the design's worked examples):
         nested_test("vector_at_5x_target") do
             # 10000 × 4 = 40000 ≥ 8192 → pack; 5 chunks of 2048 elements.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (10_000,), Float32) == (2048,)
+            @test DataAxesFormats.PackedFormat.chunks_for((10_000,), Float32; is_packed = true) == (2048,)
         end
 
         nested_test("vector_packed_as_single_chunk") do
             # 2048 × 4 = 8192 = threshold → pack as one chunk that equals the shape.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (2048,), Float32) == (2048,)
+            @test DataAxesFormats.PackedFormat.chunks_for((2048,), Float32; is_packed = true) == (2048,)
         end
 
         nested_test("vector_below_threshold") do
             # 2047 × 4 = 8188 < 8192 → flat.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (2047,), Float32) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((2047,), Float32; is_packed = true) === nothing
         end
 
         nested_test("typical_bio_matrix_shape") do
             # 10000 × 30 Float32: per-column 40000 ≥ threshold → row-chunked.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (10_000, 30), Float32) == (2048, 1)
+            @test DataAxesFormats.PackedFormat.chunks_for((10_000, 30), Float32; is_packed = true) == (2048, 1)
         end
 
         nested_test("short_column_matrix_stays_flat") do
             # 100 × 30000 Float32 (block × gene): per-column 400 < threshold; chunks of 400 bytes are not worth packing.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (100, 30_000), Float32) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((100, 30_000), Float32; is_packed = true) === nothing
         end
 
         nested_test("single_row_matrix_stays_flat") do
             # 1 × 2049 Float32: per-column 4 < threshold → flat. Avoids 2049 single-element chunks.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (1, 2049), Float32) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((1, 2049), Float32; is_packed = true) === nothing
         end
 
         nested_test("single_column_matrix_above_threshold") do
             # 2049 × 1 Float32: per-column 8196 ≥ threshold → 2 chunks of (2048, 1) and (1, 1).
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (2049, 1), Float32) == (2048, 1)
+            @test DataAxesFormats.PackedFormat.chunks_for((2049, 1), Float32; is_packed = true) == (2048, 1)
         end
 
         nested_test("string_vector_above_threshold") do
             # 30000 strings × 16 (estimate) = 480000 ≥ threshold → 60 chunks of 512 strings each.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (30_000,), String) == (512,)
+            @test DataAxesFormats.PackedFormat.chunks_for((30_000,), String; is_packed = true) == (512,)
         end
 
         nested_test("string_vector_below_threshold") do
             # 100 × 16 = 1600 < 8192 → flat.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (100,), String) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((100,), String; is_packed = true) === nothing
         end
 
         nested_test("uint8_one_byte_boundary") do
             # `UInt8` = 1 byte/element gives exact one-byte resolution at the threshold.
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (8191,), UInt8) === nothing
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (8192,), UInt8) == (8192,)
-            @test DataAxesFormats.PackedFormat.chunks_for(true, (8193,), UInt8) == (8192,)
+            @test DataAxesFormats.PackedFormat.chunks_for((8191,), UInt8; is_packed = true) === nothing
+            @test DataAxesFormats.PackedFormat.chunks_for((8192,), UInt8; is_packed = true) == (8192,)
+            @test DataAxesFormats.PackedFormat.chunks_for((8193,), UInt8; is_packed = true) == (8192,)
         end
 
         nested_test("respects_global_override") do
@@ -678,9 +678,9 @@ nested_test("packed_format") do
             try
                 DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = 16
                 # 16 KB = 16384 bytes; Float32 → 4096 elements at threshold.
-                @test DataAxesFormats.PackedFormat.chunks_for(true, (4095,), Float32) === nothing
-                @test DataAxesFormats.PackedFormat.chunks_for(true, (4096,), Float32) == (4096,)
-                @test DataAxesFormats.PackedFormat.chunks_for(true, (4097,), Float32) == (4096,)
+                @test DataAxesFormats.PackedFormat.chunks_for((4095,), Float32; is_packed = true) === nothing
+                @test DataAxesFormats.PackedFormat.chunks_for((4096,), Float32; is_packed = true) == (4096,)
+                @test DataAxesFormats.PackedFormat.chunks_for((4097,), Float32; is_packed = true) == (4096,)
             finally
                 DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = saved_target
             end

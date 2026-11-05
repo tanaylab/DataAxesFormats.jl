@@ -938,7 +938,7 @@ function Formats.format_set_vector!(
         packed_format_write_string_vector!(zip_daf, axis, name, vector; is_packed)
 
     else
-        chunk_shape = chunks_for(is_packed, size(vector), eltype(vector))
+        chunk_shape = chunks_for(size(vector), eltype(vector); is_packed)
         if chunk_shape !== nothing
             packed_format_write_dense_array!(zip_daf, "vectors/$(axis)/$(name)", vector, chunk_shape)
         else
@@ -1136,7 +1136,7 @@ function Formats.format_set_matrix!(
 
     else
         @assert eltype(matrix) <: Real
-        chunk_shape = chunks_for(is_packed, (nrows, ncols), eltype(matrix))
+        chunk_shape = chunks_for((nrows, ncols), eltype(matrix); is_packed)
         if chunk_shape !== nothing
             packed_format_write_dense_array!(
                 zip_daf,

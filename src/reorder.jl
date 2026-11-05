@@ -365,8 +365,8 @@ function write_permuted_vector(
     planned::PlannedVector,
     source::StorageVector,
     planned_axis::PlannedAxis,
+    replacement_progress::Maybe{AbstractProgress};
     is_packed::Bool,
-    replacement_progress::Maybe{AbstractProgress},
 )::Nothing
     permuted = stage_permuted_vector(source, planned_axis, replacement_progress)
     Formats.format_set_vector!(writer, planned.axis, planned.name, permuted; is_packed)
@@ -382,8 +382,8 @@ function write_permuted_matrix(
     source::StorageMatrix,
     planned_rows::Maybe{PlannedAxis},
     planned_columns::Maybe{PlannedAxis},
+    replacement_progress::Maybe{AbstractProgress};
     is_packed::Bool,
-    replacement_progress::Maybe{AbstractProgress},
 )::Nothing
     if !issparse(source) && !(eltype(source) <: AbstractString)
         stream_permuted_dense_matrix(
@@ -392,8 +392,8 @@ function write_permuted_matrix(
             source,
             planned_rows,
             planned_columns,
+            replacement_progress;
             is_packed,
-            replacement_progress,
         )
     elseif issparse(source) && !is_packed
         fill_permuted_sparse_matrix(
@@ -418,8 +418,8 @@ function stream_permuted_dense_matrix(
     source::AbstractMatrix{<:StorageReal},
     planned_rows::Maybe{PlannedAxis},
     planned_columns::Maybe{PlannedAxis},
+    replacement_progress::Maybe{AbstractProgress};
     is_packed::Bool,
-    replacement_progress::Maybe{AbstractProgress},
 )::Nothing
     n_rows, n_columns = size(source)
     rows_permutation = planned_rows === nothing ? (1:n_rows) : planned_rows.permutation

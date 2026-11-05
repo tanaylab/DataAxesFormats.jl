@@ -210,8 +210,8 @@ macro computation(contract, definition)
             $full_name,
             $(ExprTools.combinedef(inner_definition)),
         )),
-        pass_args(false, get(outer_definition, :args, []))...,
-        pass_args(true, get(outer_definition, :kwargs, []))...,
+        pass_args(get(outer_definition, :args, []); is_named = false)...,
+        pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
     )
 
     return esc(ExprTools.combinedef(outer_definition))
@@ -251,8 +251,8 @@ macro computation(first_contract, second_contract, definition)
             $full_name,
             $(ExprTools.combinedef(inner_definition)),
         )),
-        pass_args(false, get(outer_definition, :args, []))...,
-        pass_args(true, get(outer_definition, :kwargs, []))...,
+        pass_args(get(outer_definition, :args, []); is_named = false)...,
+        pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
     )
 
     return esc(ExprTools.combinedef(outer_definition))
@@ -297,8 +297,8 @@ macro computation(first_contract, second_contract, third_contract, definition)
             $full_name,
             $(ExprTools.combinedef(inner_definition)),
         )),
-        pass_args(false, get(outer_definition, :args, []))...,
-        pass_args(true, get(outer_definition, :kwargs, []))...,
+        pass_args(get(outer_definition, :args, []); is_named = false)...,
+        pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
     )
 
     return esc(ExprTools.combinedef(outer_definition))

@@ -365,16 +365,16 @@ function zarr_sparse_vector_to_files(
         nzind_array,
         "$(source_dir)/nzind",
         "$(destination_base).nzind",
-        is_nzind_packed,
-        ind_type,
+        ind_type;
+        is_packed = is_nzind_packed,
     )
     if nzval_present
         link_zarr_chunk_to_sparse_component(  # NOJET
             nzval_array,
             "$(source_dir)/nzval",
             "$(destination_base).nzval",
-            is_nzval_packed,
-            element_type,
+            element_type;
+            is_packed = is_nzval_packed,
         )
     end
     return nothing
@@ -413,8 +413,8 @@ function link_zarr_chunk_to_sparse_component(
     source_array::Zarr.ZArray,
     source_array_dir::AbstractString,
     destination_flat_path::AbstractString,
+    ::Type{T};
     is_packed::Bool,
-    ::Type{T},
 )::Nothing where {T}
     if is_packed
         link_or_rewrite_zarr_shard_to_files("$(source_array_dir)/c/0", "$(destination_flat_path).zip", source_array, T)
@@ -590,23 +590,23 @@ function zarr_sparse_matrix_to_files(
         colptr_array,
         "$(source_dir)/colptr",
         "$(destination_base).colptr",
-        is_colptr_packed,
-        ind_type,
+        ind_type;
+        is_packed = is_colptr_packed,
     )
     link_zarr_chunk_to_sparse_component(
         rowval_array,
         "$(source_dir)/rowval",
         "$(destination_base).rowval",
-        is_rowval_packed,
-        ind_type,
+        ind_type;
+        is_packed = is_rowval_packed,
     )
     if nzval_present
         link_zarr_chunk_to_sparse_component(  # NOJET
             nzval_array,
             "$(source_dir)/nzval",
             "$(destination_base).nzval",
-            is_nzval_packed,
-            element_type,
+            element_type;
+            is_packed = is_nzval_packed,
         )
     end
     return nothing
@@ -615,13 +615,13 @@ end
 # True if `zarray`'s on-disk encoding is byte-identical to what `FilesDaf` would write for the same data right now —
 # the only condition under which `zarr_to_files` may safely hard-link the chunk file. Below-threshold flat ⇒ source
 # must be `can_mmap` (single-chunk uncompressed). Above-threshold packed ⇒ source must be single-shard sharded with
-# inner `chunk_shape == chunks_for(true, shape, T)` and inner codec matching `compressor_for()`.
+# inner `chunk_shape == chunks_for(shape, T; is_packed = true)` and inner codec matching `compressor_for()`.
 # The `zarray.metadata.chunks != shape`, `sharding.chunk_shape != canonical_chunk_shape`, and `length(bytes_bytes) !=
 # 1` checks defend against foreign or older zarr writers that produce multi-chunk, off-shape, or compound-codec
 # arrays; the `compressor_for()` writer never produces any of those, so today's tests can only exercise the codec
 # mismatch branch (the `return` at the bottom).
 function is_canonical_for_files(zarray::Zarr.ZArray, ::Type{T}, shape::NTuple{N, Int})::Bool where {T, N}
-    canonical_chunk_shape = PackedFormat.chunks_for(true, shape, T)
+    canonical_chunk_shape = PackedFormat.chunks_for(shape, T; is_packed = true)
     if canonical_chunk_shape === nothing
         return ZarrFormat.can_mmap(zarray) && !isempty(zarray)
     end
@@ -772,7 +772,7 @@ function files_vector_to_zarr(
                 "$(destination_dir)/c/0",
             )
         else
-            ZarrFormat.dense_zcreate(element_type, parent_group, name, false, (n_elements,))
+            ZarrFormat.dense_zcreate(element_type, parent_group, name, (n_elements,); is_packed = false)
             hardlink_v3_chunk("$(source_base).data", "$(destination_dir)/c/0")
         end
     else
@@ -859,7 +859,7 @@ function files_matrix_to_zarr(
                 "$(destination_dir)/c/0/0",
             )
         else
-            ZarrFormat.dense_zcreate(element_type, parent_group, name, false, (n_rows, n_columns))
+            ZarrFormat.dense_zcreate(element_type, parent_group, name, (n_rows, n_columns); is_packed = false)
             hardlink_v3_chunk("$(source_base).data", "$(destination_dir)/c/0/0")
         end
     else
@@ -992,7 +992,7 @@ function link_files_to_zarr_sparse_component(
             descriptor,
         )
     else
-        ZarrFormat.dense_zcreate(T, parent_group, component, false, (n_elements,))
+        ZarrFormat.dense_zcreate(T, parent_group, component, (n_elements,); is_packed = false)
         hardlink_v3_chunk(source_flat_path, "$(destination_dir)/c/0")
     end
     return nothing

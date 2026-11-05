@@ -542,7 +542,7 @@ function ZarrDaf(
     end
 
     zpath = group_path === nothing ? "" : String(group_path)
-    root = open_or_create_daf_group(store, zpath, full_path, is_read_only, create_if_missing)
+    root = open_or_create_daf_group(store, zpath, full_path; is_read_only, create_if_missing)
 
     if name === nothing && haskey(root.groups, SCALARS)
         scalars_group = root.groups[SCALARS]
@@ -728,7 +728,7 @@ end
 function open_or_create_daf_group(
     store::Zarr.AbstractStore,
     zpath::AbstractString,
-    full_path::AbstractString,
+    full_path::AbstractString;
     is_read_only::Bool,
     create_if_missing::Bool,
 )::ZGroup
@@ -903,10 +903,10 @@ function dense_zcreate(
     ::Type{T},
     group::ZGroup,
     name::AbstractString,
+    shape::NTuple{N, Int};
     is_packed::Bool,
-    shape::NTuple{N, Int},
 )::ZArray{String, N} where {N, T <: AbstractString}
-    inner_chunks = chunks_for(is_packed, shape, String)
+    inner_chunks = chunks_for(shape, String; is_packed)
     if inner_chunks === nothing
         return string_zcreate(group, name, shape)
     else
@@ -918,10 +918,10 @@ function dense_zcreate(
     ::Type{T},
     group::ZGroup,
     name::AbstractString,
+    shape::NTuple{N, Int};
     is_packed::Bool,
-    shape::NTuple{N, Int},
 )::ZArray{T, N} where {T, N}
-    inner_chunks = chunks_for(is_packed, shape, T)
+    inner_chunks = chunks_for(shape, T; is_packed)
     if inner_chunks === nothing
         return numeric_zcreate(T, group, name, shape)
     else
@@ -1015,7 +1015,7 @@ end
 
 # Convenience: write `data` into `array`, picking the dual-format shard writer for sharded (packed) arrays and
 # Zarr.jl's plain `setindex!` for flat (unpacked) arrays. Used everywhere `ZarrDaf` populates an array whose
-# shardedness depends on `chunks_for(is_packed, ...)`. Permissive in `data`'s eltype: a string `array[T=String]`
+# shardedness depends on `chunks_for(...; is_packed)`. Permissive in `data`'s eltype: a string `array[T=String]`
 # typically receives a `SubString` matrix, so coerce when the eltypes differ.
 function write_dense_data!(array::ZArray, data::AbstractArray)::Nothing
     if is_sharded_zarray(array)
@@ -1357,7 +1357,7 @@ end
 # chunk-byte threshold (the caller falls through to [`zarr_chunked_array`](@ref)).
 function try_http_striped_vector(array::ZArray{T})::Maybe{AbstractVector{T}} where {T}
     n_elements = length(array)
-    chunk_shape = chunks_for(true, (n_elements,), T)
+    chunk_shape = chunks_for((n_elements,), T; is_packed = true)
     if !isbitstype(T) || chunk_shape === nothing
         return nothing
     else
@@ -1370,7 +1370,7 @@ end
 # bytes in an `StripedMatrix` with column-tile stripes when the property crosses the chunk-byte threshold.
 function try_http_striped_matrix(array::ZArray{T})::Maybe{AbstractMatrix{T}} where {T}
     n_rows, n_columns = size(array)
-    chunk_shape = chunks_for(true, (n_rows, n_columns), T)
+    chunk_shape = chunks_for((n_rows, n_columns), T; is_packed = true)
     if !isbitstype(T) || chunk_shape === nothing
         return nothing
     else
@@ -1446,7 +1446,7 @@ function is_lazy_source(array::ZArray{T})::Bool where {T}
     elseif can_mmap(array)
         return false
     elseif is_http_array(array)
-        return isbitstype(T) && chunks_for(true, size(array), T) !== nothing
+        return isbitstype(T) && chunks_for(size(array), T; is_packed = true) !== nothing
     else
         return true
     end
@@ -1565,7 +1565,7 @@ end
 
 function Formats.format_set_scalar!(daf::ZarrDaf, name::AbstractString, value::StorageScalar)::Maybe{Formats.CacheGroup}
     @assert Formats.has_data_write_lock(daf)
-    array = dense_zcreate(typeof(value), scalars_group(daf), name, false, (1,))
+    array = dense_zcreate(typeof(value), scalars_group(daf), name, (1,); is_packed = false)
     array[1] = value
     register_consolidated_node!(daf, "scalars/$(name)", Vector{UInt8}(JSON.json(array.metadata)))
     flush_consolidated_metadata!(daf)
@@ -1684,25 +1684,25 @@ function Formats.format_set_vector!(
     base_key = "vectors/$(axis)/$(name)"
 
     if vector isa StorageReal
-        array = dense_zcreate(typeof(vector), group, name, is_packed, (nelements,))
+        array = dense_zcreate(typeof(vector), group, name, (nelements,); is_packed)
         write_dense_data!(array, fill(vector, nelements))
         register_consolidated_node!(daf, base_key, Vector{UInt8}(JSON.json(array.metadata)))
     elseif vector isa AbstractString
-        array = dense_zcreate(String, group, name, is_packed, (nelements,))
+        array = dense_zcreate(String, group, name, (nelements,); is_packed)
         write_dense_data!(array, fill(vector, nelements))
         register_consolidated_node!(daf, base_key, Vector{UInt8}(JSON.json(array.metadata)))
     else
         @assert vector isa AbstractVector
         vector = plain_array(vector)
         if eltype(vector) <: AbstractString
-            array = dense_zcreate(String, group, name, is_packed, (nelements,))
+            array = dense_zcreate(String, group, name, (nelements,); is_packed)
             write_dense_data!(array, vector)
             register_consolidated_node!(daf, base_key, Vector{UInt8}(JSON.json(array.metadata)))
         elseif issparse(vector)
-            write_sparse_vector(group, name, vector, is_packed)
+            write_sparse_vector(group, name, vector; is_packed)
             register_consolidated_subtree!(daf, base_key, group.groups[name])
         else
-            array = dense_zcreate(eltype(vector), group, name, is_packed, (nelements,))
+            array = dense_zcreate(eltype(vector), group, name, (nelements,); is_packed)
             write_dense_data!(array, vector)
             register_consolidated_node!(daf, base_key, Vector{UInt8}(JSON.json(array.metadata)))
         end
@@ -1722,7 +1722,7 @@ function Formats.format_get_empty_dense_vector!(
     group = axis_vectors_group(daf, axis)
     nelements = Formats.format_axis_length(daf, axis)
 
-    array = dense_zcreate(T, group, name, is_packed, (nelements,))
+    array = dense_zcreate(T, group, name, (nelements,); is_packed)
     if can_mmap(array)
         # Flat single-chunk: poke the last element with a non-fill-value (the array's fill_value is `zero(T)`) so
         # Zarr's pipeline does not elide the write and the chunk file actually materialises, then return the
@@ -1756,16 +1756,16 @@ function Formats.format_filled_empty_dense_vector!(
     return nothing
 end
 
-function write_sparse_vector(parent::ZGroup, name::AbstractString, vector::AbstractVector, is_packed::Bool)::Nothing
+function write_sparse_vector(parent::ZGroup, name::AbstractString, vector::AbstractVector; is_packed::Bool)::Nothing
     vector_group = zgroup(parent, name)
 
     nzind_vector = nzind(vector)
-    nzind_array = dense_zcreate(eltype(nzind_vector), vector_group, "nzind", is_packed, (length(nzind_vector),))
+    nzind_array = dense_zcreate(eltype(nzind_vector), vector_group, "nzind", (length(nzind_vector),); is_packed)
     write_dense_data!(nzind_array, nzind_vector)
 
     if eltype(vector) != Bool || !all(nzval(vector))
         nzval_vector = nzval(vector)
-        nzval_array = dense_zcreate(eltype(nzval_vector), vector_group, "nzval", is_packed, (length(nzval_vector),))
+        nzval_array = dense_zcreate(eltype(nzval_vector), vector_group, "nzval", (length(nzval_vector),); is_packed)
         write_dense_data!(nzval_array, nzval_vector)
     end
     return nothing
@@ -1781,7 +1781,7 @@ function Formats.format_get_empty_sparse_vector!(
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(daf)
-    if chunks_for(is_packed, (Int(nnz),), T) !== nothing
+    if chunks_for((Int(nnz),), T; is_packed) !== nothing
         # Packed (sharded): hand the user intermediate buffers. `format_filled_empty_sparse_vector!` writes them.
         return (Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
     end
@@ -1789,8 +1789,8 @@ function Formats.format_get_empty_sparse_vector!(
     vector_group = zgroup(group, name)
 
     nnz_int = Int(nnz)
-    nzind_array = dense_zcreate(I, vector_group, "nzind", false, (nnz_int,))
-    nzval_array = dense_zcreate(T, vector_group, "nzval", false, (nnz_int,))
+    nzind_array = dense_zcreate(I, vector_group, "nzind", (nnz_int,); is_packed = false)
+    nzval_array = dense_zcreate(T, vector_group, "nzval", (nnz_int,); is_packed = false)
     if nnz_int > 0
         # Poke the last element with a non-fill-value so the chunk file is materialised (Zarr's pipeline elides
         # writes when every cell equals `fill_value = zero(T)`); the user fills the mmap view in place.
@@ -1954,15 +1954,15 @@ function Formats.format_set_matrix!(
     base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
 
     if matrix isa StorageReal
-        array = dense_zcreate(typeof(matrix), group, name, is_packed, (nrows, ncols))
+        array = dense_zcreate(typeof(matrix), group, name, (nrows, ncols); is_packed)
         write_dense_data!(array, fill(matrix, nrows, ncols))
         register_consolidated_node!(daf, base_key, Vector{UInt8}(JSON.json(array.metadata)))
     elseif matrix isa AbstractString
-        array = dense_zcreate(String, group, name, is_packed, (nrows, ncols))
+        array = dense_zcreate(String, group, name, (nrows, ncols); is_packed)
         write_dense_data!(array, fill(matrix, nrows, ncols))
         register_consolidated_node!(daf, base_key, Vector{UInt8}(JSON.json(array.metadata)))
     elseif eltype(matrix) <: AbstractString
-        array = dense_zcreate(String, group, name, is_packed, (nrows, ncols))
+        array = dense_zcreate(String, group, name, (nrows, ncols); is_packed)
         write_dense_data!(array, plain_array(matrix))
         register_consolidated_node!(daf, base_key, Vector{UInt8}(JSON.json(array.metadata)))
     else
@@ -1970,10 +1970,10 @@ function Formats.format_set_matrix!(
         @assert major_axis(matrix) != Rows
         matrix = plain_array(matrix)
         if issparse(matrix)
-            write_sparse_matrix(group, name, matrix, is_packed)
+            write_sparse_matrix(group, name, matrix; is_packed)
             register_consolidated_subtree!(daf, base_key, group.groups[name])
         else
-            array = dense_zcreate(eltype(matrix), group, name, is_packed, (nrows, ncols))
+            array = dense_zcreate(eltype(matrix), group, name, (nrows, ncols); is_packed)
             write_dense_data!(array, matrix)
             register_consolidated_node!(daf, base_key, Vector{UInt8}(JSON.json(array.metadata)))
         end
@@ -1995,7 +1995,7 @@ function Formats.format_get_empty_dense_matrix!(
     nrows = Formats.format_axis_length(daf, rows_axis)
     ncols = Formats.format_axis_length(daf, columns_axis)
 
-    if is_packed && chunks_for(is_packed, (nrows, ncols), T) !== nothing
+    if is_packed && chunks_for((nrows, ncols), T; is_packed) !== nothing
         return packed_streaming_dense_matrix(group, name, T, nrows, ncols)
     end
 
@@ -2058,20 +2058,20 @@ function Formats.format_filled_empty_dense_matrix!(
     return nothing
 end
 
-function write_sparse_matrix(parent::ZGroup, name::AbstractString, matrix::AbstractMatrix, is_packed::Bool)::Nothing
+function write_sparse_matrix(parent::ZGroup, name::AbstractString, matrix::AbstractMatrix; is_packed::Bool)::Nothing
     matrix_group = zgroup(parent, name)
 
     colptr_vector = colptr(matrix)
-    colptr_array = dense_zcreate(eltype(colptr_vector), matrix_group, "colptr", is_packed, (length(colptr_vector),))
+    colptr_array = dense_zcreate(eltype(colptr_vector), matrix_group, "colptr", (length(colptr_vector),); is_packed)
     write_dense_data!(colptr_array, colptr_vector)
 
     rowval_vector = rowval(matrix)
-    rowval_array = dense_zcreate(eltype(rowval_vector), matrix_group, "rowval", is_packed, (length(rowval_vector),))
+    rowval_array = dense_zcreate(eltype(rowval_vector), matrix_group, "rowval", (length(rowval_vector),); is_packed)
     write_dense_data!(rowval_array, rowval_vector)
 
     if eltype(matrix) != Bool || !all(nzval(matrix))
         nzval_vector = nzval(matrix)
-        nzval_array = dense_zcreate(eltype(nzval_vector), matrix_group, "nzval", is_packed, (length(nzval_vector),))
+        nzval_array = dense_zcreate(eltype(nzval_vector), matrix_group, "nzval", (length(nzval_vector),); is_packed)
         write_dense_data!(nzval_array, nzval_vector)
     end
     return nothing
@@ -2095,16 +2095,16 @@ function Formats.format_get_empty_sparse_matrix!(
     @assert Formats.has_data_write_lock(daf)
     group = columns_axis_group(daf, rows_axis, columns_axis)
     ncols = Formats.format_axis_length(daf, columns_axis)
-    if chunks_for(is_packed, (Int(nnz),), T) !== nothing
+    if chunks_for((Int(nnz),), T; is_packed) !== nothing
         # Packed (sharded): hand the user intermediate buffers. `format_filled_empty_sparse_matrix!` writes them.
         return (Vector{I}(undef, ncols + 1), Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
     end
     matrix_group = zgroup(group, name)
 
     nnz_int = Int(nnz)
-    colptr_array = dense_zcreate(I, matrix_group, "colptr", false, (ncols + 1,))
-    rowval_array = dense_zcreate(I, matrix_group, "rowval", false, (nnz_int,))
-    nzval_array = dense_zcreate(T, matrix_group, "nzval", false, (nnz_int,))
+    colptr_array = dense_zcreate(I, matrix_group, "colptr", (ncols + 1,); is_packed = false)
+    rowval_array = dense_zcreate(I, matrix_group, "rowval", (nnz_int,); is_packed = false)
+    nzval_array = dense_zcreate(T, matrix_group, "nzval", (nnz_int,); is_packed = false)
 
     colptr_init = fill(I(nnz_int + 1), ncols + 1)
     colptr_init[1] = I(1)
@@ -2167,7 +2167,7 @@ function Formats.format_relayout_matrix!(
         nrows = axis_length(daf, columns_axis)
         ncols = axis_length(daf, rows_axis)
         relayout_matrix = flipped(matrix)
-        array = dense_zcreate(String, group, name, is_packed, (nrows, ncols))
+        array = dense_zcreate(String, group, name, (nrows, ncols); is_packed)
         write_dense_data!(array, relayout_matrix)
         register_consolidated_node!(
             daf,
@@ -2451,7 +2451,8 @@ function Reorder.format_replace_reorder!(
     for (axis, planned_axis) in plan.planned_axes
         if Formats.format_has_axis(daf, axis; for_change = false)
             delete_child(axes_group(daf), axis)
-            axis_array = dense_zcreate(String, axes_group(daf), axis, false, (length(planned_axis.new_entries),))
+            axis_array =
+                dense_zcreate(String, axes_group(daf), axis, (length(planned_axis.new_entries),); is_packed = false)
             axis_array[:] = planned_axis.new_entries  # NOJET
         end
     end
@@ -2484,7 +2485,7 @@ function replace_reorder_vector(
     )
     is_packed = Formats.format_vector_metadata(daf, planned.axis, planned.name).is_packed
     delete_child(axis_vectors_group(daf, planned.axis), planned.name)
-    Reorder.write_permuted_vector(daf, planned, source_vector, planned_axis, is_packed, replacement_progress)
+    Reorder.write_permuted_vector(daf, planned, source_vector, planned_axis, replacement_progress; is_packed)
     return nothing
 end
 
@@ -2510,8 +2511,8 @@ function replace_reorder_matrix(
         source_matrix,
         planned_rows,
         planned_columns,
+        replacement_progress;
         is_packed,
-        replacement_progress,
     )
     return nothing
 end

@@ -608,7 +608,7 @@ function Formats.format_set_vector!(
         packed_format_write_string_vector!(files, axis, name, vector; is_packed)
 
     else
-        chunk_shape = chunks_for(is_packed, size(vector), eltype(vector))
+        chunk_shape = chunks_for(size(vector), eltype(vector); is_packed)
         if chunk_shape !== nothing
             packed_format_write_dense_array!(files, base_key, vector, chunk_shape)
         else
@@ -834,7 +834,7 @@ function Formats.format_set_matrix!(
 
     else
         @assert eltype(matrix) <: Real
-        chunk_shape = chunks_for(is_packed, (nrows, ncols), eltype(matrix))
+        chunk_shape = chunks_for((nrows, ncols), eltype(matrix); is_packed)
         if chunk_shape !== nothing
             packed_format_write_dense_array!(files, base_key, matrix, chunk_shape)
         else
@@ -1565,8 +1565,8 @@ function replace_reorder_vector(
         planned,
         source_vector,
         plan.planned_axes[planned.axis],
+        replacement_progress;
         is_packed,
-        replacement_progress,
     )
     return nothing
 end
@@ -1594,8 +1594,8 @@ function replace_reorder_matrix(
         source_matrix,
         get(plan.planned_axes, planned.rows_axis, nothing),
         get(plan.planned_axes, planned.columns_axis, nothing),
+        replacement_progress;
         is_packed,
-        replacement_progress,
     )
     return nothing
 end

@@ -336,7 +336,7 @@ end
 # manufactures `0x01` bytes — same code path as a real fetched vector, but no HTTP traffic and bounded memory.
 # For small `n_elements`, materialises eagerly.
 function all_true_nzval_source(n_elements::Int)::AbstractVector{Bool}
-    chunk_shape = chunks_for(true, (n_elements,), Bool)
+    chunk_shape = chunks_for((n_elements,), Bool; is_packed = true)
     if chunk_shape === nothing
         return fill(true, n_elements)
     end
@@ -481,7 +481,7 @@ function read_flat_dense_numeric_vector(
     n_elements::Int,
 )::Tuple{StorageVector, Formats.CacheGroup} where {T}
     url = join_url(http.url, relative_path)
-    chunk_shape = chunks_for(true, (n_elements,), T)
+    chunk_shape = chunks_for((n_elements,), T; is_packed = true)
     if chunk_shape === nothing
         data_bytes = http_get(url)
         @assert length(data_bytes) == n_elements * sizeof(T)
@@ -519,7 +519,7 @@ function read_flat_dense_numeric_matrix(
     n_columns::Int,
 )::Tuple{StorageMatrix, Formats.CacheGroup} where {T}
     url = join_url(http.url, relative_path)
-    chunk_shape = chunks_for(true, (n_rows, n_columns), T)
+    chunk_shape = chunks_for((n_rows, n_columns), T; is_packed = true)
     if chunk_shape === nothing
         data_bytes = http_get(url)
         @assert length(data_bytes) == n_rows * n_columns * sizeof(T)
