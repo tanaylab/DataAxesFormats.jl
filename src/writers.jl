@@ -1372,7 +1372,12 @@ function relayout_stored_matrix!(
             packed = Formats.format_matrix_metadata(daf, rows_axis, columns_axis, name).is_packed
         end
         update_before_set_matrix(daf, columns_axis, rows_axis, name)
-        Formats.format_relayout_matrix!(daf, rows_axis, columns_axis, name, matrix; is_packed = packed)
+        if matrix isa StorageScalarBase
+            # The flipped layout of a fill is the same fill.
+            Formats.format_set_matrix!(daf, columns_axis, rows_axis, name, matrix; is_packed = packed)
+        else
+            Formats.format_relayout_matrix!(daf, rows_axis, columns_axis, name, matrix; is_packed = packed)
+        end
     end
     return nothing
 end

@@ -1873,6 +1873,15 @@ function test_missing_matrix(daf::DafReader, depth::Int; append_only::Bool = fal
             @test eltype(get_matrix(daf, "cell", "gene", "LogUMIs"; relayout = false)) == Int32
         end
 
+        nested_test("scalar_relayout") do
+            @test set_matrix!(daf, "cell", "gene", "UMIs", 1.0) === nothing
+            @test get_matrix(daf, "gene", "cell", "UMIs"; relayout = false) ==
+                  [1.0 1.0 1.0; 1.0 1.0 1.0; 1.0 1.0 1.0; 1.0 1.0 1.0]
+            @test set_matrix!(daf, "cell", "gene", "LogUMIs", "X") === nothing
+            @test get_matrix(daf, "gene", "cell", "LogUMIs"; relayout = false) ==
+                  ["X" "X" "X"; "X" "X" "X"; "X" "X" "X"; "X" "X" "X"]
+        end
+
         nested_test("string") do
             @test set_matrix!(daf, "cell", "gene", "UMIs", "X"; relayout = false) === nothing
             @test get_matrix(daf, "cell", "gene", "UMIs"; relayout = false) ==
