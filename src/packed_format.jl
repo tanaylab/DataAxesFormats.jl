@@ -692,7 +692,7 @@ end
 # completed chunk is only listed as all true, and nothing is encoded. The first `false` calls `start` (which creates the
 # writer the `encoder` uses), and the listed chunks are encoded as all true. If no `false` is written at all, nothing is
 # encoded, and the matrix needs no `nzval`.
-struct PackedSparseComponent{T} <: AbstractVector{T}
+struct PackedSparseComponent{T} <: AbstractVector{T}  # NOLINT
     n_elements::Int
     chunk_length::Int
     staging::ReusableStorage{Vector{T}}
