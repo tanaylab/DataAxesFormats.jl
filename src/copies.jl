@@ -275,7 +275,7 @@ function locked_copy_vector!(;
 
     concrete_eltype, abstract_eltype = target_types(eltype === nothing ? Base.eltype(value) : eltype)
     if concrete_eltype <: AbstractString && (issparse(value) || !(Base.eltype(value) <: AbstractString))
-        string_vector = [string(element) for element in value]
+        string_vector = String[string(element) for element in value]
         value = NamedArray(string_vector, value.dicts, value.dimnames)
     end
 

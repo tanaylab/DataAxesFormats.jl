@@ -227,7 +227,11 @@ function collect_property_data(
     end
 
     value_of_empty_of_property = get(property_values_of_implicits, "", nothing)
-    vector_value_of_property = [
+    value_type = valtype(property_values_of_implicits)
+    if default_value !== nothing
+        value_type = promote_type(value_type, typeof(default_value))
+    end
+    vector_value_of_property = value_type[
         value_of_implicit_property(daf, property, property_values_of_implicits, unique_value, default_value) for
         unique_value in unique_values
     ]
@@ -504,7 +508,8 @@ is given an empty value.
     end
 
     # Nothing is written until everything above has been verified, so rejected data is left as it was.
-    to_name_per_from = [get(to_name_per_from_name, from_name, "") for from_name in axis_vector(daf, from_axis)]
+    to_name_per_from =
+        AbstractString[get(to_name_per_from_name, from_name, "") for from_name in axis_vector(daf, from_axis)]
     set_vector!(daf, from_axis, connect_property, to_name_per_from; overwrite)
 
     return nothing

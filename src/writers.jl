@@ -189,7 +189,7 @@ function relocated_base_daf_links(
 
     json = JSON.parse(stripped_record)  # NOJET
     if json isa AbstractVector
-        return JSON.json([relocated_base_json(base, from_directory, to_directory) for base in json])
+        return JSON.json(Any[relocated_base_json(base, from_directory, to_directory) for base in json])
     else
         return JSON.json(relocated_base_json(json, from_directory, to_directory))
     end

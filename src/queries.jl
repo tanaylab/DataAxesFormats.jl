@@ -3590,8 +3590,9 @@ function apply_final_values!(
     values::AbstractArray,
     pending_final_values::PendingFinalValues,
 )::Nothing
-    cast_final_values =
-        [cast_value(query_state, "final", final_value, eltype(values)) for final_value in pending_final_values.values]
+    cast_final_values = eltype(values)[
+        cast_value(query_state, "final", final_value, eltype(values)) for final_value in pending_final_values.values
+    ]
     set_final_values!(values, pending_final_values.index_per_element, cast_final_values)
     return nothing
 end
@@ -4989,7 +4990,7 @@ function index_per_entry(base_vector_state::Maybe{VectorState}, group_state::Vec
         return 1:length(entries)
     end
     index_per_base_entry = Formats.names_dict(base_entries)
-    return [index_per_base_entry[entry] for entry in entries]
+    return valtype(index_per_base_entry)[index_per_base_entry[entry] for entry in entries]
 end
 
 # The used groups and the base index of each of their entries, and the unused groups filled with the `if_missing`
@@ -5031,7 +5032,7 @@ function base_indices_per_group_value(
     unique_group_values::AbstractVector,
 )::Vector{Vector{Int}}
     group_index_per_value = Dict(value => index for (index, value) in enumerate(unique_group_values))
-    base_indices_per_group = [Int[] for _ in unique_group_values]
+    base_indices_per_group = Vector{Int}[Int[] for _ in unique_group_values]
     for (base_index, value) in zip(base_index_per_entry, group_values)
         group_index = get(group_index_per_value, value, 0)
         if group_index > 0
@@ -5811,7 +5812,7 @@ function get_frame(
     end
 
     if eltype(columns) <: AbstractString
-        columns = [column => LookupVector(column) for column in columns]
+        columns = FrameColumn[column => LookupVector(column) for column in columns]
     end
 
     data = Vector{Pair{AbstractString, StorageVector}}()

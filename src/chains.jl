@@ -93,14 +93,14 @@ function chain_reader(dafs::AbstractVector{<:DafReader}; name::Maybe{AbstractStr
     end
 
     if name === nothing
-        name = join([daf.name for daf in dafs], ";")
+        name = join(AbstractString[daf.name for daf in dafs], ";")
         @assert name !== nothing
     end
     name = unique_name(name, ";#")
 
     internal_dafs = reader_internal_dafs(dafs, name)
     chain = ReadOnlyChain(name, Internal(; is_frozen = true), internal_dafs)
-    @debug "Daf: $(brief(chain)) chain: $(join([daf.name for daf in dafs], ";"))" _group = :daf_repos
+    @debug "Daf: $(brief(chain)) chain: $(join(AbstractString[daf.name for daf in dafs], ";"))" _group = :daf_repos
     return chain
 end
 
@@ -136,7 +136,7 @@ function chain_writer(dafs::AbstractVector{<:DafReader}; name::Maybe{AbstractStr
         if length(dafs) == 1
             return dafs[1]  # UNTESTED
         end
-        name = join([daf.name for daf in dafs], ";")
+        name = join(AbstractString[daf.name for daf in dafs], ";")
         @assert name !== nothing
     else
         name = unique_name(name)
@@ -145,7 +145,7 @@ function chain_writer(dafs::AbstractVector{<:DafReader}; name::Maybe{AbstractStr
     internal_dafs = reader_internal_dafs(dafs, name)
     reader = ReadOnlyChain(name, Internal(; is_frozen = false), internal_dafs)
     chain = WriteChain(name, reader.internal, reader.dafs, dafs[end])
-    @debug "Daf: $(brief(chain)) chain: $(join([daf.name for daf in dafs], ";"))"
+    @debug "Daf: $(brief(chain)) chain: $(join(AbstractString[daf.name for daf in dafs], ";"))"
     return chain
 end
 
@@ -300,7 +300,9 @@ function immediate_bases(
     new_directory::AbstractString;
     absolute::Bool,
 )::Vector{Pair{RecordedBase, DafReader}}
-    return unique_bases([immediate_base(base, new_directory; absolute) for base in base_daf])
+    return unique_bases(
+        Pair{RecordedBase, DafReader}[immediate_base(base, new_directory; absolute) for base in base_daf],
+    )
 end
 
 function immediate_bases(
@@ -343,7 +345,7 @@ function base_specification(bases::AbstractVector{Pair{RecordedBase, DafReader}}
     if length(bases) == 1 && bases[1].first.axes === nothing && bases[1].first.data === nothing
         return bases[1].first.path
     else
-        return JSON.json([base_json(base.first) for base in bases])  # NOJET
+        return JSON.json(Any[base_json(base.first) for base in bases])
     end
 end
 
@@ -364,7 +366,9 @@ end
 # A view's axes and data are pairs, and the order of them matters - a pattern is overridden by a later one. JSON has
 # neither pairs nor ordered objects, so they are written as an array of single-entry objects rather than as one object.
 function view_json(parameters::Union{AbstractVector, NamedTuple})::Vector{Dict{String, Any}}
-    return [Dict{String, Any}(view_json_key(key) => value) for (key, value) in named_tuple_as_pairs(parameters)]
+    return Dict{String, Any}[
+        Dict{String, Any}(view_json_key(key) => value) for (key, value) in named_tuple_as_pairs(parameters)
+    ]
 end
 
 function view_json_key(key::AbstractString)::AbstractString
@@ -396,7 +400,7 @@ function recorded_bases(specification::AbstractString)::Vector{RecordedBase}
 
     json = JSON.parse(specification)
     if json isa AbstractVector
-        return [recorded_base(base) for base in json]
+        return RecordedBase[recorded_base(base) for base in json]
     else
         return [recorded_base(json)]
     end
@@ -640,7 +644,7 @@ function Formats.format_scalars_set(chain::AnyChain)::AbstractSet{<:AbstractStri
     @assert Formats.has_data_read_lock(chain)
     return reduce(
         union,
-        [Formats.get_scalars_set_through_cache(daf) for daf in chain.dafs];
+        AbstractSet{<:AbstractString}[Formats.get_scalars_set_through_cache(daf) for daf in chain.dafs];
         init = Set{AbstractString}(),
     )
 end
@@ -684,7 +688,11 @@ end
 
 function Formats.format_axes_set(chain::AnyChain)::AbstractSet{<:AbstractString}
     @assert Formats.has_data_read_lock(chain)
-    return reduce(union, [Formats.get_axes_set_through_cache(daf) for daf in chain.dafs]; init = Set{AbstractString}())
+    return reduce(
+        union,
+        AbstractSet{<:AbstractString}[Formats.get_axes_set_through_cache(daf) for daf in chain.dafs];
+        init = Set{AbstractString}(),
+    )
 end
 
 function Formats.format_axis_vector(
@@ -816,7 +824,7 @@ end
 function Formats.format_vectors_set(chain::AnyChain, axis::AbstractString)::AbstractSet{<:AbstractString}
     return reduce(
         union,
-        [
+        AbstractSet{<:AbstractString}[
             Formats.get_vectors_set_through_cache(daf, axis) for
             daf in chain.dafs if Formats.format_has_axis(daf, axis; for_change = false)
         ];
@@ -1071,7 +1079,7 @@ function Formats.format_matrices_set(
     @assert Formats.has_data_read_lock(chain)
     return reduce(
         union,
-        [
+        AbstractSet{<:AbstractString}[
             Formats.get_matrices_set_through_cache(daf, rows_axis, columns_axis) for
             daf in chain.dafs if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
             Formats.format_has_axis(daf, columns_axis; for_change = false)

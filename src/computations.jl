@@ -60,7 +60,7 @@ function patch_args(contract::Contract, daf::Maybe{DafReader}, args, kwargs)::Tu
     elseif contract.name === nothing
         args = Base.setindex(args, daf, 1)
     else
-        kwargs = [name => (string(name) == contract.name ? daf : value) for (name, value) in kwargs]
+        kwargs = Pair{Symbol, Any}[name => (string(name) == contract.name ? daf : value) for (name, value) in kwargs]
     end
     return args, kwargs
 end
@@ -203,7 +203,7 @@ macro computation(contract, definition)
     )
 
     inner_definition[:name] = Symbol(function_name, :_compute)
-    outer_definition[:body] = Expr(  # NOJET
+    outer_definition[:body] = Expr(
         :call,
         :(DataAxesFormats.Computations.computation_wrapper(
             $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[1],

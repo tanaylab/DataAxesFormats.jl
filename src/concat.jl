@@ -212,7 +212,7 @@ By default, concatenation will fail rather than `overwrite` existing properties 
         @assert !isempty(sources)
 
         if names === nothing
-            names = [source.name for source in sources]
+            names = AbstractString[source.name for source in sources]
         end
         @assert length(names) == length(sources)
         @assert allunique(names)
@@ -335,7 +335,7 @@ function concatenate_axis(
     sparse_if_saves_storage_fraction::AbstractFloat,
     overwrite::Bool,
 )::Nothing
-    sizes = [axis_length(source, axis) for source in sources]
+    sizes = Int[axis_length(source, axis) for source in sources]
     concatenated_axis_size = sum(sizes)
 
     offsets = cumsum(sizes)
@@ -502,7 +502,7 @@ function concatenate_axis_vector(
     concatenated_axis_size::Integer,
     overwrite::Bool,
 )::Nothing
-    vectors = [get_vector(source, axis, vector_property; default = nothing) for source in sources]
+    vectors = Maybe{NamedVector}[get_vector(source, axis, vector_property; default = nothing) for source in sources]
     eltype = reduce(merge_dtypes, vectors; init = typeof(empty_value))
 
     if eltype == String
@@ -595,7 +595,7 @@ function concatenate_axis_string_vectors(
                 # An empty value means no value, so it isn't prefixed.
                 name_prefix = name * "."
                 concatenated_vector[(offset + 1):(offset + size)] =
-                    [isempty(value) ? value : name_prefix * value for value in vector]
+                    AbstractString[isempty(value) ? value : name_prefix * value for value in vector]
             else
                 concatenated_vector[(offset + 1):(offset + size)] = vector
             end
@@ -690,7 +690,9 @@ function concatenate_axis_matrix(
     sizes::AbstractVector{<:Integer},
     overwrite::Bool,
 )::Nothing
-    matrices = [get_matrix(source, other_axis, axis, matrix_property; default = nothing) for source in sources]
+    matrices = Maybe{NamedMatrix}[
+        get_matrix(source, other_axis, axis, matrix_property; default = nothing) for source in sources
+    ]
     eltype = reduce(merge_dtypes, matrices; init = typeof(empty_value))
 
     nrows = axis_length(destination, other_axis)
@@ -929,9 +931,9 @@ function concatenate_merge_scalar(
                         """))
         end
 
-        scalars = [get_scalar(source, scalar_property; default = nothing) for source in sources]
+        scalars = Maybe{StorageScalar}[get_scalar(source, scalar_property; default = nothing) for source in sources]
         eltype = reduce(merge_dtypes, scalars; init = typeof(empty_value))
-        scalars = [eltype(scalar) for scalar in scalars]
+        scalars = eltype[eltype(scalar) for scalar in scalars]
         set_vector!(destination, dataset_axis, scalar_property, scalars; overwrite)
         return nothing
 
@@ -1400,7 +1402,7 @@ end
 function nnz_arrays(
     arrays::AbstractVector{<:AbstractSparseArray},
 )::Tuple{AbstractVector{<:Integer}, AbstractVector{<:Integer}, Integer}
-    nnz_sizes = [nnz(array) for array in arrays]
+    nnz_sizes = Int[nnz(array) for array in arrays]
 
     total_nnz = sum(nnz_sizes)
 

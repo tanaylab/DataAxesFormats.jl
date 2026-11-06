@@ -563,7 +563,7 @@ function compute_sparse_to_dense_eltwise(
 )::Matrix{T} where {T <: StorageReal}
     output = fill(zero_value, size(input))
     n_columns = size(input, 2)
-    mapped_values_per_worker = [Vector{T}() for _ in 1:max_worker_id(n_columns)]
+    mapped_values_per_worker = Vector{T}[Vector{T}() for _ in 1:max_worker_id(n_columns)]
     parallel_foreach_column(input; name) do position, column_index, column  # NOJET
         mapped_column_values = mapped_values_per_worker[current_worker_id(position, n_columns)]
         resize!(mapped_column_values, length(nonzeros(column)))
@@ -1994,8 +1994,9 @@ function compute_streamed_grouped_reduction!(
     n_columns = size(matrix, 2)
     n_workers = max_worker_id(n_columns)
     empty_state = empty_reduction_state(operation, eltype(matrix))
-    state_per_group_per_worker = [Vector{typeof(empty_state)}(undef, n_groups) for _ in 1:n_workers]
-    n_seen_per_group_per_worker = [Vector{Int}(undef, n_groups) for _ in 1:n_workers]
+    state_per_group_per_worker =
+        Vector{typeof(empty_state)}[Vector{typeof(empty_state)}(undef, n_groups) for _ in 1:n_workers]
+    n_seen_per_group_per_worker = Vector{Int}[Vector{Int}(undef, n_groups) for _ in 1:n_workers]
 
     parallel_foreach_column(  # NOJET
         matrix;
@@ -2056,9 +2057,9 @@ function compute_buffered_grouped_reduction!(
     n_grouped_rows = sum(n_rows_per_group)
     n_columns = size(matrix, 2)
     n_workers = max_worker_id(n_columns)
-    buffer_per_worker = [Vector{buffer_eltype}(undef, n_grouped_rows) for _ in 1:n_workers]
-    n_stored_per_group_per_worker = [Vector{Int}(undef, n_groups) for _ in 1:n_workers]
-    next_position_per_group_per_worker = [Vector{Int}(undef, n_groups) for _ in 1:n_workers]
+    buffer_per_worker = Vector{buffer_eltype}[Vector{buffer_eltype}(undef, n_grouped_rows) for _ in 1:n_workers]
+    n_stored_per_group_per_worker = Vector{Int}[Vector{Int}(undef, n_groups) for _ in 1:n_workers]
+    next_position_per_group_per_worker = Vector{Int}[Vector{Int}(undef, n_groups) for _ in 1:n_workers]
 
     parallel_foreach_column(
         matrix;
@@ -2234,14 +2235,14 @@ function n_values_per_group_of_columns(
     canonical_matrix = canonical_array(matrix)
     if canonical_matrix isa SparseArrays.AbstractSparseMatrixCSC
         column_pointers = SparseArrays.getcolptr(canonical_matrix)
-        return [
+        return Int[
             sum(
                 Int(column_pointers[column_index + 1] - column_pointers[column_index]) for
                 column_index in column_indices
             ) for column_indices in column_indices_per_group
         ]
     else
-        return [length(column_indices) * size(matrix, 1) for column_indices in column_indices_per_group]
+        return Int[length(column_indices) * size(matrix, 1) for column_indices in column_indices_per_group]
     end
 end
 
@@ -2258,8 +2259,9 @@ function compute_streamed_grouped_columns_reduction!(
     n_groups = length(column_indices_per_group)
     empty_state = empty_reduction_state(operation, input_eltype)
     n_workers = max_worker_id(n_groups)
-    state_per_row_per_worker = [Vector{typeof(empty_state)}(undef, n_rows) for _ in 1:n_workers]
-    n_seen_per_row_per_worker = [Vector{Int}(undef, n_rows) for _ in 1:n_workers]
+    state_per_row_per_worker =
+        Vector{typeof(empty_state)}[Vector{typeof(empty_state)}(undef, n_rows) for _ in 1:n_workers]
+    n_seen_per_row_per_worker = Vector{Int}[Vector{Int}(undef, n_rows) for _ in 1:n_workers]
 
     parallel_loop_wo_rng(
         1:n_groups;
@@ -2312,11 +2314,11 @@ function compute_buffered_grouped_columns_reduction!(
     n_rows = size(output, 1)
     n_groups = length(column_indices_per_group)
     n_workers = max_worker_id(n_groups)
-    row_index_per_collected_per_worker = [Int[] for _ in 1:n_workers]
-    value_per_collected_per_worker = [Vector{buffer_eltype}() for _ in 1:n_workers]
-    buffer_per_worker = [Vector{buffer_eltype}() for _ in 1:n_workers]
-    n_stored_per_row_per_worker = [Vector{Int}(undef, n_rows) for _ in 1:n_workers]
-    next_position_per_row_per_worker = [Vector{Int}(undef, n_rows) for _ in 1:n_workers]
+    row_index_per_collected_per_worker = Vector{Int}[Int[] for _ in 1:n_workers]
+    value_per_collected_per_worker = Vector{buffer_eltype}[Vector{buffer_eltype}() for _ in 1:n_workers]
+    buffer_per_worker = Vector{buffer_eltype}[Vector{buffer_eltype}() for _ in 1:n_workers]
+    n_stored_per_row_per_worker = Vector{Int}[Vector{Int}(undef, n_rows) for _ in 1:n_workers]
+    next_position_per_row_per_worker = Vector{Int}[Vector{Int}(undef, n_rows) for _ in 1:n_workers]
 
     parallel_loop_wo_rng(
         1:n_groups;
@@ -2397,8 +2399,8 @@ function compute_streamed_columns_reduction!(
     n_rows, n_columns = size(matrix)
     empty_state = empty_reduction_state(operation, input_eltype)
     n_workers = max(1, max_worker_id(n_columns))
-    state_per_row_per_worker = [fill(empty_state, n_rows) for _ in 1:n_workers]
-    n_seen_per_row_per_worker = [zeros(Int, n_rows) for _ in 1:n_workers]
+    state_per_row_per_worker = Vector{typeof(empty_state)}[fill(empty_state, n_rows) for _ in 1:n_workers]
+    n_seen_per_row_per_worker = Vector{Int}[zeros(Int, n_rows) for _ in 1:n_workers]
 
     parallel_foreach_column(
         matrix;
@@ -2445,8 +2447,8 @@ function compute_buffered_columns_reduction!(
 )::Nothing where {T}
     n_rows, n_columns = size(matrix)
     n_workers = max(1, max_worker_id(n_columns))
-    row_index_per_collected_per_worker = [Int[] for _ in 1:n_workers]
-    value_per_collected_per_worker = [Vector{T}() for _ in 1:n_workers]
+    row_index_per_collected_per_worker = Vector{Int}[Int[] for _ in 1:n_workers]
+    value_per_collected_per_worker = Vector{T}[Vector{T}() for _ in 1:n_workers]
 
     parallel_foreach_column(
         matrix;
@@ -2553,7 +2555,7 @@ function compute_buffered_matrix_reduction(
     ::Type{T},
 )::StorageScalar where {T}
     n_columns = size(matrix, 2)
-    value_per_collected_per_worker = [Vector{T}() for _ in 1:max(1, max_worker_id(n_columns))]
+    value_per_collected_per_worker = Vector{T}[Vector{T}() for _ in 1:max(1, max_worker_id(n_columns))]
 
     parallel_foreach_column(
         matrix;

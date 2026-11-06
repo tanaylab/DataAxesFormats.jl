@@ -104,7 +104,7 @@ function collect_group_members_of_type(
     if n_groups === nothing
         entries_of_groups = Vector{Vector{T}}()
     else
-        entries_of_groups = [Vector{T}() for _ in 1:n_groups]
+        entries_of_groups = Vector{T}[Vector{T}() for _ in 1:n_groups]
     end
     for (entry_index, group_index) in enumerate(group_indices)
         @assert n_groups === nothing || group_index <= n_groups

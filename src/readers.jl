@@ -453,7 +453,9 @@ function axis_indices(
 )::AbstractVector{<:Integer}
     dictionary = axis_dict(daf, axis)
 
-    result = [get_axis_entry(daf, axis, dictionary, entry; allow_empty, allow_missing) for entry in entries]
+    result = valtype(dictionary)[
+        get_axis_entry(daf, axis, dictionary, entry; allow_empty, allow_missing) for entry in entries
+    ]
     @debug "axis_indices daf: $(brief(daf)) allow_empty: $(allow_empty) result: $(brief(result))" _group = :daf_gets
     return result
 end

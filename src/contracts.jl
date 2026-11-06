@@ -1257,7 +1257,7 @@ function expand_axis_tensors(
     for (data_key, tracker) in contract_daf.data
         if data_key isa TensorKey &&
            axis in data_key[1:3] &&
-           all([has_axis(contract_daf.daf, data_axis) for data_axis in data_key[1:3]])
+           all(Bool[has_axis(contract_daf.daf, data_axis) for data_axis in data_key[1:3]])
             @assert tracker.expectation in (CreatedOutput, OptionalOutput)
             push!(tensors, (data_key, tracker))
         end
@@ -1901,7 +1901,7 @@ function dedent(string::AbstractString; indent::AbstractString = "")::String
         return indent * string  # UNTESTED
     else
         first_kept_index = first_non_space
-        return join([indent * line[first_kept_index:end] for line in lines], "\n")  # NOJET
+        return join(AbstractString[indent * line[first_kept_index:end] for line in lines], "\n")  # NOJET
     end
 end
 

@@ -3174,7 +3174,7 @@ function write_shard_data!(
     n_chunks = prod(chunks_per_shard)
     n_blocks = cld(n_chunks, SHARD_WRITE_BLOCK_CHUNKS)
     fill_value = shard_fill_value(T)
-    scratch_per_worker = [ShardChunkScratch() for _ in 1:max_worker_id(n_blocks)]
+    scratch_per_worker = ShardChunkScratch[ShardChunkScratch() for _ in 1:max_worker_id(n_blocks)]
     parallel_loop_wo_rng(
         1:n_blocks;
         name = "write_shard_data!",
