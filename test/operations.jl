@@ -862,6 +862,12 @@ nested_test("operations") do
                 @test with_type(daf["@ cell : value >> Sum type Int8"]) == (4, Int8)
             end
 
+            nested_test("uint32") do
+                set_vector!(daf, "cell", "value", UInt32[1, 3])
+                @test with_type(daf["@ cell : value >> Sum"]) == (4, UInt64)
+                @test with_type(daf["@ cell : value >> Sum type UInt32"]) == (4, UInt32)
+            end
+
             nested_test("matrix") do
                 set_matrix!(daf, "cell", "gene", "value", [1.0 2.0 2.0; -3.0 1.0 6.0])
                 @test with_type(daf["@ cell @ gene :: value >- Sum"]) == ([-2.0, 3.0, 8.0], Float64)
@@ -915,6 +921,11 @@ nested_test("operations") do
                 finally
                     TanayLabUtilities.MatrixLayouts.GLOBAL_INEFFICIENT_ACTION_HANDLER = ErrorHandler
                 end
+            end
+
+            nested_test("buffer_type") do
+                @test DataAxesFormats.Registry.buffer_reduction_eltype(Median(), UInt32) === UInt32
+                @test DataAxesFormats.Registry.buffer_reduction_eltype(Quantile(; p = 0.5), Float32) === Float32
             end
         end
 

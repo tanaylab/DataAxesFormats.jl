@@ -126,14 +126,14 @@ function int_type_for(element_type::Type{<:StorageReal}, type::Maybe{Type{<:Stor
 end
 
 const SUM_DTYPE_FOR = Dict{Type, Type{<:StorageReal}}(
-    Bool => UInt32,
-    Int8 => Int32,
-    Int16 => Int32,
-    Int32 => Int32,
+    Bool => UInt64,
+    Int8 => Int64,
+    Int16 => Int64,
+    Int32 => Int64,
     Int64 => Int64,
-    UInt8 => UInt32,
-    UInt16 => UInt32,
-    UInt32 => UInt32,
+    UInt8 => UInt64,
+    UInt16 => UInt64,
+    UInt32 => UInt64,
     UInt64 => UInt64,
     Float32 => Float32,
     Float64 => Float64,
@@ -148,8 +148,8 @@ const SUM_DTYPE_FOR = Dict{Type, Type{<:StorageReal}}(
 Given an input `element_type`, return the data type to use for the result of an operation that sums many such values
 values (e.g., [`Sum`](@ref)). If `type` isn't `nothing`, it is returned instead.
 
-This keeps floating point and 64-bit types as-is, but increases any small integer types to the matching 32 bit type
-(e.g., an input type of `UInt8` will have a sum type of `UInt32`).
+This keeps floating point types as-is, but increases any integer type to the matching 64 bit type (e.g., an input type
+of `UInt32` will have a sum type of `UInt64`), since a sum of many 32 bit values can overflow 32 bits.
 """
 function sum_type_for(element_type::Type{<:StorageReal}, type::Maybe{Type{<:StorageReal}})::Type{<:StorageReal}
     if type === nothing
@@ -1412,11 +1412,11 @@ function supports_buffer_reduction(::Median)::Bool
     return true
 end
 
-function buffer_reduction_eltype(::Median, ::Type)::Type
-    return Float64
+function buffer_reduction_eltype(::Median, eltype::Type)::Type
+    return eltype
 end
 
-function reduce_buffer!(::Median, buffer::AbstractVector{Float64}, n_implicit_zero::Integer)::Float64
+function reduce_buffer!(::Median, buffer::AbstractVector{<:Real}, n_implicit_zero::Integer)::Float64
     return sparse_quantile!(buffer, 0.5; n_implicit_zero)
 end
 
@@ -1469,11 +1469,11 @@ function supports_buffer_reduction(::Quantile)::Bool
     return true
 end
 
-function buffer_reduction_eltype(::Quantile, ::Type)::Type
-    return Float64
+function buffer_reduction_eltype(::Quantile, eltype::Type)::Type
+    return eltype
 end
 
-function reduce_buffer!(operation::Quantile, buffer::AbstractVector{Float64}, n_implicit_zero::Integer)::Float64
+function reduce_buffer!(operation::Quantile, buffer::AbstractVector{<:Real}, n_implicit_zero::Integer)::Float64
     return sparse_quantile!(buffer, operation.p; n_implicit_zero)
 end
 
