@@ -186,9 +186,12 @@ import ..PackedFormat.ChunkedArray
 import ..PackedFormat.LOCAL_CHUNK_POOL
 import ..PackedFormat.PackedCodec
 import ..PackedFormat.PackedDenseMatrix
+import ..PackedFormat.PackedSparseComponent
 import ..PackedFormat.chunks_for
 import ..PackedFormat.compressor_for
 import ..PackedFormat.flush_packed_dense_matrix!
+import ..PackedFormat.flush_packed_sparse_component!
+import ..PackedFormat.n_chunk_elements
 import ..Reorder
 using ProgressMeter
 
@@ -1305,6 +1308,71 @@ function create_packed_streaming_dense_matrix(
     return (PackedDenseMatrix{T}(Int(nrows), Int(ncols), encoder; finalizer), nothing)
 end
 
+# Build the streaming `rowval` or `nzval` of a packed sparse matrix (see `PackedSparseComponent`). It writes each chunk
+# into a chunked, compressed dataset of the `component` in the group at `matrix_path`. HDF5 calls are serialized by the
+# `dataset_lock` because HDF5.jl is not thread-safe in default builds. If `is_optimistic`, the dataset is created only
+# when the first `false` is written. A component too small to be packed is a plain vector instead, written when the
+# matrix is filled.
+function create_packed_streaming_sparse_component(
+    daf_root::Union{HDF5.File, HDF5.Group},
+    matrix_path::AbstractString,
+    component::AbstractString,
+    ::Type{T},
+    n_elements::Int,
+    dataset_lock::ReentrantLock;
+    is_optimistic::Bool,
+)::AbstractVector{T} where {T <: StorageReal}
+    chunk_shape = chunks_for((n_elements,), T; is_packed = true)
+    if chunk_shape === nothing
+        return Vector{T}(undef, n_elements)
+    end
+    chunk_length = chunk_shape[1]
+    dataset = Ref{Maybe{HDF5.Dataset}}(nothing)
+    start =
+        () -> begin
+            lock(dataset_lock) do
+                matrix_group = daf_root[matrix_path]
+                @assert matrix_group isa HDF5.Group
+                filters = hdf5_filters_for(compressor_for())
+                dataset[] = create_dataset(matrix_group, component, T, n_elements; chunk = chunk_shape, filters)
+                close(matrix_group)
+                return nothing
+            end
+            return nothing
+        end
+    if !is_optimistic
+        start()
+    end
+
+    encoder =
+        (chunk_index::Int, values::Vector{T}) -> begin
+            component_dataset = dataset[]
+            @assert component_dataset !== nothing
+            first_element = (chunk_index - 1) * chunk_length + 1
+            n_chunk_values = n_chunk_elements(n_elements, chunk_length, chunk_index)
+            chunk_values = n_chunk_values == chunk_length ? values : values[1:n_chunk_values]
+            lock(dataset_lock) do
+                component_dataset[first_element:(first_element + n_chunk_values - 1)] = chunk_values
+                return nothing
+            end
+            return nothing
+        end
+    finalizer = () -> begin
+        component_dataset = dataset[]
+        if component_dataset !== nothing
+            close(component_dataset)
+        end
+        return nothing
+    end
+    return PackedSparseComponent{T}(
+        n_elements,
+        chunk_length,
+        encoder;
+        finalizer,
+        start = is_optimistic ? start : nothing,
+    )
+end
+
 function create_empty_dense_matrix_in(
     daf_root::Union{HDF5.File, HDF5.Group},
     rows_axis::AbstractString,
@@ -1344,7 +1412,7 @@ function Formats.format_get_empty_sparse_matrix!(
     nnz::StorageInteger,
     indtype::Type{I};
     is_packed::Bool,
-    is_streaming::Bool,  # NOLINT
+    is_streaming::Bool,
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -1354,7 +1422,32 @@ function Formats.format_get_empty_sparse_matrix!(
     @assert Formats.has_data_write_lock(h5df)
     ncols = Formats.format_axis_length(h5df, columns_axis)
     if chunks_for((Int(nnz),), T; is_packed) !== nothing
-        return (Vector{I}(undef, Int(ncols) + 1), Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
+        colptr_vector = Vector{I}(undef, Int(ncols) + 1)
+        if !is_streaming
+            return (colptr_vector, Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
+        end
+        matrix_path = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
+        close(create_group(h5df.root, matrix_path))
+        dataset_lock = ReentrantLock()
+        rowval_vector = create_packed_streaming_sparse_component(
+            h5df.root,
+            matrix_path,
+            "rowval",
+            I,
+            Int(nnz),
+            dataset_lock;
+            is_optimistic = false,
+        )
+        nzval_vector = create_packed_streaming_sparse_component(
+            h5df.root,
+            matrix_path,
+            "nzval",
+            T,
+            Int(nnz),
+            dataset_lock;
+            is_optimistic = T == Bool,
+        )
+        return (colptr_vector, rowval_vector, nzval_vector, nothing)
     end
     colptr_vector, rowval_vector, nzval_vector =
         create_empty_sparse_matrix_in(h5df.root, rows_axis, columns_axis, name, eltype, nnz, indtype, ncols)
@@ -1377,7 +1470,21 @@ function Formats.format_filled_empty_sparse_matrix!(
     @assert rows_axis_group isa HDF5.Group
     columns_axis_group = rows_axis_group[columns_axis]
     @assert columns_axis_group isa HDF5.Group
-    if !haskey(columns_axis_group, name)
+    if nzval isa PackedSparseComponent
+        matrix_group = columns_axis_group[name]
+        @assert matrix_group isa HDF5.Group
+        try
+            if rowval isa PackedSparseComponent
+                flush_packed_sparse_component!(rowval)
+            else
+                write_packed_dense_dataset!(matrix_group, "rowval", rowval; is_packed = true)
+            end
+            flush_packed_sparse_component!(nzval)
+            write_packed_dense_dataset!(matrix_group, "colptr", colptr; is_packed = true)
+        finally
+            close(matrix_group)
+        end
+    elseif !haskey(columns_axis_group, name)
         matrix_group = create_group(columns_axis_group, name)
         try
             write_packed_dense_dataset!(matrix_group, "colptr", colptr; is_packed = true)

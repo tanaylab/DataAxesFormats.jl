@@ -237,6 +237,7 @@ import ..PackedFormat.chunks_for
 import ..PackedFormat.compressor_for
 import ..PackedFormat.finalize_shard!
 import ..PackedFormat.flush_packed_dense_matrix!
+import ..PackedFormat.flush_packed_sparse_component!
 import ..PackedFormat.HTTP_CHUNK_POOL
 import ..PackedFormat.PackedDenseArray
 import ..PackedFormat.StripedMatrix
@@ -250,6 +251,7 @@ import ..PackedFormat.MmapShardRegion
 import ..PackedFormat.packed_codec_from_zarray
 import ..PackedFormat.PackedCodec
 import ..PackedFormat.PackedDenseMatrix
+import ..PackedFormat.PackedSparseComponent
 import ..PackedFormat.position_in_sink
 import ..PackedFormat.seek_in_sink!
 import ..PackedFormat.shard_fill_value
@@ -2035,6 +2037,93 @@ function packed_streaming_dense_matrix(
     return (PackedDenseMatrix{T}(nrows, ncols, encoder; finalizer), nothing)
 end
 
+# Whether the store can write more than one streaming shard at once. A ZIP store has at most one reserved entry at a
+# time.
+function can_stream_concurrently(::Union{Zarr.DirectoryStore, Zarr.DictStore})::Bool
+    return true
+end
+
+function can_stream_concurrently(::MmapZipStore)::Bool
+    return false
+end
+
+# Build the streaming `rowval` or `nzval` of a packed sparse matrix (see `PackedSparseComponent`), encoded into the
+# shard of the `component` array of the `matrix_group`. If `is_deferred`, the shard is encoded in memory, and the array
+# is created only when the component is flushed. If `is_optimistic`, the shard is created only when the first `false`
+# is written. A component too small to be packed is a plain vector instead, written when the matrix is filled.
+function packed_streaming_sparse_component(
+    matrix_group::ZGroup,
+    component::AbstractString,
+    ::Type{T},
+    n_elements::Int;
+    is_deferred::Bool,
+    is_optimistic::Bool,
+)::AbstractVector{T} where {T <: StorageReal}
+    chunk_shape = chunks_for((n_elements,), T; is_packed = true)
+    if chunk_shape === nothing
+        return Vector{T}(undef, n_elements)
+    end
+    chunk_length = chunk_shape[1]
+    chunks_per_shard = (cld(n_elements, chunk_length),)
+    bytes_bytes_codecs = v3_bytes_codecs_for(compressor_for(), T)
+    sharding_codec =
+        build_shard_metadata(T, (n_elements,), chunk_shape, bytes_bytes_codecs, :start).pipeline.array_bytes
+    memory_sink = InMemorySink()
+    writer = Ref{Maybe{IncrementalShardWriter}}(nothing)
+    start =
+        () -> begin
+            if is_deferred
+                sink = memory_sink
+            else
+                array = sharded_zcreate(T, matrix_group, component, (n_elements,), chunk_shape, bytes_bytes_codecs)
+                shard_key = chunk_key(array, single_chunk_suffix(array))
+                sink = open_dual_shard_sink(matrix_group.storage, shard_key, chunks_per_shard, chunk_shape, T)
+            end
+            writer[] = IncrementalShardWriter(
+                sink,
+                sharding_codec.codecs,
+                sharding_codec.index_codecs,
+                shard_fill_value(T),
+                chunks_per_shard,
+            )
+            return nothing
+        end
+    if !is_optimistic
+        start()
+    end
+
+    scratches = ReusableStorage(() -> ShardChunkScratch())
+    encoder =
+        (chunk_index::Int, values::Vector{T}) -> begin
+            shard_writer = writer[]
+            @assert shard_writer !== nothing
+            with_reusable(scratches) do scratch
+                submit_shard_chunk!(shard_writer, scratch, chunk_index, values)
+                return nothing
+            end
+            return nothing
+        end
+    finalizer =
+        () -> begin
+            shard_writer = writer[]
+            if shard_writer !== nothing
+                finalize_shard!(shard_writer)
+                if is_deferred
+                    array = sharded_zcreate(T, matrix_group, component, (n_elements,), chunk_shape, bytes_bytes_codecs)
+                    matrix_group.storage[chunk_key(array, single_chunk_suffix(array))] = take_bytes!(memory_sink)
+                end
+            end
+            return nothing
+        end
+    return PackedSparseComponent{T}(
+        n_elements,
+        chunk_length,
+        encoder;
+        finalizer,
+        start = is_optimistic ? start : nothing,
+    )
+end
+
 function Formats.format_filled_empty_dense_matrix!(
     daf::ZarrDaf,
     rows_axis::AbstractString,
@@ -2086,7 +2175,7 @@ function Formats.format_get_empty_sparse_matrix!(
     nnz::StorageInteger,
     ::Type{I};
     is_packed::Bool,
-    is_streaming::Bool,  # NOLINT
+    is_streaming::Bool,
 )::Tuple{
     AbstractVector{I},
     AbstractVector{I},
@@ -2097,8 +2186,29 @@ function Formats.format_get_empty_sparse_matrix!(
     group = columns_axis_group(daf, rows_axis, columns_axis)
     ncols = Formats.format_axis_length(daf, columns_axis)
     if chunks_for((Int(nnz),), T; is_packed) !== nothing
-        # Packed (sharded): hand the user intermediate buffers. `format_filled_empty_sparse_matrix!` writes them.
-        return (Vector{I}(undef, ncols + 1), Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
+        colptr_vector = Vector{I}(undef, ncols + 1)
+        if !is_streaming
+            # Packed (sharded): hand the user intermediate buffers. `format_filled_empty_sparse_matrix!` writes them.
+            return (colptr_vector, Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
+        end
+        matrix_group = zgroup(group, name)
+        rowval_vector = packed_streaming_sparse_component(
+            matrix_group,
+            "rowval",
+            I,
+            Int(nnz);
+            is_deferred = false,
+            is_optimistic = false,
+        )
+        nzval_vector = packed_streaming_sparse_component(
+            matrix_group,
+            "nzval",
+            T,
+            Int(nnz);
+            is_deferred = !can_stream_concurrently(group.storage),
+            is_optimistic = T == Bool,
+        )
+        return (colptr_vector, rowval_vector, nzval_vector, nothing)
     end
     matrix_group = zgroup(group, name)
 
@@ -2134,6 +2244,22 @@ function Formats.format_filled_empty_sparse_matrix!(
 )::Nothing
     @assert Formats.has_data_write_lock(daf)
     group = columns_axis_group(daf, rows_axis, columns_axis)
+    if nzval isa PackedSparseComponent
+        # The `rowval` is flushed first, so a ZIP store closes its reserved entry before the `nzval` is written.
+        matrix_group = group.groups[name]
+        if rowval isa PackedSparseComponent
+            flush_packed_sparse_component!(rowval)
+        else
+            rowval_array = dense_zcreate(eltype(rowval), matrix_group, "rowval", (length(rowval),); is_packed = true)
+            write_dense_data!(rowval_array, rowval)
+        end
+        flush_packed_sparse_component!(nzval)
+        colptr_array = dense_zcreate(eltype(colptr), matrix_group, "colptr", (length(colptr),); is_packed = true)
+        write_dense_data!(colptr_array, colptr)
+        register_consolidated_subtree!(daf, "matrices/$(rows_axis)/$(columns_axis)/$(name)", matrix_group)
+        flush_consolidated_metadata!(daf)
+        return nothing
+    end
     if !haskey(group.groups, name)
         # Packed (sharded): the user filled the intermediate buffers.
         filled = Formats.filled_sparse_matrix(daf, rows_axis, colptr, rowval, nzval)

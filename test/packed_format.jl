@@ -1661,6 +1661,42 @@ nested_test("packed_format") do
                 end
             end
 
+            nested_test("streaming_sparse_matrix_fill") do
+                function is_sharded_component(daf::ZarrDaf, component::AbstractString)::Bool
+                    zarr_array = zarr_array_at(daf, "matrices", "row", "col", "data", component)
+                    return zarr_array.metadata.pipeline.array_bytes isa Zarr.Codecs.V3Codecs.ShardingCodec
+                end
+
+                nested_test("in_order") do
+                    with_packed_streaming_sparse_matrix_fill(create_daf) do daf, _path
+                        @test is_sharded_component(daf, "rowval")
+                        @test is_sharded_component(daf, "nzval")
+                        return nothing
+                    end
+                end
+
+                nested_test("reversed") do
+                    with_packed_streaming_sparse_matrix_fill(create_daf; is_reversed = true) do _daf, _path
+                        return nothing
+                    end
+                end
+
+                nested_test("bool") do
+                    with_packed_streaming_sparse_matrix_fill(create_daf; nzval_of = row -> row % 3 != 1) do daf, _path
+                        @test is_sharded_component(daf, "nzval")
+                        return nothing
+                    end
+                end
+
+                nested_test("all_true") do
+                    with_packed_streaming_sparse_matrix_fill(create_daf; nzval_of = _ -> true) do daf, _path
+                        matrix_group = daf.root.groups["matrices"].groups["row"].groups["col"].groups["data"]
+                        @test !haskey(matrix_group.arrays, "nzval")
+                        return nothing
+                    end
+                end
+            end
+
             nested_test("packed_read_cache_lifecycle") do
                 mktempdir() do path
                     n_rows = 4096
@@ -1837,6 +1873,13 @@ nested_test("packed_format") do
             end
             @test get_matrix(daf, "row", "col", "data") == original
             return nothing
+        end
+
+        nested_test("memory_streaming_sparse_matrix_fill") do
+            memory_factory(_path; packed) = ZarrDaf(; name = "memory!", packed)
+            with_packed_streaming_sparse_matrix_fill(memory_factory; is_reversed = true) do _daf, _path
+                return nothing
+            end
         end
 
         # Columns filled out of order are stored out of order, so reading a row sorts its chunks by their offsets.
@@ -2425,6 +2468,36 @@ nested_test("packed_format") do
             end
         end
 
+        nested_test("streaming_sparse_matrix_fill") do
+            nested_test("in_order") do
+                with_packed_streaming_sparse_matrix_fill(h5df_factory) do daf, _path
+                    @test HDF5.ischunked(h5df_dataset_at(daf, "matrices", "row", "col", "data", "rowval"))
+                    @test HDF5.ischunked(h5df_dataset_at(daf, "matrices", "row", "col", "data", "nzval"))
+                    return nothing
+                end
+            end
+
+            nested_test("reversed") do
+                with_packed_streaming_sparse_matrix_fill(h5df_factory; is_reversed = true) do _daf, _path
+                    return nothing
+                end
+            end
+
+            nested_test("bool") do
+                with_packed_streaming_sparse_matrix_fill(h5df_factory; nzval_of = row -> row % 3 != 1) do daf, _path
+                    @test HDF5.ischunked(h5df_dataset_at(daf, "matrices", "row", "col", "data", "nzval"))
+                    return nothing
+                end
+            end
+
+            nested_test("all_true") do
+                with_packed_streaming_sparse_matrix_fill(h5df_factory; nzval_of = _ -> true) do daf, _path
+                    @test !haskey(daf.root["matrices"]["row"]["col"]["data"], "nzval")
+                    return nothing
+                end
+            end
+        end
+
         nested_test("empty_dense_vector_packed_round_trip") do
             with_packed_empty_dense_vector_round_trip(h5df_factory) do daf, _path
                 dataset = h5df_dataset_at(daf, "vectors", "elem", "data")
@@ -2521,8 +2594,9 @@ nested_test("packed_format") do
                     for column in 1:n_cols
                         colptr[column] = Int32((column - 1) * nnz_per_col + 1)
                         nz_range = ((column - 1) * nnz_per_col + 1):(column * nnz_per_col)
-                        rowval[nz_range] .= Int32.(1:nnz_per_col)
-                        nzval[nz_range] .= Float32.((1:nnz_per_col) .+ (column - 1) * nnz_per_col)
+                        copyto!(rowval, first(nz_range), Int32.(1:nnz_per_col), 1, nnz_per_col)
+                        column_values = Float32.((1:nnz_per_col) .+ (column - 1) * nnz_per_col)
+                        copyto!(nzval, first(nz_range), column_values, 1, nnz_per_col)
                     end
                     colptr[n_cols + 1] = Int32(nnz_total + 1)
                     return nothing
