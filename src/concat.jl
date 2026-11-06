@@ -649,7 +649,7 @@ function concatenate_axis_dense_vectors(
     empty_value::Maybe{StorageReal},
     offsets::AbstractVector{<:Integer},
     sizes::AbstractVector{<:Integer},
-    vectors::AbstractVector{<:Maybe{<:StorageVector}},
+    vectors::AbstractVector{<:Maybe{<:AbstractVector}},
     overwrite::Bool,
 )::Nothing
     empty_dense_vector!(destination, axis, vector_property, eltype; overwrite) do concatenated_vector
@@ -770,7 +770,7 @@ function concatenate_axis_dense_matrices(
     empty_value::Maybe{StorageReal},
     offsets::AbstractVector{<:Integer},
     sizes::AbstractVector{<:Integer},
-    matrices::AbstractVector{<:Maybe{<:StorageMatrix}},
+    matrices::AbstractVector{<:Maybe{<:AbstractMatrix}},
     overwrite::Bool,
 )::Nothing
     empty_dense_matrix!(
@@ -1241,12 +1241,15 @@ function merge_dtypes(left_dtype::Type, right_dtype::Any)::Type
         return left_dtype
     elseif left_dtype <: AbstractString || right_dtype <: AbstractString
         return String
+    elseif left_dtype == Bool && right_dtype == Bool
+        return Bool
     elseif left_dtype <: AbstractFloat || right_dtype <: AbstractFloat
         return dtype_for_size(max(sizeof(left_dtype), sizeof(right_dtype)), FLOAT_TYPES)
     elseif left_dtype <: Signed || right_dtype <: Signed
         return dtype_for_size(max(signed_sizeof(left_dtype), signed_sizeof(right_dtype)), SIGNED_TYPES)
     else
-        @assert left_dtype <: Unsigned && right_dtype <: Unsigned
+        # Merged with other integers, a `Bool` is a one-byte unsigned value.
+        @assert left_dtype <: Union{Bool, Unsigned} && right_dtype <: Union{Bool, Unsigned}
         return dtype_for_size(max(sizeof(left_dtype), sizeof(right_dtype)), UNSIGNED_TYPES)
     end
 end
@@ -1257,6 +1260,10 @@ end
 
 function signed_sizeof(type::Type{<:Unsigned})::Integer
     return sizeof(type) + 1
+end
+
+function signed_sizeof(::Type{Bool})::Integer
+    return 1
 end
 
 function sparse_vectors_storage_fraction(

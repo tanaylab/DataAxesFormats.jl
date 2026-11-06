@@ -67,6 +67,32 @@ nested_test("concat") do
                 @test get_vector(destination, "cell", "age") == [1, 2, 3, 4, 5]
             end
 
+            nested_test("bool") do
+                nested_test("dense") do
+                    set_vector!(sources[1], "cell", "is_marked", [true, false])
+                    set_vector!(sources[2], "cell", "is_marked", [false, true, true])
+                    concatenate!(destination, "cell", sources)
+                    @test get_vector(destination, "cell", "is_marked") == [true, false, false, true, true]
+                    @test eltype(get_vector(destination, "cell", "is_marked")) == Bool
+                end
+
+                nested_test("sparse") do
+                    set_vector!(sources[1], "cell", "is_marked", sparse_vector([false, false]))
+                    set_vector!(sources[2], "cell", "is_marked", sparse_vector([false, true, false]))
+                    concatenate!(destination, "cell", sources)
+                    @test get_vector(destination, "cell", "is_marked") == [false, false, false, true, false]
+                    @test eltype(get_vector(destination, "cell", "is_marked")) == Bool
+                end
+
+                nested_test("int") do
+                    set_vector!(sources[1], "cell", "count", [true, false])
+                    set_vector!(sources[2], "cell", "count", Int8[3, -4, 5])
+                    concatenate!(destination, "cell", sources)
+                    @test get_vector(destination, "cell", "count") == [1, 0, 3, -4, 5]
+                    @test eltype(get_vector(destination, "cell", "count")) == Int8
+                end
+            end
+
             nested_test("string") do
                 set_vector!(sources[1], "cell", "color", ["red", "green"])
                 set_vector!(sources[2], "cell", "color", ["blue", "red", "yellow"])
@@ -107,6 +133,16 @@ nested_test("concat") do
             set_matrix!(sources[2], "cell", "gene", "UMIs", [5 6; 7 8; 9 10])
             concatenate!(destination, "cell", sources)
             @test get_matrix(destination, "cell", "gene", "UMIs") == [1 2; 3 4; 5 6; 7 8; 9 10]
+        end
+
+        nested_test("mixed_matrix") do
+            add_axis!(sources[1], "gene", ["X", "Y"])
+            add_axis!(sources[2], "gene", ["X", "Y"])
+            set_matrix!(sources[1], "cell", "gene", "level", [true false; false true])
+            set_matrix!(sources[2], "cell", "gene", "level", Int8[5 -6; 7 8; 9 10])
+            concatenate!(destination, "cell", sources)
+            @test get_matrix(destination, "cell", "gene", "level") == [1 0; 0 1; 5 -6; 7 8; 9 10]
+            @test eltype(get_matrix(destination, "cell", "gene", "level")) == Int8
         end
     end
 
