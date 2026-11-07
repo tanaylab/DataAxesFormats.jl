@@ -451,13 +451,21 @@ function axis_indices(
     allow_empty::Bool = false,
     allow_missing::Bool = false,
 )::AbstractVector{<:Integer}
-    dictionary = axis_dict(daf, axis)
-
-    result = valtype(dictionary)[
-        get_axis_entry(daf, axis, dictionary, entry; allow_empty, allow_missing) for entry in entries
-    ]
+    result = indices_of_entries(daf, axis, axis_dict(daf, axis), entries; allow_empty, allow_missing)
     @debug "axis_indices daf: $(brief(daf)) allow_empty: $(allow_empty) result: $(brief(result))" _group = :daf_gets
     return result
+end
+
+# The index of each of the `entries` of the `axis` in its `dictionary`.
+function indices_of_entries(
+    daf::DafReader,
+    axis::AbstractString,
+    dictionary::AbstractDict{<:AbstractString, T},
+    entries::AbstractVector{<:AbstractString};
+    allow_empty::Bool,
+    allow_missing::Bool,
+)::Vector{T} where {T <: Integer}
+    return T[get_axis_entry(daf, axis, dictionary, entry; allow_empty, allow_missing) for entry in entries]
 end
 
 @inline function get_axis_entry(

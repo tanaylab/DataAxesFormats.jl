@@ -933,13 +933,18 @@ function concatenate_merge_scalar(
 
         scalars = Maybe{StorageScalar}[get_scalar(source, scalar_property; default = nothing) for source in sources]
         eltype = reduce(merge_dtypes, scalars; init = typeof(empty_value))
-        scalars = eltype[eltype(scalar) for scalar in scalars]
+        scalars = converted_values(eltype, scalars)
         set_vector!(destination, dataset_axis, scalar_property, scalars; overwrite)
         return nothing
 
     else
         @assert false
     end
+end
+
+# The `values` converted to the element type `T`.
+function converted_values(::Type{T}, values::AbstractVector)::Vector{T} where {T}
+    return T[T(value) for value in values]
 end
 
 function concatenate_merge_vector(

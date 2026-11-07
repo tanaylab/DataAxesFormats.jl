@@ -3587,12 +3587,11 @@ end
 # Set the final values of the elements of the `values` that have them, casting each final value once.
 function apply_final_values!(
     query_state::QueryState,
-    values::AbstractArray,
+    values::AbstractArray{T},
     pending_final_values::PendingFinalValues,
-)::Nothing
-    cast_final_values = eltype(values)[
-        cast_value(query_state, "final", final_value, eltype(values)) for final_value in pending_final_values.values
-    ]
+)::Nothing where {T}
+    cast_final_values =
+        T[cast_value(query_state, "final", final_value, T) for final_value in pending_final_values.values]
     set_final_values!(values, pending_final_values.index_per_element, cast_final_values)
     return nothing
 end
@@ -4989,8 +4988,14 @@ function index_per_entry(base_vector_state::Maybe{VectorState}, group_state::Vec
     if length(entries) == length(base_entries)
         return 1:length(entries)
     end
-    index_per_base_entry = Formats.names_dict(base_entries)
-    return valtype(index_per_base_entry)[index_per_base_entry[entry] for entry in entries]
+    return index_per_entry(Formats.names_dict(base_entries), entries)
+end
+
+function index_per_entry(
+    index_per_base_entry::AbstractDict{<:AbstractString, T},
+    entries::AbstractVector{<:AbstractString},
+)::Vector{T} where {T <: Integer}
+    return T[index_per_base_entry[entry] for entry in entries]
 end
 
 # The used groups and the base index of each of their entries, and the unused groups filled with the `if_missing`

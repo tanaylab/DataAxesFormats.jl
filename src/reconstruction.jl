@@ -231,11 +231,30 @@ function collect_property_data(
     if default_value !== nothing
         value_type = promote_type(value_type, typeof(default_value))
     end
-    vector_value_of_property = value_type[
+    vector_value_of_property = vector_value_of_implicit_property(
+        value_type,
+        daf,
+        property,
+        property_values_of_implicits,
+        unique_values,
+        default_value,
+    )
+    return (value_of_empty_of_property, vector_value_of_property)
+end
+
+# The value of the implicit `property` for each of the `unique_values`, as a vector of `T`.
+function vector_value_of_implicit_property(
+    ::Type{T},
+    daf::DafReader,
+    property::AbstractString,
+    property_values_of_implicits::AbstractDict,
+    unique_values::AbstractVector,
+    default_value::Maybe{StorageScalar},
+)::Vector{T} where {T}
+    return T[
         value_of_implicit_property(daf, property, property_values_of_implicits, unique_value, default_value) for
         unique_value in unique_values
     ]
-    return (value_of_empty_of_property, vector_value_of_property)
 end
 
 function value_of_implicit_property(
@@ -327,10 +346,7 @@ The result is `bestify`d, so a property which turns out to be mostly empty is st
         empty_value = default_empty_value(daf, axis, property, dtype)
     end
 
-    unified_values = dtype[
-        is_empty ? empty_value : value_as_type(daf, axis, property, value, dtype) for
-        (value, is_empty) in zip(values, is_empty_per_value)
-    ]
+    unified_values = unified_vector_values(dtype, daf, axis, property, values, is_empty_per_value, empty_value)
     if eltype(unified_values) <: Real
         unified_values = TanayLabUtilities.MatrixFormats.bestify(unified_values)
     end
@@ -360,6 +376,22 @@ function default_empty_value(
             in the daf data: $(daf.name)
             """))
     end
+end
+
+# The `values` converted to the type `T`, with the empty ones replaced by the `empty_value`.
+function unified_vector_values(
+    ::Type{T},
+    daf::DafWriter,
+    axis::AbstractString,
+    property::AbstractString,
+    values::AbstractVector,
+    is_empty_per_value::AbstractVector{Bool},
+    empty_value::Maybe{StorageScalar},
+)::Vector{T} where {T <: StorageScalarBase}
+    return T[
+        is_empty ? empty_value : value_as_type(daf, axis, property, value, T) for
+        (value, is_empty) in zip(values, is_empty_per_value)
+    ]
 end
 
 # Convert one value which is not empty, saying which one it was when it is not a value of the type at all.
