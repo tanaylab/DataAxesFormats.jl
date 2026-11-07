@@ -412,15 +412,49 @@
 <div>
 <pre>
 <code class="language-julia hljs">collect_group_members(
-    group_indices::AbstractVector{T},
-)::Vector{Vector{T}} where {T &lt;: Integer}
+    group_indices::AbstractVector{&lt;:Integer};
+    n_groups::Maybe{Integer} = nothing,
+)::Vector{&lt;:Vector{&lt;:Unsigned}}
 </code>
 </pre>
 <p>Given an array 
 <code>group_indices
 </code> which assigns each entry of some axis to a non-negative group index (with zero meaning &quot;no group&quot;), where the group indices are compact (in the range 
 <code>1...N
-</code>), return a vector of vectors, one for each group, containing the (sorted) indices of the entries of the group.
+</code>), return a vector of vectors, one for each group, containing the (sorted) indices of the entries of the group. The indices are of the smallest unsigned type that holds the number of entries.
+</p>
+<p>If 
+<code>n_groups
+</code> is specified, the result has this many groups, even if the last ones have no entries. The group indices must not exceed it.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Groups.members_of_groups">
+<a class="docstring-binding" href="#DataAxesFormats.Groups.members_of_groups">
+<code>DataAxesFormats.Groups.members_of_groups
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">members_of_groups(
+    members_per_group::AbstractVector{&lt;:AbstractVector{T}},
+    is_selected_per_group::AbstractVector{Bool},
+)::Vector{T} where {T &lt;: Integer}
+</code>
+</pre>
+<p>Given the (sorted) members of each group, as returned by 
+<a href="groups.html#DataAxesFormats.Groups.collect_group_members">
+<code>collect_group_members
+</code>
+</a>, return the (sorted) members of the selected groups.
 </p>
 </div>
 </section>
@@ -456,6 +490,12 @@
 <li>
 <a href="groups.html#DataAxesFormats.Groups.group_names">
 <code>DataAxesFormats.Groups.group_names
+</code>
+</a>
+</li>
+<li>
+<a href="groups.html#DataAxesFormats.Groups.members_of_groups">
+<code>DataAxesFormats.Groups.members_of_groups
 </code>
 </a>
 </li>

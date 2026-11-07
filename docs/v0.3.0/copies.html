@@ -342,6 +342,20 @@
 </p>
 </div>
 </div>
+<div class="admonition is-info" id="Note-2434823f29aacd98">
+<header class="admonition-header">Note
+<a class="admonition-anchor" href="#Note-2434823f29aacd98" title="Permalink">
+</a>
+</header>
+<div class="admonition-body">
+<p>Each copy holds the write lock of the 
+<code>destination
+</code> and the read lock of the 
+<code>source
+</code> until it is done. Two copies in opposite directions between the same two data sets may deadlock if they run at the same time. Don&#39;t do that.
+</p>
+</div>
+</div>
 </div>
 </section>
 </details>

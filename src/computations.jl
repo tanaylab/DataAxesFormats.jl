@@ -65,6 +65,21 @@ function patch_args(contract::Contract, daf::Maybe{DafReader}, args, kwargs)::Tu
     return args, kwargs
 end
 
+# Call the computation. Unless it was given the global random generator, it must leave it as it found it. Otherwise its
+# results would depend on what ran before it, and it would change the results of what runs after it.
+function call_computation(name::AbstractString, inner_function, args, kwargs)::Any
+    rng_state = global_rng_state()
+    result = inner_function(args...; kwargs...)
+    @assert global_rng_state() == rng_state || is_given_global_rng(args, kwargs) (
+        "the computation: $(name) changed the global random generator"
+    )
+    return result
+end
+
+function is_given_global_rng(args, kwargs)::Bool
+    return any(is_global_rng, args) || any(is_global_rng(value) for (_, value) in kwargs)
+end
+
 function computation_wrapper(single_contract::Contract, name::AbstractString, inner_function) # UNTESTED
     return (args...; kwargs...) -> (
         #! format: off
@@ -74,7 +89,7 @@ function computation_wrapper(single_contract::Contract, name::AbstractString, in
         );
         (args, kwargs) = patch_args(single_contract, single_contract_daf, args, kwargs);
         verify_input(single_contract_daf);
-        result = inner_function(args...; kwargs...);
+        result = call_computation(name, inner_function, args, kwargs);
         verify_output(single_contract_daf);
         result
         #! format: on
@@ -96,7 +111,7 @@ function computation_wrapper(first_contract::Contract, second_contract::Contract
         (args, kwargs) = patch_args(second_contract, second_contract_daf, args, kwargs);
         verify_input(first_contract_daf);
         verify_input(second_contract_daf);
-        result = inner_function(args...; kwargs...);
+        result = call_computation(name, inner_function, args, kwargs);
         verify_output(first_contract_daf);
         verify_output(second_contract_daf);
         result
@@ -131,7 +146,7 @@ function computation_wrapper(
         verify_input(first_contract_daf);
         verify_input(second_contract_daf);
         verify_input(third_contract_daf);
-        result = inner_function(args...; kwargs...);
+        result = call_computation(name, inner_function, args, kwargs);
         verify_output(first_contract_daf);
         verify_output(second_contract_daf);
         verify_output(third_contract_daf);

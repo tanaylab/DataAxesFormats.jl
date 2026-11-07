@@ -1452,11 +1452,11 @@
 <code>nothing
 </code>, it is returned instead.
 </p>
-<p>This keeps floating point and 64-bit types as-is, but increases any small integer types to the matching 32 bit type (e.g., an input type of 
-<code>UInt8
-</code> will have a sum type of 
+<p>This keeps floating point types as-is, but increases any integer type to the matching 64 bit type (e.g., an input type of 
 <code>UInt32
-</code>).
+</code> will have a sum type of 
+<code>UInt64
+</code>), since a sum of many 32 bit values can overflow 32 bits.
 </p>
 </div>
 </section>

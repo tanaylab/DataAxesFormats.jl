@@ -36,7 +36,6 @@ using ProgressMeter
 import ProgressMeter.AbstractProgress  # NOLINT
 using SparseArrays
 using TanayLabUtilities
-using UUIDs
 
 struct SimulatedCrash <: Exception end
 
@@ -506,10 +505,10 @@ Fast, atomic: claim the reorder lock on `writer` so subsequent [`build_reorder_p
 [`format_replace_reorder!`](@ref), and [`format_cleanup_reorder!`](@ref) calls have exclusive rights to the reorder
 backup state. Must be called inside a write lock, and only when [`format_has_reorder_lock`](@ref) returns `false`.
 
-`operation_id` is an opaque token (typically a UUID) generated once per reorder batch by the orchestrator. For formats
-where multiple writers can share the same backing store (e.g. H5df), the implementation verifies that any pre-existing
-lock entries carry the *same* `operation_id`; if a foreign operation is detected, an error is raised. This prevents two
-independent reorders from silently interfering with each other's backup state.
+`operation_id` is an opaque token (the host name, process id and time) generated once per reorder batch by the
+orchestrator. For formats where multiple writers can share the same backing store (e.g. H5df), the implementation
+verifies that any pre-existing lock entries carry the *same* `operation_id`; if a foreign operation is detected, an
+error is raised. This prevents two independent reorders from silently interfering with each other's backup state.
 """
 function format_lock_reorder! end
 
@@ -608,7 +607,7 @@ function reorder_axes!(
     end
 
     sorted_dafs = sort(collect(dafs); by = reorder_sort_key)
-    operation_id = string(uuid4())
+    operation_id = "$(gethostname()):$(getpid()):$(time_ns())"
 
     n_locked = 0
     try

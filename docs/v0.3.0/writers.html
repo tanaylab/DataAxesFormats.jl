@@ -1556,6 +1556,18 @@ false
 <code>packed
 </code> default for this single write. Otherwise the per-daf default applies. The flag has no observable effect on backends that do not support packed encoding.
 </p>
+<p>If the matrix is stored packed, 
+<code>fill
+</code> must write each element of 
+<code>rowval
+</code> and 
+<code>nzval
+</code> exactly once, by 
+<code>copyto!
+</code> of ranges (as 
+<code>copy_columns!
+</code> does). Any number of tasks may write at once. These two vectors can&#39;t be read. Each of their chunks is encoded as soon as all its elements were written, so the whole matrix isn&#39;t held in memory. Writing an element twice, or leaving one unwritten, is an error.
+</p>
 <div class="admonition is-warning" id="Warning-7eea97ed2349a8b1">
 <header class="admonition-header">Warning
 <a class="admonition-anchor" href="#Warning-7eea97ed2349a8b1" title="Permalink">
@@ -1646,11 +1658,13 @@ false
 <code>nzval
 </code> buffers previously obtained from 
 <code>get_empty_sparse_matrix!
-</code>. Assembles the 
-<code>SparseMatrixCSC
-</code> and caches it using the given 
+</code>. If the 
 <code>cache_group
-</code>. If 
+</code> isn&#39;t 
+<code>nothing
+</code>, assembles the 
+<code>SparseMatrixCSC
+</code> and caches it in this group. If 
 <code>relayout
 </code> (the default), also store the matrix in the flipped layout, as described in 
 <a href="writers.html#DataAxesFormats.Writers.empty_sparse_matrix!">

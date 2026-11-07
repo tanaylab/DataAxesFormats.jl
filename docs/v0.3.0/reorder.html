@@ -638,7 +638,7 @@ end
 </p>
 <p>
 <code>operation_id
-</code> is an opaque token (typically a UUID) generated once per reorder batch by the orchestrator. For formats where multiple writers can share the same backing store (e.g. H5df), the implementation verifies that any pre-existing lock entries carry the 
+</code> is an opaque token (the host name, process id and time) generated once per reorder batch by the orchestrator. For formats where multiple writers can share the same backing store (e.g. H5df), the implementation verifies that any pre-existing lock entries carry the 
 <em>same
 </em> 
 <code>operation_id

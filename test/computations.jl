@@ -213,6 +213,30 @@ function not_computation()::Nothing  # UNTESTED
     return nothing
 end
 
+"""
+Draws from the global random generator, without an `rng` parameter.
+"""
+@computation Contract() function draws_without_rng(daf::DafWriter)::Float64
+    return rand()
+end
+
+"""
+Draws from the global random generator, ignoring its `rng` parameter.
+"""
+@computation Contract() function draws_ignoring_rng(
+    daf::DafWriter;
+    rng::Random.AbstractRNG = Random.default_rng(),
+)::Float64
+    return rand()
+end
+
+"""
+Draws from its `rng` parameter.
+"""
+@computation Contract() function draws_from_rng(daf::DafWriter; rng::Random.AbstractRNG = Random.default_rng())::Float64
+    return rand(rng)
+end
+
 nested_test("computations") do
     nested_test("access") do
         nested_test("!contract") do
@@ -250,6 +274,30 @@ nested_test("computations") do
 
                                           Just a function with a default `x` of `1`.
                                           """
+        end
+    end
+
+    nested_test("random generators") do
+        daf = MemoryDaf(; name = "memory!")
+
+        nested_test("!without_rng") do
+            message = "the computation: Main.draws_without_rng changed the global random generator"
+            @test_throws message draws_without_rng(daf)
+        end
+
+        nested_test("!ignoring_rng") do
+            message = "the computation: Main.draws_ignoring_rng changed the global random generator"
+            @test_throws message draws_ignoring_rng(daf; rng = Random.Xoshiro(1))
+        end
+
+        nested_test("global_rng") do
+            @test draws_ignoring_rng(daf) isa Float64
+        end
+
+        nested_test("own_rng") do
+            next_draw = rand(copy(Random.default_rng()), UInt64)
+            @test draws_from_rng(daf; rng = Random.Xoshiro(1)) == draws_from_rng(daf; rng = Random.Xoshiro(1))
+            @test rand(copy(Random.default_rng()), UInt64) == next_draw
         end
     end
 

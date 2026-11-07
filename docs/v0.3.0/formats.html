@@ -687,7 +687,7 @@
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">format_description_header(format::FormatReader, lines::Vector{String}, deep::Bool)::Nothing
+<code class="language-julia hljs">format_description_header(format::FormatReader, lines::Vector{String}; deep::Bool)::Nothing
 </code>
 </pre>
 <p>Allow a 
@@ -1731,8 +1731,8 @@ end
     format::FormatWriter,
     axis::AbstractString,
     name::AbstractString,
-    vector::Union{StorageScalar, StorageVector},
-    is_packed::Bool,
+    vector::Union{StorageScalar, StorageVector};
+    is_packed::Bool
 )::Nothing
 </code>
 </pre>
@@ -1849,8 +1849,8 @@ end
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::StorageMatrix,
-    is_packed::Bool,
+    matrix::StorageMatrix;
+    is_packed::Bool
 )::Nothing
 </code>
 </pre>
@@ -1910,8 +1910,8 @@ end
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::StorageMatrix,
-    is_packed::Bool,
+    matrix::StorageMatrix;
+    is_packed::Bool
 )::StorageMatrix
 </code>
 </pre>
@@ -2020,8 +2020,8 @@ end
     format::FormatWriter,
     axis::AbstractString,
     name::AbstractString,
-    eltype::Type{T},
-    is_packed::Bool,
+    eltype::Type{T};
+    is_packed::Bool
 )::Tuple{AbstractVector{T}, Maybe{CacheGroup}} where {T &lt;: StorageReal}
 </code>
 </pre>
@@ -2147,8 +2147,8 @@ end
     name::AbstractString,
     eltype::Type{T},
     nnz::StorageInteger,
-    indtype::Type{I},
-    is_packed::Bool,
+    indtype::Type{I};
+    is_packed::Bool
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}}
 where {T &lt;: StorageReal, I &lt;: StorageInteger}
 </code>
@@ -2244,8 +2244,8 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    eltype::Type{T},
-    is_packed::Bool,
+    eltype::Type{T};
+    is_packed::Bool
 )::Tuple{AbstractMatrix{T}, Maybe{CacheGroup}} where {T &lt;: StorageReal}
 </code>
 </pre>
@@ -2373,8 +2373,9 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
     name::AbstractString,
     eltype::Type{T},
     nnz::StorageInteger,
-    indtype::Type{I},
+    indtype::Type{I};
     is_packed::Bool,
+    is_streaming::Bool
 )::Tuple{AbstractVector{I}, AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}}
 where {T &lt;: StorageReal, I &lt;: StorageInteger}
 </code>
@@ -2409,6 +2410,24 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
 <code>is_packed
 </code> flag indicates the requested encoding for this write. Backends that do not support packed encoding ignore the flag.
 </p>
+<p>If 
+<code>is_streaming
+</code>, the caller writes the 
+<code>colptr
+</code> first, then each element of the 
+<code>rowval
+</code> and the 
+<code>nzval
+</code> once, by 
+<code>copyto!
+</code> of ranges (as 
+<code>copy_columns!
+</code> does). A packed backend may then return 
+<code>rowval
+</code> and 
+<code>nzval
+</code> that encode their writes as they arrive, instead of holding them until the matrix is filled. Other backends ignore the flag.
+</p>
 <p>This trusts we have a write lock on the data set, that the 
 <code>rows_axis
 </code> and 
@@ -2441,15 +2460,21 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    filled::SparseMatrixCSC{&lt;:StorageReal, &lt;:StorageInteger},
+    colptr::AbstractVector{&lt;:StorageInteger},
+    rowval::AbstractVector{&lt;:StorageInteger},
+    nzval::AbstractVector{&lt;:StorageReal},
 )::Nothing
 </code>
 </pre>
 <p>Allow the 
 <code>format
-</code> to perform finalization once the empty sparse matrix has been 
-<code>filled
-</code> (e.g. flushing metadata, patching chunk checksums). The default does nothing.
+</code> to perform finalization once the 
+<code>colptr
+</code>, 
+<code>rowval
+</code> and 
+<code>nzval
+</code> of the empty sparse matrix have been filled (e.g. flushing metadata, patching chunk checksums). The default does nothing.
 </p>
 </div>
 </section>
