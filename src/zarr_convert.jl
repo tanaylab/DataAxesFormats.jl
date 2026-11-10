@@ -116,7 +116,7 @@ function files_to_zarr(; files_path::AbstractString, zarr_path::AbstractString):
     mkdir(abs_zarr)
     try
         verify_same_filesystem(abs_files, abs_zarr)
-        files_to_zarr_populate(abs_files, abs_zarr)
+        files_to_zarr_populate(abs_files, abs_zarr)  # NOJET
         @debug "Daf: files_to_zarr $(abs_files) -> $(abs_zarr)" _group = :daf_repos
     catch
         rm(abs_zarr; force = true, recursive = true)  # UNTESTED
@@ -199,6 +199,9 @@ function verify_same_filesystem(source_path::AbstractString, destination_path::A
         rm(destination_probe; force = true)
     finally
         rm(source_probe; force = true)
+        # The probes exist only during this function, so the cache only needs to know they are gone.
+        report_deleted!(source_probe)
+        report_deleted!(destination_probe)
     end
     return nothing
 end
@@ -246,6 +249,8 @@ function zarr_to_files_populate(zarr_path::AbstractString, files_path::AbstractS
         end
     end
 
+    # The numeric blobs were hard-linked and written outside the FilesDaf, so its cached directory listings miss them.
+    report_modified!(files_path)
     FilesFormat.metadata_json_rebuild!(destination)
     return nothing
 end

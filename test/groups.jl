@@ -17,6 +17,7 @@ nested_test("groups") do
         @test members_per_group isa Vector{Vector{UInt16}}
         @test members_per_group == [collect(2:2:300), collect(1:2:299)]
         @test collect_group_members(UInt32[0, 1, 2, 1, 2]) isa Vector{Vector{UInt8}}
+        @test DataAxesFormats.Formats.smallest_unsigned_type(Int(typemax(UInt32)) + 1) == UInt64
     end
 
     nested_test("members") do

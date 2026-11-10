@@ -506,21 +506,33 @@ struct PackedDenseMatrix{T} <: AbstractMatrix{T}  # NOLINT
     buffers::ReusableStorage{Vector{T}}
     encoder::Function
     finalizer::Function
+    in_turn::Function
 end
 
 # Allocate a `PackedDenseMatrix` over the given encoder. The encoder closure has signature
 # `(column::Int, values::Vector{T}) -> Nothing` and writes the column's values to storage. It only reads `values` and
 # keeps no reference to them. The optional `finalizer` closure (signature `() -> Nothing`) runs once after all the
 # columns were written; it lets the format-level write path commit any per-array post-processing (e.g. emitting a shard
-# index footer).
+# index footer). The optional `in_turn` closure (signature `(write::Function, column::Int) -> Nothing`) implements
+# `write_in_turn` of the matrix.
 function PackedDenseMatrix{T}(
     n_rows::Int,
     n_columns::Int,
     encoder::Function;
     finalizer::Function = () -> nothing,
+    in_turn::Function = (write, _) -> write(),
 )::PackedDenseMatrix{T} where {T}
     buffers = ReusableStorage(() -> Vector{T}(undef, n_rows))
-    return PackedDenseMatrix{T}(n_rows, n_columns, buffers, encoder, finalizer)
+    return PackedDenseMatrix{T}(n_rows, n_columns, buffers, encoder, finalizer, in_turn)
+end
+
+function TanayLabUtilities.ParallelLoops.write_in_turn(
+    write::Function,
+    matrix::PackedDenseMatrix,
+    column_index::Integer,
+)::Nothing
+    matrix.in_turn(write, Int(column_index))
+    return nothing
 end
 
 function Base.size(matrix::PackedDenseMatrix)::Tuple{Int, Int}
@@ -677,7 +689,10 @@ function TanayLabUtilities.MatrixLayouts.unnamed_relayout(
         name = "PackedDenseMatrix.relayout",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "PackedDenseMatrix.relayout"),
     ) do column_index
-        view(destination, :, column_index) .= view(source, :, column_index)
+        write_in_turn(destination, column_index) do
+            view(destination, :, column_index) .= view(source, :, column_index)
+            return nothing
+        end
         return nothing
     end
     return destination
@@ -704,17 +719,20 @@ struct PackedSparseComponent{T} <: AbstractVector{T}  # NOLINT
     all_true_chunks::Maybe{Vector{Int}}
     is_only_true::AtomicMemory{Bool}
     all_true_lock::ReentrantLock
+    in_turn::Function
 end
 
 # The `encoder` has the signature `(chunk_index::Int, values::Vector{T}) -> Nothing`, gets each chunk padded to the full
 # `chunk_length`, and keeps no reference to its values. The `finalizer` (signature `() -> Nothing`) runs once all the
-# elements were written.
+# elements were written. The optional `in_turn` (signature `(write::Function, first_element::Int) -> Nothing`)
+# implements `write_in_turn` of the component.
 function PackedSparseComponent{T}(
     n_elements::Integer,
     chunk_length::Integer,
     encoder::Function;
     finalizer::Function,
     start::Maybe{Function} = nothing,
+    in_turn::Function = (write, _) -> write(),
 )::PackedSparseComponent{T} where {T}
     @assert start === nothing || T == Bool
     n_chunks = cld(n_elements, chunk_length)
@@ -738,7 +756,17 @@ function PackedSparseComponent{T}(
         start === nothing ? nothing : Int[],
         is_only_true,
         ReentrantLock(),
+        in_turn,
     )
+end
+
+function TanayLabUtilities.ParallelLoops.write_in_turn(
+    write::Function,
+    component::PackedSparseComponent,
+    first_element::Integer,
+)::Nothing
+    component.in_turn(write, Int(first_element))
+    return nothing
 end
 
 # The number of elements in the chunk `chunk_index` of `n_elements` split into chunks of `chunk_length`.
@@ -2287,8 +2315,14 @@ function grow_buffer!(buffer::Vector{UInt8}, n_bytes::Integer)::Nothing
 end
 
 # The most blocks that any shard writer held at once, because they arrived before their turn. Tests reset it, to check
-# that a writer of columns in order holds few at a time.
+# that a writer of blocks in turn holds no more than its window.
 const MAX_HELD_SHARD_BLOCKS = Threads.Atomic{Int}(0)
+
+# The window of `write_in_turn` of a shard writer, in chunks, for blocks of `n_block_chunks` chunks. This is two blocks
+# per thread: one being written, and one written before its turn.
+function shard_window_chunks(n_block_chunks::Integer)::Int
+    return 2 * nthreads() * n_block_chunks
+end
 
 # A block of consecutive chunks that arrived before its turn. `bytes` holds their ZIP entries, one after the other, and
 # `entries` their metadata.
@@ -2306,7 +2340,9 @@ end
 # O(1) random access to any chunk's CD entry by index arithmetic.
 #
 # Concurrent submitters call `submit_shard_chunk!` with an inner-chunk index and the chunk's `AbstractArray` of data,
-# in any order. See there for how the chunks are written in chunk order. Each chunk's offset and size are recorded in
+# in any order. See there for how the chunks are written in chunk order. Submitters that write the chunks in order wrap
+# each block in `write_in_turn` of the writer's `turns`, so it holds a bounded number of blocks (see
+# [`shard_window_chunks`](@ref)). Each chunk's offset and size are recorded in
 # the in-memory Zarr index and its central directory entry, keyed by chunk index. Elided chunks (the encoder returns
 # empty bytes, currently unreachable with the shipped codecs) leave the index slot at the `MAX_UINT64` sentinel and
 # produce no ZIP entry.
@@ -2324,6 +2360,7 @@ mutable struct IncrementalShardWriter{S, P1 <: Zarr.AbstractCodecPipeline, P2 <:
     next_offset::UInt64
     held_blocks::Dict{Int, HeldShardBlock}
     write_lock::ReentrantLock
+    turns::WriteTurns
 end
 
 function IncrementalShardWriter(
@@ -2354,7 +2391,37 @@ function IncrementalShardWriter(
         index_size,
         Dict{Int, HeldShardBlock}(),
         ReentrantLock(),
+        WriteTurns(),
     )
+end
+
+# Run `write()` in turn, for the `column` of a packed dense matrix, whose columns are blocks of `n_column_chunks` chunks
+# of the shard of the `writer`.
+function write_shard_column_in_turn(
+    write::Function,
+    writer::IncrementalShardWriter,
+    column::Integer,
+    n_column_chunks::Integer,
+)::Nothing
+    write_in_turn(write, writer.turns, (column - 1) * n_column_chunks + 1, shard_window_chunks(n_column_chunks))
+    return nothing
+end
+
+# Run `write()` in turn, for the elements starting at `first_element` of a streaming packed sparse component, whose
+# chunks of `chunk_length` elements are written by the `writer`. An optimistic component has no `writer` until it is
+# started, and holds nothing until then.
+function write_shard_elements_in_turn(
+    write::Function,
+    writer::Maybe{IncrementalShardWriter},
+    first_element::Integer,
+    chunk_length::Integer,
+)::Nothing
+    if writer === nothing
+        write()
+    else
+        write_in_turn(write, writer.turns, cld(first_element, chunk_length), shard_window_chunks(1))
+    end
+    return nothing
 end
 
 # Encode the chunk at `chunk_index` into the `scratch`, and write it to the shard of the `writer` in chunk order, as a
@@ -2376,8 +2443,8 @@ end
 # block is encoded in the `scratch`: the metadata in its `entries`, and `n_bytes` of ZIP entries, one after the other,
 # in its `entry`. A block arriving in its turn reserves its offsets under the lock, and is written in one piece after
 # the lock is released. A block arriving early is copied out of the `scratch` and held. The block that fills the gap
-# also writes the held blocks that follow it. Nothing waits, so any number of tasks may submit blocks in any order.
-# Only blocks submitted out of order are held.
+# also writes the held blocks that follow it, and advances the `turns` of the writer. Nothing here waits, so any number
+# of tasks may submit blocks in any order. Only blocks submitted out of order are held.
 function write_shard_block!(
     writer::IncrementalShardWriter,
     scratch::ShardChunkScratch,
@@ -2411,6 +2478,7 @@ function write_shard_block!(
                 write_to_sink!(writer.sink, held_block.bytes)
             end
         end
+        advance_turns!(writer.turns, writer.next_chunk_index)
     end
     if is_positional
         if n_bytes > 0
@@ -3163,8 +3231,8 @@ const SHARD_WRITE_BLOCK_CHUNKS = 128
 
 # Write all the inner chunks of `data` to the shard of the `writer`. Blocks of consecutive chunks are encoded in
 # parallel, each into the scratch of its worker, and written in chunk order (see [`write_shard_block!`](@ref)), so the
-# shard holds the same bytes as a serial write. The loop claims one block at a time in order, so few blocks arrive
-# before their turn.
+# shard holds the same bytes as a serial write. The loop claims one block at a time in order, and writes each block in
+# turn, so the writer holds a bounded number of blocks.
 function write_shard_data!(
     writer::IncrementalShardWriter,
     data::AbstractArray{T, N},
@@ -3184,15 +3252,18 @@ function write_shard_data!(
         scratch = scratch_per_worker[current_worker_id(block_index, n_blocks)]
         first_chunk_index = (block_index - 1) * SHARD_WRITE_BLOCK_CHUNKS + 1
         last_chunk_index = min(block_index * SHARD_WRITE_BLOCK_CHUNKS, n_chunks)
-        submit_shard_block!(writer, scratch, first_chunk_index, last_chunk_index) do chunk_index
-            return extract_inner_chunk(
-                data,
-                chunk_index,
-                chunks_per_shard,
-                inner_chunk_shape,
-                fill_value;
-                padded_bytes = scratch.padded,
-            )
+        write_in_turn(writer.turns, first_chunk_index, shard_window_chunks(SHARD_WRITE_BLOCK_CHUNKS)) do
+            submit_shard_block!(writer, scratch, first_chunk_index, last_chunk_index) do chunk_index
+                return extract_inner_chunk(
+                    data,
+                    chunk_index,
+                    chunks_per_shard,
+                    inner_chunk_shape,
+                    fill_value;
+                    padded_bytes = scratch.padded,
+                )
+            end
+            return nothing
         end
         return nothing
     end
@@ -3726,7 +3797,7 @@ function packed_reserve_typed_matrix!(  # UNTESTED
     return error("packed_reserve_typed_matrix! not implemented for $(typeof(daf))")
 end
 
-# Mark a previously reserved entry as filled. `FilesDaf` is a no-op (file mtime tracks freshness). `ZipDaf` recomputes
+# Mark a previously reserved entry as filled. `FilesDaf` closes the entry's file in the background. `ZipDaf` recomputes
 # the entry's CRC32 from the user-written bytes and patches the local + central directory headers.
 function packed_finalize_entry!(daf::PackedDaf, ::AbstractString)::Nothing  # UNTESTED
     return error("packed_finalize_entry! not implemented for $(typeof(daf))")
@@ -4216,12 +4287,16 @@ function packed_sparse_matrix_component(
         end
         return nothing
     end
+    in_turn =
+        (write::Function, first_element::Int) ->
+            write_shard_elements_in_turn(write, writer[], first_element, chunk_length)
     return PackedSparseComponent{T}(
         n_elements,
         chunk_length,
         encoder;
         finalizer,
         start = is_optimistic ? start : nothing,
+        in_turn,
     )
 end
 
@@ -4318,7 +4393,8 @@ function packed_format_streaming_dense_matrix(
         packed_register_metadata!(daf, base_key, json_bytes)
         return nothing
     end
-    return (PackedDenseMatrix{T}(Int(nrows), Int(ncols), encoder; finalizer), nothing)
+    in_turn = (write::Function, column::Int) -> write_shard_column_in_turn(write, writer, column, n_row_tiles)
+    return (PackedDenseMatrix{T}(Int(nrows), Int(ncols), encoder; finalizer, in_turn), nothing)
 end
 
 # Write a sparse numeric matrix property as the descriptor JSON plus per-component blobs (`colptr`, `rowval`, optional

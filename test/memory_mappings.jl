@@ -35,6 +35,16 @@ nested_test("memory_mappings") do
             end
         end
 
+        nested_test("files_filled_vector") do
+            filled_path = joinpath(path, "filled")
+            daf = FilesDaf(filled_path, "w"; name = "filled!")
+            add_axis!(daf, "cell", ["c$(index)" for index in 1:1500])
+            set_vector!(daf, "cell", "score", 1.5)
+            @test filesize(joinpath(filled_path, "vectors", "cell", "score.data")) == 1500 * 8
+            @test get_vector(daf, "cell", "score") == fill(1.5, 1500)
+            return nothing
+        end
+
         nested_test("zip_read_only") do
             zip_path = joinpath(path, "read_only.daf.zip")
             daf = ZipDaf(zip_path, "w+"; name = "zip_written!", packed = false)

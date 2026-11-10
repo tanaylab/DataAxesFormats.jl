@@ -9,6 +9,16 @@
     return WeakRef(plain_array(array))
 end
 
+# Wait until all the other `n_columns - 1` columns were written, as counted by `n_written_columns`, or for 2 seconds.
+# A writer that waits for the turn of the column that calls this stops at its window, so this then waits the 2 seconds.
+function wait_for_other_columns(n_written_columns::Threads.Atomic{Int}, n_columns::Integer)::Nothing
+    start_time = time()
+    while n_written_columns[] < n_columns - 1 && time() - start_time < 2
+        sleep(0.01)
+    end
+    return nothing
+end
+
 # The name and constructor of a new daf of each format, flat and packed, in the directory `path`.
 function new_destinations(path::AbstractString)::Vector{Tuple{String, Function}}
     return [
@@ -956,6 +966,222 @@ nested_test("packed_format") do
             end
         end
         @test n_correct == 10
+    end
+
+    # A packed matrix written in turn holds a bounded number of columns, even when its first column is late.
+    nested_test("write_in_turn") do
+        mktempdir() do path
+            n_rows = 4096
+            n_columns = 200
+            n_stored_per_column = 1024
+            for (name, create_daf) in new_destinations(path)
+                if endswith(name, "_packed")
+                    nested_test(name) do
+                        nested_test("dense") do
+                            expected = Float32[column * 10_000 + row for row in 1:n_rows, column in 1:n_columns]
+                            daf = create_daf()
+                            add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
+                            add_axis!(daf, "column", ["c$(index)" for index in 1:n_columns])
+                            DataAxesFormats.PackedFormat.MAX_HELD_SHARD_BLOCKS[] = 0
+                            n_written_columns = Threads.Atomic{Int}(0)
+                            empty_dense_matrix!(daf, "row", "column", "data", Float32; relayout = false) do filled
+                                parallel_loop_wo_rng(1:n_columns; name = "late_first_column") do column_index
+                                    write_in_turn(filled, column_index) do
+                                        if column_index == 1
+                                            wait_for_other_columns(n_written_columns, n_columns)
+                                        end
+                                        fill_column!(filled, column_index) do column
+                                            column .= view(expected, :, column_index)
+                                            return nothing
+                                        end
+                                        Threads.atomic_add!(n_written_columns, 1)
+                                        return nothing
+                                    end
+                                    return nothing
+                                end
+                                return nothing
+                            end
+                            @test DataAxesFormats.PackedFormat.MAX_HELD_SHARD_BLOCKS[] <= 2 * Threads.nthreads()
+                            @test get_matrix(daf, "row", "column", "data"; relayout = false) == expected
+                            return nothing
+                        end
+
+                        nested_test("sparse") do
+                            colptr = collect(1:n_stored_per_column:(n_columns * n_stored_per_column + 1))
+                            rowval = repeat(collect(1:4:n_rows), n_columns)
+                            expected = SparseMatrixCSC(n_rows, n_columns, colptr, rowval, Float32.(rowval))
+                            daf = create_daf()
+                            add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
+                            add_axis!(daf, "column", ["c$(index)" for index in 1:n_columns])
+                            DataAxesFormats.PackedFormat.MAX_HELD_SHARD_BLOCKS[] = 0
+                            n_written_columns = Threads.Atomic{Int}(0)
+                            empty_sparse_matrix!(
+                                daf,
+                                "row",
+                                "column",
+                                "data",
+                                Float32,
+                                nnz(expected);
+                                relayout = false,
+                            ) do filled_colptr, filled_rowval, filled_nzval
+                                filled_colptr .= colptr
+                                parallel_loop_wo_rng(1:n_columns; name = "late_first_column") do column_index
+                                    first_stored = colptr[column_index]
+                                    write_in_turn(filled_rowval, first_stored) do
+                                        write_in_turn(filled_nzval, first_stored) do
+                                            if column_index == 1
+                                                wait_for_other_columns(n_written_columns, n_columns)
+                                            end
+                                            copyto!(
+                                                filled_rowval,
+                                                first_stored,
+                                                rowval,
+                                                first_stored,
+                                                n_stored_per_column,
+                                            )
+                                            copyto!(
+                                                filled_nzval,
+                                                first_stored,
+                                                expected.nzval,
+                                                first_stored,
+                                                n_stored_per_column,
+                                            )
+                                            Threads.atomic_add!(n_written_columns, 1)
+                                            return nothing
+                                        end
+                                        return nothing
+                                    end
+                                    return nothing
+                                end
+                                return nothing
+                            end
+                            @test DataAxesFormats.PackedFormat.MAX_HELD_SHARD_BLOCKS[] <= 2 * Threads.nthreads()
+                            @test get_matrix(daf, "row", "column", "data"; relayout = false) == expected
+                            return nothing
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    # The streaming parts of a packed sparse matrix, for each packed format.
+    nested_test("streaming_sparse_components") do
+        mktempdir() do path
+            for (name, create_daf) in new_destinations(path)
+                if endswith(name, "_packed")
+                    nested_test(name) do
+                        # 2,100 `UInt16` row indices (4,200 bytes) are too few to pack, so the `rowval` is a plain
+                        # vector. The 2,100 `Float32` values (8,400 bytes) are packed, and their second chunk is padded.
+                        nested_test("small_rowval") do
+                            n_stored_per_column = 1050
+                            colptr = UInt16[1, n_stored_per_column + 1, 2 * n_stored_per_column + 1]
+                            rowval = repeat(UInt16.(1:n_stored_per_column), 2)
+                            expected = SparseMatrixCSC(2000, 2, colptr, rowval, Float32.(1:(2 * n_stored_per_column)))
+                            daf = create_daf()
+                            add_axis!(daf, "row", ["r$(index)" for index in 1:2000])
+                            add_axis!(daf, "column", ["c1", "c2"])
+                            empty_sparse_matrix!(
+                                daf,
+                                "row",
+                                "column",
+                                "data",
+                                Float32,
+                                nnz(expected),
+                                UInt16;
+                                relayout = false,
+                            ) do filled_colptr, filled_rowval, filled_nzval
+                                @test filled_rowval isa Vector{UInt16}
+                                @test !(filled_nzval isa Vector)
+                                copy_columns!(filled_colptr, filled_rowval, filled_nzval, expected)
+                                return nothing
+                            end
+                            @test get_matrix(daf, "row", "column", "data"; relayout = false) == expected
+                            return nothing
+                        end
+
+                        # The first two chunks of 8,192 `Bool` values are all true, so they are only listed. The first
+                        # `false` starts the writer, which then encodes the listed chunks.
+                        nested_test("optimistic_bool") do
+                            n_rows = 8192
+                            colptr = collect(1:n_rows:(3 * n_rows + 1))
+                            rowval = repeat(collect(1:n_rows), 3)
+                            nzval = fill(true, 3 * n_rows)
+                            nzval[end] = false
+                            expected = SparseMatrixCSC(n_rows, 3, colptr, rowval, nzval)
+                            daf = create_daf()
+                            add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
+                            add_axis!(daf, "column", ["c1", "c2", "c3"])
+                            empty_sparse_matrix!(
+                                daf,
+                                "row",
+                                "column",
+                                "data",
+                                Bool,
+                                nnz(expected);
+                                relayout = false,
+                            ) do filled_colptr, filled_rowval, filled_nzval
+                                filled_colptr .= colptr
+                                for column_index in 1:3
+                                    first_stored = colptr[column_index]
+                                    copyto!(filled_rowval, first_stored, rowval, first_stored, n_rows)
+                                    copyto!(filled_nzval, first_stored, nzval, first_stored, n_rows)
+                                end
+                                return nothing
+                            end
+                            @test get_matrix(daf, "row", "column", "data"; relayout = false) == expected
+                            return nothing
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    # The parts of an empty sparse matrix, for code that can't pass a callback. The caller releases the write lock.
+    nested_test("get_empty_sparse_matrix") do
+        daf = MemoryDaf(; name = "memory!")
+        add_axis!(daf, "row", ["r1", "r2"])
+        add_axis!(daf, "column", ["c1", "c2"])
+        colptr, rowval, nzval, cache_group =
+            get_empty_sparse_matrix!(daf, "row", "column", "data", Float32, 2, Int32; relayout = false)
+        try
+            colptr .= [1, 2, 3]
+            rowval .= [2, 1]
+            nzval .= [1.5, 2.5]
+            filled_empty_sparse_matrix!(
+                daf,
+                "row",
+                "column",
+                "data",
+                colptr,
+                rowval,
+                nzval,
+                cache_group;
+                relayout = false,
+            )
+        finally
+            DataAxesFormats.Formats.end_data_write_lock(daf)
+        end
+        @test get_matrix(daf, "row", "column", "data"; relayout = false) == Float32[0 2.5; 1.5 0]
+    end
+
+    # A ZarrDaf array whose chunk file is missing holds only its fill value, so it is read through Zarr.
+    nested_test("zarr_missing_chunks") do
+        mktempdir() do path
+            daf_path = joinpath(path, "test.daf.zarr")
+            daf = ZarrDaf(daf_path, "w+"; name = "zarr!", packed = false)
+            add_axis!(daf, "row", ["r1", "r2"])
+            add_axis!(daf, "column", ["c1", "c2", "c3"])
+            set_vector!(daf, "row", "data", Int32[1, 2])
+            set_matrix!(daf, "row", "column", "data", Int32[1 2 3; 4 5 6]; relayout = false)
+            rm(joinpath(daf_path, "vectors/row/data/c/0"))
+            rm(joinpath(daf_path, "matrices/row/column/data/c/0/0"))
+            reopened = ZarrDaf(daf_path, "r"; name = "zarr!")
+            @test get_vector(reopened, "row", "data") == Int32[0, 0]
+            @test get_matrix(reopened, "row", "column", "data"; relayout = false) == zeros(Int32, 2, 3)
+            return nothing
+        end
     end
 
     # Blosc shuffles the bytes of each element together, so it must be told the element size. Byte 4 of a Blosc chunk's
@@ -2028,7 +2254,7 @@ nested_test("packed_format") do
                         # The first chunk of 2048 `Float32` values is encoded, then written into again.
                         copyto!(nzval, 1, ones(Float32, 2048), 1, 2048)
                         copyto!(nzval, 1, ones(Float32, 10), 1, 10)
-                        return nothing
+                        return nothing  # UNTESTED
                     end
                     return nothing
                 end

@@ -1561,55 +1561,39 @@ function parse_mode(mode::AbstractString)::Tuple{Bool, Bool, Bool}
     end
 end
 
-function begin_data_read_lock(format::FormatReader, what::Any...)::Nothing
+# The description of locking the `part` ("data" or "cache") of the `format` for `what`, computed only when it is needed.
+function lazy_lock_what(format::FormatReader, part::AbstractString, what::Tuple)::Function
     if isempty(what)
-        lazy_what = () -> "$(format.name) data"  # UNTESTED
+        return () -> "$(format.name) $(part)"
     else
-        lazy_what = () -> join([format.name, "data for", what...], " ")
+        return () -> join([format.name, "$(part) for", what...], " ")
     end
-    lock_read(format.internal.data_lock; what = lazy_what)
+end
+
+function begin_data_read_lock(format::FormatReader, what::Any...)::Nothing
+    lock_read(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
     return nothing
 end
 
 function end_data_read_lock(format::FormatReader, what::Any...)::Nothing
-    if isempty(what)
-        lazy_what = () -> "$(format.name) data"
-    else
-        lazy_what = () -> join([format.name, "data for", what...], " ")
-    end
-    unlock_read(format.internal.data_lock; what = lazy_what)
+    unlock_read(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
     return nothing
 end
 
 function with_cache_read_lock(action::Function, format::FormatReader, what::Any...)::Any
-    if isempty(what)
-        lazy_what = () -> "$(format.name) cache"  # UNTESTED
-    else
-        lazy_what = () -> join([format.name, "cache for", what...], " ")
-    end
-    return lock_read(action, format.internal.cache_lock; what = lazy_what)
+    return lock_read(action, format.internal.cache_lock; what = lazy_lock_what(format, "cache", what))
 end
 
 function with_cache_write_lock(action::Function, format::FormatReader, what::Any...)::Any
-    if isempty(what)
-        lazy_what = () -> "$(format.name) cache"  # UNTESTED
-    else
-        lazy_what = () -> join([format.name, "cache for", what...], " ")
-    end
-    return lock_write(action, format.internal.cache_lock; what = lazy_what)
+    return lock_write(action, format.internal.cache_lock; what = lazy_lock_what(format, "cache", what))
 end
 
 function with_data_read_lock(action::Function, format::FormatReader, what::Any...)::Any
-    if isempty(what)
-        lazy_what = () -> "$(format.name) data"  # UNTESTED
-    else
-        lazy_what = () -> join([format.name, "data for", what...], " ")
-    end
-    begin_data_read_lock(format, lazy_what)
+    begin_data_read_lock(format, what...)
     try
         return action()
     finally
-        end_data_read_lock(format, lazy_what)
+        end_data_read_lock(format, what...)
     end
 end
 
@@ -1618,22 +1602,12 @@ function has_data_read_lock(format::FormatReader; read_only::Bool = false)::Bool
 end
 
 function begin_data_write_lock(format::FormatReader, what::Any...)::Nothing
-    if isempty(what)
-        lazy_what = () -> "$(format.name) data"
-    else
-        lazy_what = () -> join([format.name, "data for", what...], " ")
-    end
-    lock_write(format.internal.data_lock; what = lazy_what)
+    lock_write(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
     return nothing
 end
 
 function end_data_write_lock(format::FormatReader, what::Any...)::Nothing
-    if isempty(what)
-        lazy_what = () -> "$(format.name) data"
-    else
-        lazy_what = () -> join([format.name, "data for", what...], " ")
-    end
-    unlock_write(format.internal.data_lock; what = lazy_what)
+    unlock_write(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
     return nothing
 end
 

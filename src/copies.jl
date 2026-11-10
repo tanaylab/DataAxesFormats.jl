@@ -696,7 +696,7 @@ function locked_copy_matrix!(;
             relayout = copied_relayout,
             packed,
         ) do empty_matrix
-            # Each column is written once, whole and in order, as a packed destination requires. A destination column of
+            # Each column is written once, whole and in turn, as a packed destination requires. A destination column of
             # a source column gets its values. The other destination columns hold only the `empty` value.
             value_column_per_column = zeros(Int, size(empty_matrix, 2))
             value_column_per_column[columns_indices] .= 1:length(columns_indices)
@@ -704,12 +704,16 @@ function locked_copy_matrix!(;
             column_reader_per_worker =
                 new_column_reader_per_worker(parent(copied_value); n_positions = n_destination_columns)
             parallel_loop_wo_rng(1:n_destination_columns; name = "copy_matrix!") do column_index
-                fill_column!(empty_matrix, column_index) do column_values
-                    column_values .= empty
-                    value_column = value_column_per_column[column_index]
-                    if value_column > 0
-                        column_reader = column_reader_per_worker[current_worker_id(column_index, n_destination_columns)]
-                        column_values[rows_indices] .= read_column(column_reader, value_column)
+                write_in_turn(empty_matrix, column_index) do
+                    fill_column!(empty_matrix, column_index) do column_values
+                        column_values .= empty
+                        value_column = value_column_per_column[column_index]
+                        if value_column > 0
+                            column_reader =
+                                column_reader_per_worker[current_worker_id(column_index, n_destination_columns)]
+                            column_values[rows_indices] .= read_column(column_reader, value_column)
+                        end
+                        return nothing
                     end
                     return nothing
                 end
@@ -1116,10 +1120,7 @@ function verify_axis(;
         axis_indices(destination, destination_axis, source_entries; allow_empty = true, allow_missing = true)
     n_common_entries = count(!iszero, destination_index_per_source_entry)
 
-    if n_common_entries == length(source_entries) == length(destination_entries)
-        return SAME_AXIS
-    end
-
+    # Axes with the same entries in another order are permutations of each other, which this also covers.
     if n_common_entries == length(destination_entries)
         source_index_per_destination_entry = inverse_indices(destination_index_per_source_entry, n_common_entries)
         return AxisRelation(:destination_is_subset, source_index_per_destination_entry, nothing)
@@ -1401,15 +1402,19 @@ function copy_single_matrix(;
     )
 end
 
-# Fill the columns of a dense `matrix` at the `columns_indices` with the `value`, in parallel.
+# Fill the columns of a dense `matrix` at the `columns_indices` with the `value`, in parallel and in turn. The
+# `columns_indices` increase, and the columns before them were already written.
 function fill_columns!(
     matrix::AbstractMatrix,
     columns_indices::AbstractVector{<:Integer},
     value::StorageScalar,
 )::Nothing
     parallel_loop_wo_rng(columns_indices; name = "fill_columns!") do column_index
-        fill_column!(matrix, column_index) do column_values
-            column_values .= value
+        write_in_turn(matrix, column_index) do
+            fill_column!(matrix, column_index) do column_values
+                column_values .= value
+                return nothing
+            end
             return nothing
         end
         return nothing

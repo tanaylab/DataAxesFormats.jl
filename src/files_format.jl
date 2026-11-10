@@ -357,24 +357,24 @@ function FilesDaf(
     end
 
     if truncate_if_exists && isdir(path)
-        rm(path; force = true, recursive = true)
-        report_modified!(path)
+        remove_written_files(path; force = true, recursive = true)
+        report_deleted!(path)
     end
 
     daf_file_path = "$(path)/daf.json"
     if create_if_missing
         if !isdir(path)
             mkpath(path)
-            report_modified!(path)
+            report_created!(path)
         end
 
         if !cached_ispath(daf_file_path)
             write(daf_file_path, "{\"version\":[$(MAJOR_VERSION),$(MINOR_VERSION)]}\n")
-            report_modified!(daf_file_path)
+            report_created!(daf_file_path)
             for directory in ("scalars", "axes", "vectors", "matrices")
                 full_path = "$(path)/$(directory)"
                 mkdir(full_path)
-                report_modified!(full_path)
+                report_created!(full_path)
             end
         end
     end
@@ -450,8 +450,8 @@ end
 function Formats.format_delete_scalar!(files::FilesDaf, name::AbstractString; for_set::Bool)::Nothing  # NOLINT
     @assert Formats.has_data_write_lock(files)
     json_path = "$(files.path)/scalars/$(name).json"
-    rm(json_path; force = true)
-    report_modified!(json_path)
+    remove_written_files(json_path; force = true)
+    report_deleted!(json_path)
     metadata_json_rebuild!(files)
     return nothing
 end
@@ -497,7 +497,7 @@ function write_lines_file(path::AbstractString, lines::AbstractArray{<:AbstractS
         end
         return nothing
     end
-    report_modified!(path)
+    report_created!(path)
     return nothing
 end
 
@@ -513,18 +513,18 @@ function Formats.format_add_axis!(
 
     for path in ("$(files.path)/vectors/$(axis)", "$(files.path)/matrices/$(axis)")
         mkdir(path)
-        report_modified!(path)
+        report_created!(path)
     end
 
     axes_set = Formats.get_axes_set_through_cache(files)
     for other_axis in axes_set
         path = "$(files.path)/matrices/$(other_axis)/$(axis)"
         mkdir(path)
-        report_modified!(path)
+        report_created!(path)
         if other_axis != axis
             path = "$(files.path)/matrices/$(axis)/$(other_axis)"
             mkdir(path)
-            report_modified!(path)
+            report_created!(path)
         end
     end
 
@@ -536,15 +536,15 @@ end
 function Formats.format_delete_axis!(files::FilesDaf, axis::AbstractString)::Nothing
     @assert Formats.has_data_write_lock(files)
     for path in ("$(files.path)/axes/$(axis).txt", "$(files.path)/vectors/$(axis)", "$(files.path)/matrices/$(axis)")
-        rm(path; force = true, recursive = true)
-        report_modified!(path)
+        remove_written_files(path; force = true, recursive = true)
+        report_deleted!(path)
     end
 
     axes_set = Formats.get_axes_set_through_cache(files)
     for other_axis in axes_set
         path = "$(files.path)/matrices/$(other_axis)/$(axis)"
-        rm(path; force = true, recursive = true)
-        report_modified!(path)
+        remove_written_files(path; force = true, recursive = true)
+        report_deleted!(path)
     end
 
     metadata_json_rebuild!(files)
@@ -615,7 +615,10 @@ function Formats.format_set_vector!(
         else
             write_dense_array_json(files, base_key, eltype(vector))
             flame_timed("FilesDaf.write_dense_vector") do
-                return write("$(files.path)/$(base_key).data", plain_array(vector))
+                path = "$(files.path)/$(base_key).data"
+                write_file_with_cached_pages(path, plain_array(vector))
+                report_created!(path)
+                return nothing
             end
         end
     end
@@ -703,8 +706,8 @@ function Formats.format_delete_vector!(
     @assert Formats.has_data_write_lock(files)
     for suffix in VECTOR_FILE_SUFFIXES
         path = "$(files.path)/vectors/$(axis)/$(name)$(suffix)"
-        rm(path; force = true)
-        report_modified!(path)
+        remove_written_files(path; force = true)
+        report_deleted!(path)
     end
     metadata_json_rebuild!(files)
     return nothing
@@ -841,7 +844,10 @@ function Formats.format_set_matrix!(
         else
             write_dense_array_json(files, base_key, eltype(matrix))
             flame_timed("FilesDaf.write_dense_matrix") do
-                return write("$(files.path)/$(base_key).data", plain_array(matrix))
+                path = "$(files.path)/$(base_key).data"
+                write_file_with_cached_pages(path, plain_array(matrix))
+                report_created!(path)
+                return nothing
             end
         end
     end
@@ -976,8 +982,8 @@ function Formats.format_delete_matrix!(
     @assert Formats.has_data_write_lock(files)
     for suffix in MATRIX_FILE_SUFFIXES
         path = "$(files.path)/matrices/$(rows_axis)/$(columns_axis)/$(name)$(suffix)"
-        rm(path; force = true)
-        report_modified!(path)
+        remove_written_files(path; force = true)
+        report_deleted!(path)
     end
     metadata_json_rebuild!(files)
     return nothing
@@ -1163,32 +1169,15 @@ function fill_file(path::AbstractString, value::StorageScalar, size::Integer)::N
                 end
             end
 
-        elseif value == 0
-            write_zeros_file(path, size * sizeof(value))
-
         else
-            buffer_size = min(div(8192, sizeof(value)), size)
-            buffer = fill(value, buffer_size)
-            open(path, "w") do file
-                written = 0
-                while written < size
-                    write(file, buffer)
-                    written += buffer_size
-                end
+            vector = mmap_new_file_with_small_pages(path, Vector{typeof(value)}, size)
+            if value != 0
+                fill!(vector, value)
             end
+            sync_in_background(path)
         end
     end
-end
-
-function write_zeros_file(path::AbstractString, size::Integer)::Nothing
-    flame_timed("FilesDaf.write_zeros_file") do
-        open(path, "w") do file
-            if size > 0
-                seek(file, size - 1)
-                write(file, UInt8(0))
-            end
-        end
-    end
+    report_created!(path)
     return nothing
 end
 
@@ -1205,7 +1194,7 @@ end
 function write_property_json!(files::FilesDaf, key::AbstractString, descriptor::AbstractVector{UInt8})::Nothing
     json_path = "$(files.path)/$(key).json"
     write(json_path, descriptor)
-    report_modified!(json_path)
+    report_created!(json_path)
     metadata_json_append!(files, key, descriptor)
     return nothing
 end
@@ -1215,7 +1204,7 @@ const METADATA_JSON = "metadata.json"
 function packed_write_bytes!(files::FilesDaf, key::AbstractString, bytes::AbstractVector{UInt8})::Nothing
     path = "$(files.path)/$(key)"
     write(path, bytes)
-    report_modified!(path)
+    report_created!(path)
     return nothing
 end
 
@@ -1226,8 +1215,8 @@ end
 
 function packed_write_typed_array!(files::FilesDaf, key::AbstractString, vector::AbstractVector)::Nothing
     path = "$(files.path)/$(key)"
-    write(path, vector)
-    report_modified!(path)
+    write_file_with_cached_pages(path, vector)
+    report_created!(path)
     return nothing
 end
 
@@ -1295,9 +1284,7 @@ function packed_reserve_typed_vector!(
     ::Type{T},
     n_elements::Integer,
 )::Vector{T} where {T <: StorageReal}
-    path = "$(files.path)/$(key)"
-    fill_file(path, T(0), Int(n_elements))
-    return mmap_file_data(path, Vector{T}, Int(n_elements), "r+")
+    return reserve_file_data(files, key, Vector{T}, Int(n_elements))
 end
 
 function packed_reserve_typed_matrix!(
@@ -1307,13 +1294,28 @@ function packed_reserve_typed_matrix!(
     nrows::Integer,
     ncols::Integer,
 )::Matrix{T} where {T <: StorageReal}
-    path = "$(files.path)/$(key)"
-    fill_file(path, T(0), Int(nrows) * Int(ncols))
-    return mmap_file_data(path, Matrix{T}, (Int(nrows), Int(ncols)), "r+")
+    return reserve_file_data(files, key, Matrix{T}, (Int(nrows), Int(ncols)))
 end
 
-# `FilesDaf` writes file mtime tracks freshness, so finalisation is a no-op — the file is already on disk.
-function packed_finalize_entry!(::FilesDaf, ::AbstractString)::Nothing
+# Create the file of the reserved entry at the `key`, mapped for writing, and cache the mapping as `mmap_file_data`
+# does.
+function reserve_file_data(
+    files::FilesDaf,
+    key::AbstractString,
+    ::Type{A},
+    dims::Union{Integer, Tuple{<:Integer, <:Integer}},
+)::A where {A <: Union{Vector, Matrix}}
+    path = "$(files.path)/$(key)"
+    array = mmap_new_file_with_small_pages(path, A, dims)
+    report_created!(path)
+    return get_through_global_weak_cache(abspath(path), (:daf, :mmap_data, "r+"); purge = true) do _
+        return array
+    end
+end
+
+# Send the data of the reserved entry at the `key` to the server in the background.
+function packed_finalize_entry!(files::FilesDaf, key::AbstractString)::Nothing
+    sync_in_background("$(files.path)/$(key)")
     return nothing
 end
 
@@ -1325,7 +1327,10 @@ function packed_make_streaming_shard_writer(
     ::Integer,
     codec::PackedCodec,
 )::IncrementalShardWriter where {T}
-    return open_streaming_shard_writer("$(files.path)/$(shard_key)", T, chunks_per_shard, v3_bytes_codecs_for(codec, T))
+    path = "$(files.path)/$(shard_key)"
+    writer = open_streaming_shard_writer(path, T, chunks_per_shard, v3_bytes_codecs_for(codec, T))
+    report_created!(path)
+    return writer
 end
 
 function packed_can_stream_concurrently(::FilesDaf)::Bool
@@ -1350,7 +1355,7 @@ function metadata_json_append!(files::FilesDaf, key::AbstractString, descriptor:
         end
         return nothing
     end
-    report_modified!(metadata_path)
+    report_created!(metadata_path)
     return nothing
 end
 
@@ -1409,7 +1414,8 @@ function metadata_json_rebuild!(files::FilesDaf)::Nothing
         return nothing
     end
     Base.Filesystem.rename(staging_path, metadata_path)
-    report_modified!(metadata_path)
+    report_deleted!(staging_path)
+    report_created!(metadata_path)
     return nothing
 end
 
@@ -1492,7 +1498,7 @@ function Reorder.format_lock_reorder!(files::FilesDaf, ::AbstractString)::Nothin
     backup_root = "$(files.path)/$(REORDER_BACKUP_DIR)"
     @assert !isdir(backup_root)
     mkdir(backup_root)
-    report_modified!(backup_root)
+    report_created!(backup_root)
     return nothing
 end
 
@@ -1527,6 +1533,8 @@ function Reorder.format_backup_reorder!(files::FilesDaf, plan::Reorder.FormatReo
             end
         end
     end
+    # The backup's directories and links are created without a report each, so this drops all its cached data at once.
+    report_modified!(backup_root)
     return nothing
 end
 
@@ -1542,9 +1550,9 @@ function Reorder.format_replace_reorder!(
     for (axis, planned_axis) in plan.planned_axes
         axis_path = "$(files.path)/axes/$(axis).txt"
         if cached_ispath(axis_path)
-            rm(axis_path)
+            remove_written_files(axis_path)
             write_lines_file(axis_path, planned_axis.new_entries)
-            report_modified!(axis_path)
+            report_created!(axis_path)
         end
     end
 
@@ -1574,8 +1582,8 @@ function replace_reorder_vector(
     for suffix in VECTOR_FILE_SUFFIXES
         path = "$(files.path)/vectors/$(planned.axis)/$(planned.name)$(suffix)"
         if cached_ispath(path)
-            rm(path)
-            report_modified!(path)
+            remove_written_files(path)
+            report_deleted!(path)
         end
     end
 
@@ -1602,8 +1610,8 @@ function replace_reorder_matrix(
     for suffix in MATRIX_FILE_SUFFIXES
         path = "$(files.path)/matrices/$(planned.rows_axis)/$(planned.columns_axis)/$(planned.name)$(suffix)"
         if cached_ispath(path)
-            rm(path)
-            report_modified!(path)
+            remove_written_files(path)
+            report_deleted!(path)
         end
     end
 
@@ -1623,8 +1631,8 @@ function Reorder.format_cleanup_reorder!(files::FilesDaf)::Nothing
     @assert Formats.has_data_write_lock(files)
     backup_root = "$(files.path)/$(REORDER_BACKUP_DIR)"
     @assert isdir(backup_root)
-    rm(backup_root; force = true, recursive = true)
-    report_modified!(backup_root)
+    remove_written_files(backup_root; force = true, recursive = true)
+    report_deleted!(backup_root)
     return nothing
 end
 
@@ -1656,20 +1664,22 @@ function Reorder.format_reset_reorder!(files::FilesDaf)::Bool
             if endswith(filename, ".json")
                 name = chop(filename; tail = length(".json"))
                 for suffix in suffixes
-                    rm("$(live_dir)/$(name)$(suffix)"; force = true)
+                    live_path = "$(live_dir)/$(name)$(suffix)"
+                    remove_written_files(live_path; force = true)
+                    report_deleted!(live_path)
                 end
             end
         end
 
         for filename in filenames
             live_path = "$(live_dir)/$(filename)"
-            rm(live_path; force = true)
+            remove_written_files(live_path; force = true)
             hardlink("$(root)/$(filename)", live_path)
-            report_modified!(live_path)
+            report_created!(live_path)
         end
     end
-    rm(backup_root; force = true, recursive = true)
-    report_modified!(backup_root)
+    remove_written_files(backup_root; force = true, recursive = true)
+    report_deleted!(backup_root)
     metadata_json_rebuild!(files)
     return true
 end
@@ -1696,7 +1706,7 @@ function Formats.format_raise_version!(files::FilesDaf)::Bool
     daf_version = JSON.parsefile(daf_file_path)["version"]
     if Int(daf_version[2]) < MINOR_VERSION
         write(daf_file_path, "{\"version\":[$(MAJOR_VERSION),$(MINOR_VERSION)]}\n")
-        report_modified!(daf_file_path)
+        report_created!(daf_file_path)
     end
     return true
 end

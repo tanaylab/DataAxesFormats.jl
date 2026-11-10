@@ -1503,8 +1503,8 @@ nested_test("copies") do
         end
     end
 
-    # A packed destination is written in column order, so it holds few columns, even when its first column has no source
-    # column.
+    # A packed destination is written in turn, so it holds at most its window of columns, even when its first column has
+    # no source column.
     nested_test("packed_superset") do
         mktempdir() do path
             n_genes = 4096
@@ -1527,9 +1527,30 @@ nested_test("copies") do
                 empty = -1,
                 relayout = false,
             ) === nothing
-            @test DataAxesFormats.PackedFormat.MAX_HELD_SHARD_BLOCKS[] < 20
+            @test DataAxesFormats.PackedFormat.MAX_HELD_SHARD_BLOCKS[] <= 2 * Threads.nthreads()
             @test get_matrix(packed, "gene", "cell", "UMIs"; relayout = false) == hcat(fill(Float32(-1), n_genes), umis)
             return nothing
+        end
+    end
+
+    # An axis with the same entries in another order is a permutation, so each value is copied to its entry.
+    nested_test("permuted_axis") do
+        @test add_axis!(source, "cell", ["A", "B", "C"]) === nothing
+        @test add_axis!(source, "gene", ["X", "Y"]) === nothing
+        @test set_vector!(source, "cell", "age", [1, 2, 3]) === nothing
+        @test set_matrix!(source, "cell", "gene", "UMIs", [1 10; 2 20; 3 30]) === nothing
+        @test add_axis!(destination, "cell", ["C", "A", "B"]) === nothing
+        @test add_axis!(destination, "gene", ["X", "Y"]) === nothing
+
+        nested_test("vector") do
+            @test copy_vector!(; source, destination, axis = "cell", name = "age") === nothing
+            @test get_vector(destination, "cell", "age") == [3, 1, 2]
+        end
+
+        nested_test("matrix") do
+            @test copy_matrix!(; source, destination, rows_axis = "cell", columns_axis = "gene", name = "UMIs") ===
+                  nothing
+            @test get_matrix(destination, "cell", "gene", "UMIs") == [3 30; 1 10; 2 20]
         end
     end
 

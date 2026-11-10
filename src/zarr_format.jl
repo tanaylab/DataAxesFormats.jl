@@ -262,7 +262,9 @@ import ..PackedFormat.url_byte_fetcher
 import ..PackedFormat.url_suffix_byte_fetcher
 import ..PackedFormat.v3_bytes_codecs_for
 import ..PackedFormat.VLenUTF8V3Codec
+import ..PackedFormat.write_shard_column_in_turn
 import ..PackedFormat.write_shard_data!
+import ..PackedFormat.write_shard_elements_in_turn
 import ..PackedFormat.write_to_sink!
 import ..Reorder
 import ..ZipFormat.acquire_shared_mmap_zip_store!
@@ -538,7 +540,7 @@ function ZarrDaf(
                 error("no such directory: $(full_container_path)")
             end
         elseif truncate_if_exists
-            rm(full_container_path; recursive = true)
+            remove_written_files(full_container_path; recursive = true)
         end
         store = Zarr.DirectoryStore(full_container_path)
     end
@@ -1020,22 +1022,47 @@ end
 # shardedness depends on `chunks_for(...; is_packed)`. Permissive in `data`'s eltype: a string `array[T=String]`
 # typically receives a `SubString` matrix, so coerce when the eltypes differ.
 function write_dense_data!(array::ZArray, data::AbstractArray)::Nothing
+    T = eltype(array)
     if is_sharded_zarray(array)
-        T = eltype(array)
         write_packed_shard!(array, eltype(data) === T ? data : T.(data))
+    elseif array.storage isa Zarr.DirectoryStore && can_mmap(array)
+        # The chunk file holds the values as they are in memory, so it is written directly with its pages cached.
+        chunk_path = joinpath(array.storage.folder, chunk_key(array, single_chunk_suffix(array)))
+        mkpath(dirname(chunk_path))
+        write_file_with_cached_pages(chunk_path, eltype(data) === T ? data : T.(data))
     else
         setindex!(array, data, ntuple(_ -> Colon(), ndims(array))...)  # NOJET
     end
     return nothing
 end
 
-function patch_chunk_crc_if_needed(array::ZArray, chunk_suffix::AbstractString)::Nothing
+# The chunk of the flat `array`, for filling in place, as `array_as_vector` or `array_as_matrix` returns it. For a
+# `DirectoryStore` array that can be mapped, the chunk file is created with its pages cached. Otherwise, the last
+# element is set to a non-fill value, so Zarr writes the chunk, which is then returned as usual.
+function reserved_chunk(daf::ZarrDaf, array::ZArray{T, N})::Tuple{AbstractArray{T, N}, Formats.CacheGroup} where {T, N}
     storage = array.storage
+    if storage isa Zarr.DirectoryStore && can_mmap(array) && !isempty(array)
+        chunk_path = joinpath(storage.folder, chunk_key(array, single_chunk_suffix(array)))
+        mkpath(dirname(chunk_path))
+        return (mmap_new_file_with_small_pages(chunk_path, Array{T, N}, size(array)), Formats.MappedData)
+    end
+    if !isempty(array)
+        array[size(array)...] = oneunit(T)
+    end
+    return N == 1 ? array_as_vector(daf, array) : array_as_matrix(daf, array)
+end
+
+# Finish a chunk that was filled in place: send its data to the server in the background in a `DirectoryStore`, or
+# patch its CRC in a ZIP store.
+function finalize_chunk!(array::ZArray, chunk_suffix::AbstractString)::Nothing
+    storage = array.storage
+    key = chunk_key(array, chunk_suffix)
     if storage isa MmapZipStore
-        key = chunk_key(array, chunk_suffix)
         if haskey(storage.name_to_index, key)
             patch_mmap_zip_entry_crc!(storage, key)
         end
+    elseif storage isa Zarr.DirectoryStore
+        sync_in_background(joinpath(storage.folder, key))
     end
     return nothing
 end
@@ -1726,11 +1753,7 @@ function Formats.format_get_empty_dense_vector!(
 
     array = dense_zcreate(T, group, name, (nelements,); is_packed)
     if can_mmap(array)
-        # Flat single-chunk: poke the last element with a non-fill-value (the array's fill_value is `zero(T)`) so
-        # Zarr's pipeline does not elide the write and the chunk file actually materialises, then return the
-        # mmap-backed view for in-place fill.
-        array[nelements] = oneunit(T)
-        return array_as_vector(daf, array)
+        return reserved_chunk(daf, array)
     else
         # Packed (sharded): hand the user an intermediate `Vector{T}` buffer. `format_filled_empty_dense_vector!`
         # flushes it through [`write_packed_shard!`](@ref) so the on-disk shard is dual-format.
@@ -1747,8 +1770,8 @@ function Formats.format_filled_empty_dense_vector!(
     @assert Formats.has_data_write_lock(daf)
     array = axis_vectors_group(daf, axis).arrays[name]
     if can_mmap(array)
-        # Flat: data was filled in place via the mmap view; patch the CRC on the ZIP backend.
-        patch_chunk_crc_if_needed(array, single_chunk_vector_suffix(array))
+        # Flat: data was filled in place via the mmap view.
+        finalize_chunk!(array, single_chunk_vector_suffix(array))
     else
         # Packed (sharded): user filled the intermediate `Vector{T}` buffer; push it through the dual writer.
         write_packed_shard!(array, filled)
@@ -1793,15 +1816,8 @@ function Formats.format_get_empty_sparse_vector!(
     nnz_int = Int(nnz)
     nzind_array = dense_zcreate(I, vector_group, "nzind", (nnz_int,); is_packed = false)
     nzval_array = dense_zcreate(T, vector_group, "nzval", (nnz_int,); is_packed = false)
-    if nnz_int > 0
-        # Poke the last element with a non-fill-value so the chunk file is materialised (Zarr's pipeline elides
-        # writes when every cell equals `fill_value = zero(T)`); the user fills the mmap view in place.
-        nzind_array[nnz_int] = oneunit(I)
-        nzval_array[nnz_int] = oneunit(T)
-    end
-
-    nzind_vec, _ = array_as_vector(daf, nzind_array)
-    nzval_vec, _ = array_as_vector(daf, nzval_array)
+    nzind_vec, _ = reserved_chunk(daf, nzind_array)
+    nzval_vec, _ = reserved_chunk(daf, nzval_array)
     return (nzind_vec, nzval_vec, Formats.MappedData)
 end
 
@@ -1820,10 +1836,10 @@ function Formats.format_filled_empty_sparse_vector!(
     end
     vector_group = group.groups[name]
     nzind_array = vector_group.arrays["nzind"]
-    patch_chunk_crc_if_needed(nzind_array, single_chunk_vector_suffix(nzind_array))
+    finalize_chunk!(nzind_array, single_chunk_vector_suffix(nzind_array))
     if haskey(vector_group.arrays, "nzval")
         nzval_array = vector_group.arrays["nzval"]
-        patch_chunk_crc_if_needed(nzval_array, single_chunk_vector_suffix(nzval_array))
+        finalize_chunk!(nzval_array, single_chunk_vector_suffix(nzval_array))
     end
     register_consolidated_subtree!(daf, "vectors/$(axis)/$(name)", vector_group)
     flush_consolidated_metadata!(daf)
@@ -2002,8 +2018,7 @@ function Formats.format_get_empty_dense_matrix!(
     end
 
     array = numeric_zcreate(T, group, name, (nrows, ncols))
-    array[nrows, ncols] = oneunit(T)
-    return array_as_matrix(daf, array)
+    return reserved_chunk(daf, array)
 end
 
 # Build the streaming wrapper for a packed dense matrix. The inner-chunk shape is `(n_rows, 1)` so each
@@ -2034,7 +2049,8 @@ function packed_streaming_dense_matrix(
             return nothing
         end
     finalizer = () -> finalize_shard!(writer)
-    return (PackedDenseMatrix{T}(nrows, ncols, encoder; finalizer), nothing)
+    in_turn = (write::Function, column::Int) -> write_shard_column_in_turn(write, writer, column, 1)
+    return (PackedDenseMatrix{T}(nrows, ncols, encoder; finalizer, in_turn), nothing)
 end
 
 # Whether the store can write more than one streaming shard at once. A ZIP store has at most one reserved entry at a
@@ -2115,12 +2131,16 @@ function packed_streaming_sparse_component(
             end
             return nothing
         end
+    in_turn =
+        (write::Function, first_element::Int) ->
+            write_shard_elements_in_turn(write, writer[], first_element, chunk_length)
     return PackedSparseComponent{T}(
         n_elements,
         chunk_length,
         encoder;
         finalizer,
         start = is_optimistic ? start : nothing,
+        in_turn,
     )
 end
 
@@ -2136,7 +2156,7 @@ function Formats.format_filled_empty_dense_matrix!(
     if filled isa PackedDenseMatrix
         flush_packed_dense_matrix!(filled)
     else
-        patch_chunk_crc_if_needed(array, single_chunk_matrix_suffix(array))
+        finalize_chunk!(array, single_chunk_matrix_suffix(array))
     end
     register_consolidated_node!(
         daf,
@@ -2217,19 +2237,11 @@ function Formats.format_get_empty_sparse_matrix!(
     rowval_array = dense_zcreate(I, matrix_group, "rowval", (nnz_int,); is_packed = false)
     nzval_array = dense_zcreate(T, matrix_group, "nzval", (nnz_int,); is_packed = false)
 
-    colptr_init = fill(I(nnz_int + 1), ncols + 1)
-    colptr_init[1] = I(1)
-    colptr_array[:] = colptr_init
-    if nnz_int > 0
-        # Poke the last element with a non-fill-value so the chunk file is materialised (Zarr's pipeline elides
-        # writes when every cell equals `fill_value = zero(T)`); the user fills the mmap view in place.
-        rowval_array[nnz_int] = oneunit(I)
-        nzval_array[nnz_int] = oneunit(T)
-    end
-
-    colptr_vec, _ = array_as_vector(daf, colptr_array)
-    rowval_vec, _ = array_as_vector(daf, rowval_array)
-    nzval_vec, _ = array_as_vector(daf, nzval_array)
+    colptr_vec, _ = reserved_chunk(daf, colptr_array)
+    fill!(colptr_vec, I(nnz_int + 1))
+    colptr_vec[1] = I(1)
+    rowval_vec, _ = reserved_chunk(daf, rowval_array)
+    nzval_vec, _ = reserved_chunk(daf, nzval_array)
     return (colptr_vec, rowval_vec, nzval_vec, Formats.MappedData)
 end
 
@@ -2269,11 +2281,11 @@ function Formats.format_filled_empty_sparse_matrix!(
     matrix_group = group.groups[name]
     colptr_array = matrix_group.arrays["colptr"]
     rowval_array = matrix_group.arrays["rowval"]
-    patch_chunk_crc_if_needed(colptr_array, single_chunk_vector_suffix(colptr_array))
-    patch_chunk_crc_if_needed(rowval_array, single_chunk_vector_suffix(rowval_array))
+    finalize_chunk!(colptr_array, single_chunk_vector_suffix(colptr_array))
+    finalize_chunk!(rowval_array, single_chunk_vector_suffix(rowval_array))
     if haskey(matrix_group.arrays, "nzval")
         nzval_array = matrix_group.arrays["nzval"]
-        patch_chunk_crc_if_needed(nzval_array, single_chunk_vector_suffix(nzval_array))
+        finalize_chunk!(nzval_array, single_chunk_vector_suffix(nzval_array))
     end
     register_consolidated_subtree!(daf, "matrices/$(rows_axis)/$(columns_axis)/$(name)", matrix_group)
     flush_consolidated_metadata!(daf)
@@ -2461,7 +2473,7 @@ function delete_child(parent::ZGroup, name::AbstractString)::Nothing
     if parent.storage isa Zarr.DirectoryStore
         child_path = joinpath(parent.storage.folder, lstrip(parent.path, '/'), name)
         if ispath(child_path)
-            rm(child_path; recursive = true)
+            remove_written_files(child_path; recursive = true)
         end
     end
     if parent.storage isa Zarr.DictStore
@@ -2650,7 +2662,7 @@ function Reorder.format_cleanup_reorder!(daf::ZarrDaf)::Nothing
     @assert Formats.has_data_write_lock(daf)
     backup_root = reorder_backup_root(daf)
     @assert isdir(backup_root)
-    rm(backup_root; force = true, recursive = true)
+    remove_written_files(backup_root; force = true, recursive = true)
     return nothing
 end
 
@@ -2702,7 +2714,7 @@ function Reorder.format_reset_reorder!(daf::ZarrDaf)::Bool
         end
     end
 
-    rm(backup_root; force = true, recursive = true)
+    remove_written_files(backup_root; force = true, recursive = true)
     refresh_consolidated_metadata!(daf)
     return true
 end
