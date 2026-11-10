@@ -52,7 +52,7 @@ Reading a subset of the columns reads only those columns. This covers `lazy[:, c
 `lazy[:, column]` and `lazy[rows, column]`. It returns a new `SparseMatrixCSC` (or `SparseVector`) owned by the caller,
 which is not cached.
 
-The TanayLabUtilities `parallel_foreach_column` reads all or some of the columns one at a time, into a buffer per
+The TanayLabUtilities `parallel_foreach_column_wo_rng` reads all or some of the columns one at a time, into a buffer per
 thread. It never holds the whole matrix, and allocates nothing per column. A `view` of the lazy matrix is read the same
 way. Its `plain_array` reads only the columns the `view` selects. So does `plain_array` of a `view` of its transpose.
 
@@ -210,9 +210,9 @@ function source_read_scratch(::AbstractVector)::Nothing
     return nothing
 end
 
-# `parallel_foreach_column` reads each column of a lazy matrix into a `SparseVector`, whose `nzind` and `nzval` are
-# resized in place to the column's number of stored values, within their capacity of the longest column. The ranges of
-# the sources are read through scratch chunks, bypassing the pool. If a caller holds the materialization, the loop
+# `parallel_foreach_column_wo_rng` reads each column of a lazy matrix into a `SparseVector`, whose `nzind` and `nzval`
+# are resized in place to the column's number of stored values, within their capacity of the longest column. The ranges
+# of the sources are read through scratch chunks, bypassing the pool. If a caller holds the materialization, the loop
 # reads it through `plain_array` instead.
 function TanayLabUtilities.ParallelLoops.column_scratch(
     matrix::LazySparseMatrix{Tv, Ti},

@@ -1116,7 +1116,7 @@
 </a>.
 </p>
 <p>Each column is visited once, so the time is proportional to the number of values, plus the number of groups for each column. For a sparse matrix only the stored values are visited. The columns are read using the TanayLabUtilities 
-<code>parallel_foreach_column
+<code>parallel_foreach_column_wo_rng
 </code>, so a lazy 
 <code>matrix
 </code> is read one column at a time. A row-major 

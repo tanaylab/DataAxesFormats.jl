@@ -397,7 +397,7 @@ end
 </code>) owned by the caller, which is not cached.
 </p>
 <p>The TanayLabUtilities 
-<code>parallel_foreach_column
+<code>parallel_foreach_column_wo_rng
 </code> reads all or some of the columns one at a time, into a buffer per thread. It never holds the whole matrix, and allocates nothing per column. A 
 <code>view
 </code> of the lazy matrix is read the same way. Its 

@@ -438,7 +438,7 @@ function compute_dense_eltwise(
         end
     end
 
-    parallel_foreach_column(input; contiguous = true, name) do _, column_index, column
+    parallel_foreach_column_wo_rng(input; contiguous = true, name) do _, column_index, column
         @views map_values!(output[:, column_index], column)
         return nothing
     end
@@ -534,7 +534,7 @@ function compute_columns_eltwise(
             sparse_input = plain_sparse_matrix(column_major_input)
             colptr = SparseArrays.getcolptr(sparse_input)
             output_value_per_stored = Vector{T}(undef, nnz(sparse_input))
-            parallel_foreach_column(sparse_input; name) do _, column_index, column
+            parallel_foreach_column_wo_rng(sparse_input; name) do _, column_index, column
                 @views map_column!(
                     output_value_per_stored[colptr[column_index]:(colptr[column_index + 1] - 1)],
                     nonzeros(column),
@@ -544,7 +544,7 @@ function compute_columns_eltwise(
             return sparse_with_values(sparse_input, output_value_per_stored)
         else
             output = Matrix{T}(undef, size(column_major_input))
-            parallel_foreach_column(column_major_input; contiguous = true, name) do _, column_index, column
+            parallel_foreach_column_wo_rng(column_major_input; contiguous = true, name) do _, column_index, column
                 @views map_column!(output[:, column_index], column)
                 return nothing
             end
@@ -564,7 +564,7 @@ function compute_sparse_to_dense_eltwise(
     output = fill(zero_value, size(input))
     n_columns = size(input, 2)
     mapped_values_per_worker = Vector{T}[Vector{T}() for _ in 1:max_worker_id(n_columns)]
-    parallel_foreach_column(input; name) do position, column_index, column  # NOJET
+    parallel_foreach_column_wo_rng(input; name) do position, column_index, column  # NOJET
         mapped_column_values = mapped_values_per_worker[current_worker_id(position, n_columns)]
         resize!(mapped_column_values, length(nonzeros(column)))
         map_values!(mapped_column_values, nonzeros(column))
@@ -1858,8 +1858,8 @@ end
 
 # A reduction `operation` that implements the streaming or the buffer protocol is computed by the two methods below,
 # unless it implements `compute_reduction` itself. A matrix is read one column at a time (through
-# `parallel_foreach_column`), so a lazy matrix is never materialized. A row-major matrix is reduced as its column-major
-# `flip`, along the other axis.
+# `parallel_foreach_column_wo_rng`), so a lazy matrix is never materialized. A row-major matrix is reduced as its
+# column-major `flip`, along the other axis.
 function compute_reduction(operation::ReductionOperation, input::StorageMatrix, axis::Integer)::StorageVector
     @assert 1 <= axis <= 2
     require_reduction_protocol(operation)
@@ -1934,8 +1934,8 @@ in no group. Each group must have at least one row. The `operation` must [`suppo
 
 Each column is visited once, so the time is proportional to the number of values, plus the number of groups for each
 column. For a sparse matrix only the stored values are visited. The columns are read using the TanayLabUtilities
-`parallel_foreach_column`, so a lazy `matrix` is read one column at a time. A row-major `matrix` is reported to the
-TanayLabUtilities `GLOBAL_INEFFICIENT_ACTION_HANDLER`, and is reduced through copies to and from column-major.
+`parallel_foreach_column_wo_rng`, so a lazy `matrix` is read one column at a time. A row-major `matrix` is reported to
+the TanayLabUtilities `GLOBAL_INEFFICIENT_ACTION_HANDLER`, and is reduced through copies to and from column-major.
 """
 function compute_grouped_reduction(
     operation::ReductionOperation,
@@ -1997,7 +1997,7 @@ function compute_streamed_grouped_reduction!(
     state_per_group_per_worker = undef_vectors_per_worker(typeof(empty_state), n_groups, n_workers)
     n_seen_per_group_per_worker = Vector{Int}[Vector{Int}(undef, n_groups) for _ in 1:n_workers]
 
-    parallel_foreach_column(  # NOJET
+    parallel_foreach_column_wo_rng(  # NOJET
         matrix;
         name = "compute_grouped_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_grouped_reduction"),
@@ -2030,8 +2030,8 @@ function compute_streamed_grouped_reduction!(
     return nothing
 end
 
-# The row index and the value of each stored entry of a column of `parallel_foreach_column`: the stored entries of a
-# sparse column, or all the entries of a dense one.
+# The row index and the value of each stored entry of a column of `parallel_foreach_column_wo_rng`: the stored entries
+# of a sparse column, or all the entries of a dense one.
 function stored_entries_of_column(
     column::SparseArrays.SparseVectorUnion,
 )::Tuple{AbstractVector{<:Integer}, AbstractVector}
@@ -2060,7 +2060,7 @@ function compute_buffered_grouped_reduction!(
     n_stored_per_group_per_worker = Vector{Int}[Vector{Int}(undef, n_groups) for _ in 1:n_workers]
     next_position_per_group_per_worker = Vector{Int}[Vector{Int}(undef, n_groups) for _ in 1:n_workers]
 
-    parallel_foreach_column(
+    parallel_foreach_column_wo_rng(
         matrix;
         name = "compute_grouped_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_grouped_reduction"),
@@ -2400,7 +2400,7 @@ function compute_streamed_columns_reduction!(
     state_per_row_per_worker = filled_vectors_per_worker(empty_state, n_rows, n_workers)
     n_seen_per_row_per_worker = Vector{Int}[zeros(Int, n_rows) for _ in 1:n_workers]
 
-    parallel_foreach_column(
+    parallel_foreach_column_wo_rng(
         matrix;
         name = "compute_columns_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_columns_reduction"),
@@ -2448,7 +2448,7 @@ function compute_buffered_columns_reduction!(
     row_index_per_collected_per_worker = Vector{Int}[Int[] for _ in 1:n_workers]
     value_per_collected_per_worker = Vector{T}[Vector{T}() for _ in 1:n_workers]
 
-    parallel_foreach_column(
+    parallel_foreach_column_wo_rng(
         matrix;
         name = "compute_columns_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_columns_reduction"),
@@ -2520,7 +2520,7 @@ function compute_streamed_matrix_reduction(
     state_per_worker = fill(empty_state, n_workers)
     n_seen_per_worker = zeros(Int, n_workers)
 
-    parallel_foreach_column(
+    parallel_foreach_column_wo_rng(
         matrix;
         name = "compute_matrix_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_matrix_reduction"),
@@ -2555,7 +2555,7 @@ function compute_buffered_matrix_reduction(
     n_columns = size(matrix, 2)
     value_per_collected_per_worker = Vector{T}[Vector{T}() for _ in 1:max(1, max_worker_id(n_columns))]
 
-    parallel_foreach_column(
+    parallel_foreach_column_wo_rng(
         matrix;
         name = "compute_matrix_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_matrix_reduction"),

@@ -1241,9 +1241,9 @@ function ChunkReadScratch(array::ChunkedArray{T, N})::ChunkReadScratch{T, N} whe
     )
 end
 
-# `parallel_foreach_column` reads each column of a lazy matrix into a buffer, decoding whole chunks straight into it and
-# the trailing-edge chunk through a scratch chunk, bypassing the pool. If a caller holds the materialization, the loop
-# reads it through `plain_array` instead.
+# `parallel_foreach_column_wo_rng` reads each column of a lazy matrix into a buffer, decoding whole chunks straight into
+# it and the trailing-edge chunk through a scratch chunk, bypassing the pool. If a caller holds the materialization, the
+# loop reads it through `plain_array` instead.
 function TanayLabUtilities.ParallelLoops.column_scratch(array::ChunkedArray{T, 2})::Maybe{NamedTuple} where {T}
     if existing_materialization(array.materialization_cell) !== nothing
         return nothing

@@ -3104,8 +3104,9 @@ nested_test("packed_format") do
         end
     end
 
-    # `parallel_foreach_column` reads a lazy matrix one column at a time, allocating much less than a chunk (8 KB) per
-    # column. It reads a view of it the same way. While a caller holds the materialization, it reads that instead.
+    # `parallel_foreach_column_wo_rng` reads a lazy matrix one column at a time, allocating much less than a chunk
+    # (8 KB) per column. It reads a view of it the same way. While a caller holds the materialization, it reads that
+    # instead.
     nested_test("foreach_column") do
         n_rows = 2 * 2048 + 100
         n_columns = 40
@@ -3115,7 +3116,7 @@ nested_test("packed_format") do
 
         function column_sums(matrix::AbstractMatrix, columns::AbstractVector{<:Integer})::Vector{Float32}
             sums = zeros(Float32, length(columns))
-            parallel_foreach_column(matrix; columns, policy = :serial) do position, _, column
+            parallel_foreach_column_wo_rng(matrix; columns, policy = :serial) do position, _, column
                 sums[position] = sum(column)
                 return nothing
             end

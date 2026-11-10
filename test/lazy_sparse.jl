@@ -108,7 +108,7 @@ nested_test("lazy_sparse") do
             @test parent(columns_view) === lazy
             @test !does_materialize(lazy) do
                 n_stored_per_position = zeros(Int, 2)
-                parallel_foreach_column(columns_view) do position, _, column
+                parallel_foreach_column_wo_rng(columns_view) do position, _, column
                     n_stored_per_position[position] = nnz(column)
                     return nothing
                 end
@@ -143,7 +143,7 @@ nested_test("lazy_sparse") do
             end
             lazy = LazySparseMatrix(n_rows, colptr, striped(rowval), striped(nzval))
             sum_per_column = zeros(Float32, n_columns)
-            parallel_foreach_column(lazy; policy = :serial) do column_index, _, column
+            parallel_foreach_column_wo_rng(lazy; policy = :serial) do column_index, _, column
                 sum_per_column[column_index] = sum(nonzeros(column))
                 return nothing
             end
@@ -284,7 +284,7 @@ nested_test("lazy_sparse") do
             lazy = new_lazy()
             @test !does_materialize(lazy) do
                 n_stored_per_column = zeros(Int, 4)
-                parallel_foreach_column(view(lazy, [1, 3], :)) do _, column_index, column
+                parallel_foreach_column_wo_rng(view(lazy, [1, 3], :)) do _, column_index, column
                     n_stored_per_column[column_index] = nnz(column)
                     return nothing
                 end
@@ -296,7 +296,7 @@ nested_test("lazy_sparse") do
             lazy = new_lazy()
             @test !does_materialize(lazy) do
                 columns = Vector{SparseVector{Float32, Int32}}(undef, 4)
-                parallel_foreach_column(view(lazy, [3, 1], :); policy = :serial) do _, column_index, column
+                parallel_foreach_column_wo_rng(view(lazy, [3, 1], :); policy = :serial) do _, column_index, column
                     columns[column_index] = copy(column)
                     return nothing
                 end
@@ -308,12 +308,15 @@ nested_test("lazy_sparse") do
         nested_test("transposed_view") do
             lazy = new_lazy()
             transposed_view = view(flip(lazy), [4, 1, 3], [1, 3])
-            @test_throws "inefficient major axis: Rows" parallel_foreach_column((_, _, _) -> nothing, transposed_view)
+            @test_throws "inefficient major axis: Rows" parallel_foreach_column_wo_rng(
+                (_, _, _) -> nothing,
+                transposed_view,
+            )
             TanayLabUtilities.MatrixLayouts.GLOBAL_INEFFICIENT_ACTION_HANDLER = IgnoreHandler
             try
                 @test !does_materialize(lazy) do
                     sum_per_position = zeros(Float32, 2)
-                    parallel_foreach_column(transposed_view) do position, _, column
+                    parallel_foreach_column_wo_rng(transposed_view) do position, _, column
                         sum_per_position[position] = sum(column)
                         return nothing
                     end
@@ -335,12 +338,12 @@ nested_test("lazy_sparse") do
 
         nested_test("transposed") do
             lazy = new_lazy()
-            @test_throws "inefficient major axis: Rows" parallel_foreach_column((_, _, _) -> nothing, flip(lazy))
+            @test_throws "inefficient major axis: Rows" parallel_foreach_column_wo_rng((_, _, _) -> nothing, flip(lazy))
             TanayLabUtilities.MatrixLayouts.GLOBAL_INEFFICIENT_ACTION_HANDLER = IgnoreHandler
             try
                 @test !does_materialize(lazy) do
                     sum_per_position = zeros(Float32, 3)
-                    parallel_foreach_column(flip(lazy)) do position, _, column
+                    parallel_foreach_column_wo_rng(flip(lazy)) do position, _, column
                         sum_per_position[position] = sum(column)
                         return nothing
                     end
