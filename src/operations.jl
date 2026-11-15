@@ -335,11 +335,15 @@ function parse_number_value(
         return Float64(pi)
     end
 
-    try
-        return parse(type, parameter_value.value)
+    value = try
+        parse(type, parameter_value.value)
     catch
         error_invalid_parameter_value(operation_name, parameter_name, parameter_value, "a valid $(type)")
     end
+    if !isfinite(value)
+        error_invalid_parameter_value(operation_name, parameter_name, parameter_value, "a finite $(type)")
+    end
+    return value
 end
 
 """
@@ -698,7 +702,7 @@ Element-wise operation that converts every element to a value inside a range.
 
 `min` - If specified, values lower than this will be increased to this value.
 
-`max` - If specified, values higher than this will be increased to this value.
+`max` - If specified, values higher than this will be decreased to this value.
 
 !!! note
 
@@ -706,35 +710,68 @@ Element-wise operation that converts every element to a value inside a range.
 """
 struct Clamp <: EltwiseOperation
     type::Maybe{Type}
-    min::Float64
-    max::Float64
+    min::Maybe{Float64}
+    max::Maybe{Float64}
 end
 @query_operation Clamp
 
-function Clamp(; type::Maybe{Type} = nothing, min::StorageReal = -Inf, max::StorageReal = Inf)::Clamp
-    @assert min < max
-    return Clamp(type, Float64(min), Float64(max))
+function Clamp(;
+    type::Maybe{Type} = nothing,
+    min::Maybe{StorageReal} = nothing,
+    max::Maybe{StorageReal} = nothing,
+)::Clamp
+    @assert min !== nothing || max !== nothing
+    @assert min === nothing || max === nothing || min < max
+    return Clamp(type, min === nothing ? nothing : Float64(min), max === nothing ? nothing : Float64(max))
 end
 
 function Clamp(operation_name::Token, parameters_values::Dict{String, Token})::Clamp
     type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
         return parse_number_type_value(operation_name, "type", parameter_value)
     end
-    min = parse_parameter_value(operation_name, "eltwise", parameters_values, "min", -Inf) do parameter_value
+    min = parse_parameter_value(operation_name, "eltwise", parameters_values, "min", nothing) do parameter_value
         return parse_number_value(operation_name, "min", parameter_value, Float64)
     end
-    max = parse_parameter_value(operation_name, "eltwise", parameters_values, "max", Inf) do parameter_value
+    max = parse_parameter_value(operation_name, "eltwise", parameters_values, "max", nothing) do parameter_value
         value = parse_number_value(operation_name, "max", parameter_value, Float64)
-        if value <= min
+        if min !== nothing && value <= min
             error_invalid_parameter_value(operation_name, "max", parameter_value, "larger than min ($(min))")
         end
         return value
     end
+    if min === nothing && max === nothing
+        error_at_token(
+            operation_name,
+            """
+            missing required parameter: min or max
+            for the eltwise operation: $(operation_name.value)
+            """,
+        )
+    end
     return Clamp(type, min, max)
 end
 
-function is_int(value::Float64)::Bool
-    return value == -Inf || value == Inf || isinteger(value)
+function is_int(value::Maybe{Float64})::Bool
+    return value === nothing || isinteger(value)
+end
+
+# Clamp each of the `input_values` into the `output_values`, to whichever of the bounds are given.
+function clamp_values!(
+    output_values::AbstractArray,
+    input_values::AbstractArray,
+    clamp_min::Maybe{Float64},
+    clamp_max::Maybe{Float64},
+)::Nothing
+    if clamp_min !== nothing && clamp_max !== nothing
+        output_values .= clamp.(input_values, clamp_min, clamp_max)
+    elseif clamp_min !== nothing
+        output_values .= max.(input_values, clamp_min)
+    elseif clamp_max !== nothing
+        output_values .= min.(input_values, clamp_max)
+    else
+        @assert false
+    end
+    return nothing
 end
 
 function type_for_clamp(operation::Clamp, input_type::Type)::Type
@@ -752,7 +789,7 @@ function compute_eltwise(operation::Clamp, input::StorageMatrix)::StorageMatrix
     clamp_min = operation.min
     clamp_max = operation.max
     return compute_blind_eltwise(input, type, "Clamp") do output_values, input_values
-        output_values .= clamp.(input_values, clamp_min, clamp_max)
+        clamp_values!(output_values, input_values, clamp_min, clamp_max)
         return nothing
     end
 end
@@ -760,13 +797,19 @@ end
 function compute_eltwise(operation::Clamp, input::StorageVector)::StorageVector
     type = type_for_clamp(operation, eltype(input))
     output = similar(input, type)
-    @. output = clamp(input, operation.min, operation.max)
+    clamp_values!(output, input, operation.min, operation.max)
     return output
 end
 
 function compute_eltwise(operation::Clamp, input::StorageReal)::StorageReal
     type = type_for_clamp(operation, typeof(input))
-    output = clamp(input, operation.min, operation.max)
+    output = Float64(input)
+    if operation.min !== nothing
+        output = max(output, operation.min)
+    end
+    if operation.max !== nothing
+        output = min(output, operation.max)
+    end
     return type(output)
 end
 
@@ -879,9 +922,10 @@ Element-wise operation that converts every element to its logarithm.
 `type` - The default output data type is the [`float_type_for`](@ref) of the input data type.
 
 `base` - The base of the logarithm. By default uses `e` (that is, computes the natural logarithm), which isn't
-convenient, but is the standard.
+convenient, but is the standard. It must be positive and not 1.
 
-`eps` - Added to the input before computing the logarithm, to handle zero input data. By default is zero.
+`eps` - Added to the input before computing the logarithm, to handle zero input data. By default is zero. It is an
+error for any input plus the `eps` to be zero or negative.
 """
 struct Log <: EltwiseOperation
     type::Maybe{Type}
@@ -895,7 +939,7 @@ function Log(;
     base::StorageReal = Float64(e),
     eps::StorageReal = 0.0,
 )::Log
-    @assert base > 0
+    @assert base > 0 && base != 1
     @assert eps >= 0
     return Log(type, Float64(base), Float64(eps))
 end
@@ -907,8 +951,8 @@ function Log(operation_name::Token, parameters_values::Dict{String, Token})::Log
 
     base = parse_parameter_value(operation_name, "eltwise", parameters_values, "base", Float64(e)) do parameter_value
         value = parse_number_value(operation_name, "base", parameter_value, Float64)
-        if value <= 0
-            error_invalid_parameter_value(operation_name, "base", parameter_value, "positive")
+        if value <= 0 || value == 1
+            error_invalid_parameter_value(operation_name, "base", parameter_value, "positive and not 1")
         end
         return value
     end
@@ -935,25 +979,45 @@ function log_vector!(
     input = canonical_array(input)
     @check_turbo_vector(output)
     @check_turbo_vector(input)
+    # Counted in the same pass, since a non-positive value would give a `-Inf` or `NaN` result.
+    n_non_positive = zero(T)
     if base == 2.0
         @turbo for element_index in 1:n_elements
-            output[element_index] = log2(T(input[element_index]) + eps)
+            value = T(input[element_index]) + eps
+            output[element_index] = log2(value)
+            n_non_positive += ifelse(value <= 0, one(T), zero(T))
         end
     elseif base == 10.0
         @turbo for element_index in 1:n_elements  # UNTESTED
-            output[element_index] = log10(T(input[element_index]) + eps)  # UNTESTED
+            value = T(input[element_index]) + eps  # UNTESTED
+            output[element_index] = log10(value)  # UNTESTED
+            n_non_positive += ifelse(value <= 0, one(T), zero(T))  # UNTESTED
         end
     elseif base == Float64(e)
         @turbo for element_index in 1:n_elements
-            output[element_index] = log(T(input[element_index]) + eps)
+            value = T(input[element_index]) + eps
+            output[element_index] = log(value)
+            n_non_positive += ifelse(value <= 0, one(T), zero(T))
         end
     else
         inverse_log_base = T(1.0 / log(base))  # UNTESTED
         @turbo for element_index in 1:n_elements  # UNTESTED
-            output[element_index] = log(T(input[element_index]) + eps) * inverse_log_base  # UNTESTED
+            value = T(input[element_index]) + eps  # UNTESTED
+            output[element_index] = log(value) * inverse_log_base  # UNTESTED
+            n_non_positive += ifelse(value <= 0, one(T), zero(T))  # UNTESTED
         end
     end
+    if n_non_positive > 0
+        error_non_positive_log_value(eps)
+    end
     return nothing
+end
+
+function error_non_positive_log_value(eps::Real)::Union{}
+    return error(chomp("""
+                       non-positive value for the Log operation
+                       (the value plus the eps: $(eps))
+                       """))
 end
 
 # The `map_values!` of a `Log` into values of the type `T`.
@@ -982,7 +1046,11 @@ end
 
 function compute_eltwise(operation::Log, input::StorageReal)::StorageReal
     type = float_type_for(typeof(input), operation.type)
-    return type(log(Float64(input) + operation.eps) / log(operation.base))
+    value = Float64(input) + operation.eps
+    if value <= 0
+        error_non_positive_log_value(operation.eps)
+    end
+    return type(log(value) / log(operation.base))
 end
 
 """
@@ -1327,6 +1395,8 @@ function supports_grouped_reduction(::Max)::Bool
     return true
 end
 
+# For a float `eltype`, the `typemin` is `-Inf`, which only seeds the maximum (approved); a reduction is never of an
+# empty input (asserted by `compute_reduction`, and an empty group gets its `IfMissing` value instead).
 function empty_reduction_state(::Max, eltype::Type)::StorageReal
     return typemin(eltype)
 end
@@ -1363,6 +1433,7 @@ function supports_grouped_reduction(::Min)::Bool
     return true
 end
 
+# For a float `eltype`, the `typemax` is `Inf`, which only seeds the minimum (approved); see `Max` above.
 function empty_reduction_state(::Min, eltype::Type)::StorageReal
     return typemax(eltype)
 end
@@ -1570,19 +1641,33 @@ function supports_grouped_reduction(::GeoMean)::Bool
     return true
 end
 
-function empty_reduction_state(::GeoMean, ::Type)::Float64
-    return 0.0
+# The state of the geometric mean: the sum of the logs of the values plus the eps, and whether any value plus the eps
+# was zero (which makes the geometric mean zero, without adding the `-Inf` log of zero to the sum).
+const GeoMeanState = Tuple{Float64, Bool}
+
+function empty_reduction_state(::GeoMean, ::Type)::GeoMeanState
+    return (0.0, false)
 end
 
-function update_reduction_state(operation::GeoMean, sum_of_logs::Float64, value::StorageReal)::Float64
-    return sum_of_logs + log(value + operation.eps)
+function update_reduction_state(operation::GeoMean, state::GeoMeanState, value::StorageReal)::GeoMeanState
+    sum_of_logs, is_any_zero = state
+    regularized_value = value + operation.eps
+    if regularized_value == 0
+        return (sum_of_logs, true)
+    else
+        return (sum_of_logs + log(regularized_value), is_any_zero)
+    end
 end
 
-function merge_reduction_states(::GeoMean, sum_of_logs::Float64, other_sum_of_logs::Float64)::Float64
-    return sum_of_logs + other_sum_of_logs
+function merge_reduction_states(::GeoMean, state::GeoMeanState, other_state::GeoMeanState)::GeoMeanState
+    return (state[1] + other_state[1], state[2] || other_state[2])
 end
 
-function final_reduction_value(operation::GeoMean, sum_of_logs::Float64, n_seen::Integer, n_values::Integer)::Float64
+function final_reduction_value(operation::GeoMean, state::GeoMeanState, n_seen::Integer, n_values::Integer)::Float64
+    sum_of_logs, is_any_zero = state
+    if is_any_zero || (n_seen < n_values && operation.eps == 0)
+        return 0.0 - operation.eps
+    end
     if n_seen < n_values
         sum_of_logs += (n_values - n_seen) * log(operation.eps)
     end
@@ -1692,7 +1777,8 @@ values.
 
 `type` - The default output data type is the [`float_type_for`](@ref) of the input data type.
 
-`eps` - Added to the mean before computing the division, to handle zero input data. By default is zero.
+`eps` - Added to the mean before computing the division, to handle zero input data. By default is zero. It is an
+error for the mean plus the `eps` to be zero.
 """
 struct VarN <: ReductionOperation
     type::Maybe{Type}
@@ -1741,6 +1827,7 @@ end
 
 function final_reduction_value(operation::VarN, state::MomentsState, ::Integer, n_values::Integer)::Float64
     mean, variance = moments_with_zeros(state, n_values)
+    @assert mean + operation.eps != 0 "zero mean plus eps for the VarN operation"
     return variance / (mean + operation.eps)
 end
 
@@ -1804,7 +1891,8 @@ value.
 
 `type` - The default output data type is the [`float_type_for`](@ref) of the input data type.
 
-`eps` - Added to the mean before computing the division, to handle zero input data. By default is zero.
+`eps` - Added to the mean before computing the division, to handle zero input data. By default is zero. It is an
+error for the mean plus the `eps` to be zero.
 """
 struct StdN <: ReductionOperation
     type::Maybe{Type}
@@ -1853,6 +1941,7 @@ end
 
 function final_reduction_value(operation::StdN, state::MomentsState, ::Integer, n_values::Integer)::Float64
     mean, variance = moments_with_zeros(state, n_values)
+    @assert mean + operation.eps != 0 "zero mean plus eps for the StdN operation"
     return sqrt(variance) / (mean + operation.eps)
 end
 
@@ -1862,6 +1951,7 @@ end
 # column-major `flip`, along the other axis.
 function compute_reduction(operation::ReductionOperation, input::StorageMatrix, axis::Integer)::StorageVector
     @assert 1 <= axis <= 2
+    @assert size(input, axis) > 0
     require_reduction_protocol(operation)
     if major_axis(input) == Rows
         return compute_reduction(operation, flip(input), other_axis(axis))
@@ -1874,6 +1964,7 @@ function compute_reduction(operation::ReductionOperation, input::StorageMatrix, 
 end
 
 function compute_reduction(operation::ReductionOperation, input::Union{StorageVector, StorageMatrix})::StorageScalar
+    @assert length(input) > 0
     require_reduction_protocol(operation)
     if input isa StorageMatrix && major_axis(input) == Rows
         return compute_reduction(operation, flip(input))

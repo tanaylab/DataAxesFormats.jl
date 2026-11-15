@@ -423,6 +423,8 @@ nested_test("queries") do
                     @test get_result(daf, "@ cell [ age < 0 ] : age >> Sum || 0") == 0
                     set_vector!(daf, "cell", "count", UInt32[1, 2])
                     @test daf["@ cell [ age < 0 ] : count >> Sum || 0"] === UInt64(0)
+                    set_vector!(daf, "cell", "score", [1.0, 2.0])
+                    @test_throws "non-finite missing value: NaN" daf["@ cell [ age < 0 ] : score >> Sum || NaN"]
                 end
 
                 nested_test("!empty") do

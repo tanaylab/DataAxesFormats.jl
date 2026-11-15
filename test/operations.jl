@@ -191,6 +191,26 @@ nested_test("operations") do
                              """) daf[". value % Clamp max q"]
             end
 
+            nested_test("!bounds") do
+                @test_throws chomp("""
+                             missing required parameter: min or max
+                             for the eltwise operation: Clamp
+                             in: . value % Clamp
+                             at:           ▲▲▲▲▲
+                             """) daf[". value % Clamp"]
+            end
+
+            nested_test("!finite") do
+                @test_throws chomp("""
+                             invalid value: "Inf"
+                             value must be: a finite Float64
+                             for the parameter: max
+                             for the operation: Clamp
+                             in: . value % Clamp max Inf
+                             at:                     ▲▲▲
+                             """) daf[". value % Clamp max Inf"]
+            end
+
             nested_test("!max") do
                 @test_throws chomp("""
                              invalid value: "0"
@@ -340,12 +360,30 @@ nested_test("operations") do
             nested_test("!positive") do
                 @test_throws chomp("""
                              invalid value: "0"
-                             value must be: positive
+                             value must be: positive and not 1
                              for the parameter: base
                              for the operation: Log
                              in: . value % Log base 0
                              at:                    ▲
                              """) daf[". value % Log base 0"]
+                @test_throws chomp("""
+                             invalid value: "1"
+                             value must be: positive and not 1
+                             for the parameter: base
+                             for the operation: Log
+                             in: . value % Log base 1
+                             at:                    ▲
+                             """) daf[". value % Log base 1"]
+            end
+
+            nested_test("zero") do
+                message = "non-positive value for the Log operation"
+                set_scalar!(daf, "value", 0)
+                @test_throws message daf[". value % Log"]
+                set_vector!(daf, "cell", "value", [0.0, 2.0])
+                @test_throws message daf["@ cell : value % Log base 2"]
+                set_matrix!(daf, "cell", "gene", "value", [0 1 2; 3 4 5])
+                @test_throws message daf["@ cell @ gene :: value % Log"]
             end
 
             nested_test("negative") do
@@ -686,6 +724,8 @@ nested_test("operations") do
                 end
             end
             @test compute_columns_reduction(Mode(), ["a" "b" "b"; "c" "a" "a"]) == ["b", "a"]
+            @test_throws AssertionError compute_reduction(Max(), Float64[])
+            @test_throws AssertionError compute_reduction(Max(), zeros(0, 2), 1)
             return nothing
         end
 
@@ -1016,6 +1056,13 @@ nested_test("operations") do
                     set_vector!(daf, "cell", "value", [0, 3])
                     @test with_type(daf[Axis("cell") |> LookupVector("value") |> GeoMean(; eps = 1)]) == (1, Float64)
                 end
+
+                nested_test("zero") do
+                    set_vector!(daf, "cell", "value", [0, 3])
+                    @test with_type(daf[Axis("cell") |> LookupVector("value") |> GeoMean()]) == (0, Float64)
+                    set_vector!(daf, "cell", "value", sparse([0, 3]); overwrite = true)
+                    @test with_type(daf[Axis("cell") |> LookupVector("value") |> GeoMean()]) == (0, Float64)
+                end
             end
 
             nested_test("matrix") do
@@ -1068,6 +1115,16 @@ nested_test("operations") do
             nested_test("vector") do
                 set_vector!(daf, "cell", "value", [1, 3])
                 @test with_type(daf[Axis("cell") |> LookupVector("value") |> VarN()]) == (0.5, Float64)
+            end
+
+            nested_test("zero") do
+                set_vector!(daf, "cell", "value", [0, 0])
+                @test_throws "zero mean plus eps for the VarN operation" daf[Axis(
+                    "cell",
+                ) |> LookupVector("value") |> VarN()]
+                @test_throws "zero mean plus eps for the StdN operation" daf[Axis(
+                    "cell",
+                ) |> LookupVector("value") |> StdN()]
             end
 
             nested_test("matrix") do

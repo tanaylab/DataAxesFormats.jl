@@ -1296,6 +1296,10 @@ function sparse_vectors_storage_fraction(
         end
     end
 
+    if dense_size == 0
+        return 0.0
+    end
+
     indtype = indtype_for_size(dense_size)
     dense_bytes = dense_size * sizeof(eltype)
     sparse_bytes = sparse_size * (sizeof(eltype) + sizeof(indtype))
@@ -1330,6 +1334,10 @@ function sparse_matrices_storage_fraction(
         elseif empty_value != 0
             sparse_size += n_rows * n_columns
         end
+    end
+
+    if dense_size == 0
+        return 0.0
     end
 
     indtype = indtype_for_size(dense_size)

@@ -1997,7 +1997,10 @@ function guess_typed_value(value::AbstractString)::StorageScalar
     end
 
     try
-        return parse(Float64, value)
+        float_value = parse(Float64, value)
+        if isfinite(float_value)
+            return float_value
+        end
     catch
     end
 
@@ -2016,7 +2019,7 @@ function show_computation_operation(
     print(io, nameof(operation_type))
 
     for field_name in fieldnames(operation_type)
-        if field_name != :type || getfield(computation_operation, :type) !== nothing
+        if getfield(computation_operation, field_name) !== nothing
             print(io, " ")
             print(io, escape_value(string(field_name)))
             print(io, " ")
@@ -5417,8 +5420,8 @@ function cast_value(::QueryState, ::AbstractString, value::AbstractString, ::Typ
 end
 
 function cast_value(query_state::QueryState, what::AbstractString, value::AbstractString, ::Type{T})::T where {T}
-    try
-        return parse(T, value)
+    typed_value = try
+        parse(T, value)
     catch exception
         error_at_state(
             query_state,
@@ -5429,6 +5432,16 @@ function cast_value(query_state::QueryState, what::AbstractString, value::Abstra
             """,
         )
     end
+    if typed_value isa AbstractFloat && !isfinite(typed_value)
+        error_at_state(
+            query_state,
+            """
+            non-finite $(what) value: $(value)
+            as type: $(T)
+            """,
+        )
+    end
+    return typed_value
 end
 
 function cast_value(query_state::QueryState, what::AbstractString, value::Real, ::Type{T})::T where {T <: Real}

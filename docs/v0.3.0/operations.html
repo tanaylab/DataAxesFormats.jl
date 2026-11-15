@@ -422,7 +422,7 @@
 </p>
 <p>
 <code>max
-</code> - If specified, values higher than this will be increased to this value.
+</code> - If specified, values higher than this will be decreased to this value.
 </p>
 <div class="admonition is-info" id="Note-d35a5f8cac2f2853">
 <header class="admonition-header">Note
@@ -542,11 +542,13 @@
 <code>base
 </code> - The base of the logarithm. By default uses 
 <code>e
-</code> (that is, computes the natural logarithm), which isn&#39;t convenient, but is the standard.
+</code> (that is, computes the natural logarithm), which isn&#39;t convenient, but is the standard. It must be positive and not 1.
 </p>
 <p>
 <code>eps
-</code> - Added to the input before computing the logarithm, to handle zero input data. By default is zero.
+</code> - Added to the input before computing the logarithm, to handle zero input data. By default is zero. It is an error for any input plus the 
+<code>eps
+</code> to be zero or negative.
 </p>
 </div>
 </section>
@@ -920,7 +922,9 @@
 </p>
 <p>
 <code>eps
-</code> - Added to the mean before computing the division, to handle zero input data. By default is zero.
+</code> - Added to the mean before computing the division, to handle zero input data. By default is zero. It is an error for the mean plus the 
+<code>eps
+</code> to be zero.
 </p>
 </div>
 </section>
@@ -992,7 +996,9 @@
 </p>
 <p>
 <code>eps
-</code> - Added to the mean before computing the division, to handle zero input data. By default is zero.
+</code> - Added to the mean before computing the division, to handle zero input data. By default is zero. It is an error for the mean plus the 
+<code>eps
+</code> to be zero.
 </p>
 </div>
 </section>
