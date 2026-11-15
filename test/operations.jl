@@ -952,6 +952,15 @@ nested_test("operations") do
                              """) daf["@ gene @ cell :: value >- Quantile p 1.5"]
             end
 
+            nested_test("missing") do
+                @test_throws chomp("""
+                             missing required parameter: p
+                             for the reduction operation: Quantile
+                             in: @ gene @ cell :: value >- Quantile
+                             at:                           ▲▲▲▲▲▲▲▲
+                             """) daf["@ gene @ cell :: value >- Quantile"]
+            end
+
             nested_test("vector") do
                 set_vector!(daf, "gene", "value", [1, 3, 7])
                 @test with_type(daf[Axis("gene") |> LookupVector("value") |> Quantile(; p = 0.0)]) == (1.0, Float64)

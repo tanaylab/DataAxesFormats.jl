@@ -1398,7 +1398,7 @@ function Median(; type::Maybe{Type{<:AbstractFloat}} = nothing)::Median
 end
 
 function Median(operation_name::Token, parameters_values::Dict{String, Token})::Median
-    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+    type = parse_parameter_value(operation_name, "reduction", parameters_values, "type", nothing) do parameter_value
         return parse_float_type_value(operation_name, "type", parameter_value)
     end
     return Median(type)
@@ -1445,10 +1445,10 @@ function Quantile(; type::Maybe{Type{<:AbstractFloat}} = nothing, p::StorageReal
 end
 
 function Quantile(operation_name::Token, parameters_values::Dict{String, Token})::Quantile
-    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+    type = parse_parameter_value(operation_name, "reduction", parameters_values, "type", nothing) do parameter_value
         return parse_float_type_value(operation_name, "type", parameter_value)
     end
-    p = parse_parameter_value(operation_name, "eltwise", parameters_values, "p", missing) do parameter_value
+    p = parse_parameter_value(operation_name, "reduction", parameters_values, "p", missing) do parameter_value
         value = parse_number_value(operation_name, "p", parameter_value, Float64)
         if value < 0
             error_invalid_parameter_value(operation_name, "p", parameter_value, "at least 0")
@@ -1496,7 +1496,7 @@ function Mean(; type::Maybe{Type{<:AbstractFloat}} = nothing)::Mean
 end
 
 function Mean(operation_name::Token, parameters_values::Dict{String, Token})::Mean
-    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+    type = parse_parameter_value(operation_name, "reduction", parameters_values, "type", nothing) do parameter_value
         return parse_float_type_value(operation_name, "type", parameter_value)
     end
     return Mean(type)
@@ -1549,10 +1549,10 @@ function GeoMean(; type::Maybe{Type{<:AbstractFloat}} = nothing, eps::StorageRea
 end
 
 function GeoMean(operation_name::Token, parameters_values::Dict{String, Token})::GeoMean
-    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+    type = parse_parameter_value(operation_name, "reduction", parameters_values, "type", nothing) do parameter_value
         return parse_float_type_value(operation_name, "type", parameter_value)
     end
-    eps = parse_parameter_value(operation_name, "eltwise", parameters_values, "eps", 0.0) do parameter_value
+    eps = parse_parameter_value(operation_name, "reduction", parameters_values, "eps", 0.0) do parameter_value
         value = parse_number_value(operation_name, "eps", parameter_value, Float64)
         if value < 0
             error_invalid_parameter_value(operation_name, "eps", parameter_value, "not negative")
@@ -1651,7 +1651,7 @@ function Var(; type::Maybe{Type{<:AbstractFloat}} = nothing)::Var
 end
 
 function Var(operation_name::Token, parameters_values::Dict{String, Token})::Var
-    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+    type = parse_parameter_value(operation_name, "reduction", parameters_values, "type", nothing) do parameter_value
         return parse_float_type_value(operation_name, "type", parameter_value)
     end
     return Var(type)
@@ -1706,10 +1706,10 @@ function VarN(; type::Maybe{Type{<:AbstractFloat}} = nothing, eps::StorageReal =
 end
 
 function VarN(operation_name::Token, parameters_values::Dict{String, Token})::VarN
-    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+    type = parse_parameter_value(operation_name, "reduction", parameters_values, "type", nothing) do parameter_value
         return parse_float_type_value(operation_name, "type", parameter_value)
     end
-    eps = parse_parameter_value(operation_name, "eltwise", parameters_values, "eps", 0.0) do parameter_value
+    eps = parse_parameter_value(operation_name, "reduction", parameters_values, "eps", 0.0) do parameter_value
         value = parse_number_value(operation_name, "eps", parameter_value, Float64)
         if value < 0
             error_invalid_parameter_value(operation_name, "eps", parameter_value, "not negative")
@@ -1763,7 +1763,7 @@ function Std(; type::Maybe{Type{<:AbstractFloat}} = nothing)::Std
 end
 
 function Std(operation_name::Token, parameters_values::Dict{String, Token})::Std
-    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+    type = parse_parameter_value(operation_name, "reduction", parameters_values, "type", nothing) do parameter_value
         return parse_float_type_value(operation_name, "type", parameter_value)
     end
     return Std(type)
@@ -1818,10 +1818,10 @@ function StdN(; type::Maybe{Type{<:AbstractFloat}} = nothing, eps::StorageReal =
 end
 
 function StdN(operation_name::Token, parameters_values::Dict{String, Token})::StdN
-    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+    type = parse_parameter_value(operation_name, "reduction", parameters_values, "type", nothing) do parameter_value
         return parse_float_type_value(operation_name, "type", parameter_value)
     end
-    eps = parse_parameter_value(operation_name, "eltwise", parameters_values, "eps", 0.0) do parameter_value
+    eps = parse_parameter_value(operation_name, "reduction", parameters_values, "eps", 0.0) do parameter_value
         value = parse_number_value(operation_name, "eps", parameter_value, Float64)
         if value < 0
             error_invalid_parameter_value(operation_name, "eps", parameter_value, "not negative")

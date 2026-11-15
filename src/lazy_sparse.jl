@@ -555,7 +555,7 @@ function Base.convert(::Type{M}, matrix::LazySparseMatrix{Tv, Ti})::M where {Tv,
 end
 
 # `TanayLabUtilities.colptr` / `rowval` / `nzval` are the writer-side sparse-component accessors that
-# `FilesFormat.write_sparse_numeric_matrix` (and `ZipFormat.write_sparse_numeric_matrix`) call when
+# `PackedFormat.packed_format_write_sparse_numeric_matrix!` (for `FilesDaf` and `ZipDaf`) calls when
 # `set_matrix!` reaches the format layer. They are explicit per-type methods (`SparseMatrixCSC`, `NamedArray`,
 # `SparseArrays.ReadOnly`) with no generic `AbstractSparseMatrixCSC` fallback, so dispatch on `LazySparseMatrix`
 # would error out without these overrides. Like the `SparseArrays.ReadOnly` methods, each returns the plain arrays of

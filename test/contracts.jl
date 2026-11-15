@@ -1429,8 +1429,8 @@ nested_test("contracts") do
             nested_test("delete_matrix!") do
                 @test_throws chomp("""
                              modifying OptionalInput matrix: UMIs
-                             of the rows_axis: cell
-                             and the columns_axis: gene
+                             of the rows axis: cell
+                             and the columns axis: gene
                              for the computation: computation
                              on the daf data: memory!
                              """) delete_matrix!(contract_daf, "cell", "gene", "UMIs")
@@ -1456,8 +1456,8 @@ nested_test("contracts") do
             nested_test("relayout_matrix!") do
                 @test_throws chomp("""
                              modifying OptionalInput matrix: UMIs
-                             of the rows_axis: gene
-                             and the columns_axis: cell
+                             of the rows axis: gene
+                             and the columns axis: cell
                              for the computation: computation
                              on the daf data: memory!
                              """) relayout_matrix!(contract_daf, "cell", "gene", "UMIs"; overwrite = true)
@@ -1474,8 +1474,8 @@ nested_test("contracts") do
             nested_test("set_matrix!") do
                 @test_throws chomp("""
                              modifying OptionalInput matrix: UMIs
-                             of the rows_axis: cell
-                             and the columns_axis: gene
+                             of the rows axis: cell
+                             and the columns axis: gene
                              for the computation: computation
                              on the daf data: memory!
                              """) set_matrix!(contract_daf, "cell", "gene", "UMIs", [0 1 2; 3 4 5]; overwrite = true)

@@ -224,11 +224,6 @@ using Zarr
 
 import ..Formats
 import ..Formats.Internal
-import ..MmapZipStores.CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE
-import ..MmapZipStores.LOCAL_FILE_HEADER_FIXED_SIZE
-import ..MmapZipStores.TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE
-import ..MmapZipStores.ZIP64_CENTRAL_DIRECTORY_EXTRA_SIZE
-import ..MmapZipStores.ZIP64_LOCAL_FILE_HEADER_EXTRA_SIZE
 import ..PackedFormat.buffer_byte_fetcher
 import ..PackedFormat.buffer_suffix_byte_fetcher
 import ..PackedFormat.build_shard_metadata
@@ -253,8 +248,10 @@ import ..PackedFormat.PackedCodec
 import ..PackedFormat.PackedDenseMatrix
 import ..PackedFormat.PackedSparseComponent
 import ..PackedFormat.position_in_sink
+import ..PackedFormat.reserve_mmap_shard_region
 import ..PackedFormat.seek_in_sink!
 import ..PackedFormat.shard_fill_value
+import ..PackedFormat.shard_raw_bytes_bound
 import ..PackedFormat.ShardChunkScratch
 import ..PackedFormat.submit_shard_chunk!
 import ..PackedFormat.take_bytes!
@@ -949,7 +946,8 @@ function write_packed_shard!(array::ZArray{T, N}, data::AbstractArray{T, N})::No
     inner_chunk_shape = sharding_codec.chunk_shape
     chunks_per_shard = Zarr.Codecs.V3Codecs.calculate_chunks_per_shard(size(array), inner_chunk_shape)
     chunk_key_str = chunk_key(array, single_chunk_suffix(array))
-    sink = open_dual_shard_sink(array.storage, chunk_key_str, chunks_per_shard, inner_chunk_shape, T)
+    raw_bytes_bound = shard_raw_bytes_bound(data, inner_chunk_shape, prod(chunks_per_shard))
+    sink = open_dual_shard_sink(array.storage, chunk_key_str, chunks_per_shard, raw_bytes_bound)
     writer = IncrementalShardWriter(
         sink,
         sharding_codec.codecs,
@@ -965,8 +963,8 @@ end
 # Open a sink for [`write_packed_shard!`](@ref). The sink type depends on the underlying Zarr store: `DirectoryStore`
 # gets an `IOStream` over the chunk file; `MmapZipStore` gets an [`MmapShardRegion`](@ref) over a freshly-reserved
 # outer-zip entry; `DictStore` gets a [`DictStoreSink`](@ref) that writes the accumulated bytes back into the dict
-# on `close`.
-function open_dual_shard_sink(storage::Zarr.DirectoryStore, chunk_key_str::AbstractString, ::Tuple, ::Tuple, ::Type)
+# on `close`. The `raw_bytes_bound` (see [`shard_raw_bytes_bound`](@ref)) sizes the reserved entry.
+function open_dual_shard_sink(storage::Zarr.DirectoryStore, chunk_key_str::AbstractString, ::Tuple, ::Integer)
     chunk_path = joinpath(storage.folder, chunk_key_str)
     mkpath(dirname(chunk_path))
     return open(chunk_path, "w")
@@ -976,27 +974,12 @@ function open_dual_shard_sink(
     storage::MmapZipStore,
     chunk_key_str::AbstractString,
     chunks_per_shard::Tuple,
-    inner_chunk_shape::Tuple,
-    ::Type{T},
-)::MmapShardRegion where {T}
-    n_chunks = UInt64(prod(chunks_per_shard))
-    per_chunk_overhead = UInt64(LOCAL_FILE_HEADER_FIXED_SIZE + 64 + ZIP64_LOCAL_FILE_HEADER_EXTRA_SIZE)
-    per_chunk_upper_bound = UInt64(2 * prod(inner_chunk_shape) * sizeof(T) + 4096) + per_chunk_overhead
-    per_cd_entry_overhead = UInt64(CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE + 64 + ZIP64_CENTRAL_DIRECTORY_EXTRA_SIZE)
-    index_size = UInt64(16 * n_chunks + 4)
-    cd_region_size = n_chunks * per_cd_entry_overhead + UInt64(TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE)
-    reserved_size = index_size + n_chunks * per_chunk_upper_bound + cd_region_size
-    region = reserve_mmap_zip_entry!(storage, chunk_key_str, reserved_size)
-    return MmapShardRegion(storage, chunk_key_str, region, UInt64(0), UInt64(0), reserved_size)
+    raw_bytes_bound::Integer,
+)::MmapShardRegion
+    return reserve_mmap_shard_region(storage, chunk_key_str, prod(chunks_per_shard), raw_bytes_bound)
 end
 
-function open_dual_shard_sink(
-    storage::Zarr.DictStore,
-    chunk_key_str::AbstractString,
-    ::Tuple,
-    ::Tuple,
-    ::Type,
-)::DictStoreSink
+function open_dual_shard_sink(storage::Zarr.DictStore, chunk_key_str::AbstractString, ::Tuple, ::Integer)::DictStoreSink
     return DictStoreSink(storage, String(chunk_key_str), InMemorySink())
 end
 
@@ -2036,7 +2019,8 @@ function packed_streaming_dense_matrix(
     sharding_codec = array.metadata.pipeline.array_bytes
     chunks_per_shard = (1, ncols)
     chunk_key_str = chunk_key(array, single_chunk_matrix_suffix(array))
-    sink = open_dual_shard_sink(group.storage, chunk_key_str, chunks_per_shard, (nrows, 1), T)
+    raw_bytes_bound = shard_raw_bytes_bound(T, (nrows, 1), ncols)
+    sink = open_dual_shard_sink(group.storage, chunk_key_str, chunks_per_shard, raw_bytes_bound)
     writer = IncrementalShardWriter(sink, sharding_codec.codecs, sharding_codec.index_codecs, zero(T), chunks_per_shard)
     # Columns may be written from any task, so each column takes a scratch from a reusable storage.
     scratches = ReusableStorage(() -> ShardChunkScratch())
@@ -2093,7 +2077,8 @@ function packed_streaming_sparse_component(
             else
                 array = sharded_zcreate(T, matrix_group, component, (n_elements,), chunk_shape, bytes_bytes_codecs)
                 shard_key = chunk_key(array, single_chunk_suffix(array))
-                sink = open_dual_shard_sink(matrix_group.storage, shard_key, chunks_per_shard, chunk_shape, T)
+                raw_bytes_bound = shard_raw_bytes_bound(T, chunk_shape, chunks_per_shard[1])
+                sink = open_dual_shard_sink(matrix_group.storage, shard_key, chunks_per_shard, raw_bytes_bound)
             end
             writer[] = IncrementalShardWriter(
                 sink,

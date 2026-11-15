@@ -811,13 +811,11 @@ function Formats.format_set_matrix!(
     ncols = Formats.format_axis_length(files, columns_axis)
     matrix = matrix == 0 ? spzeros(typeof(matrix), nrows, ncols) : matrix
 
-    # Contract: callers must have invoked `update_before_set_matrix` (which delegates to `format_delete_matrix!`)
-    # before reaching here, so the per-property files have already been removed from disk. The public `set_matrix!`
-    # path in `writers.jl` does this. There is one internal caller — `MemoryDaf.format_relayout_matrix!` — that
-    # relies on the surrounding `relayout!` orchestration in `writers.jl` having already cleaned the destination
-    # `(columns_axis, rows_axis, name)` slot before invoking the relayout dispatch. Any new internal call site must
-    # also satisfy this contract to avoid stale `.json` / `.data` / `.txt` / `.colptr` / `.rowval` / `.nzval*` /
-    # `.nztxt` files.
+    # Contract: callers must have invoked `update_before_set_matrix` (which delegates to `format_delete_matrix!`) before
+    # reaching here, so the per-property files have already been removed from disk. The public `set_matrix!` path in
+    # `writers.jl` does this, and so does `relayout_stored_matrix!` there. The reorder's `replace_reorder_matrix`
+    # removes the files itself before it writes. Any new internal call site must also satisfy this contract to avoid
+    # stale `.json` / `.data` / `.txt` / `.colptr` / `.rowval` / `.nzval*` / `.nztxt` files.
     base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
     if matrix isa StorageReal
         write_dense_array_json(files, base_key, typeof(matrix))

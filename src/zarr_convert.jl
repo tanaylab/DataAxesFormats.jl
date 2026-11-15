@@ -925,7 +925,7 @@ function files_matrix_to_zarr(
 end
 
 # Resolve the source-side per-component element count from the descriptor's `n_elements` (v1.1) or the flat-file size
-# (v1.0 fallback). Mirrors the logic FilesDaf's reader uses in `open_sparse_component`.
+# (v1.0 fallback). Mirrors the logic FilesDaf's reader uses in `packed_format_open_sparse_component_eager`.
 function sparse_component_count(
     descriptor::Maybe{AbstractDict},
     source_base::AbstractString,
@@ -939,8 +939,8 @@ function sparse_component_count(
 end
 
 # Whether the FilesDaf source has a stored value for the named sparse component, considering both the flat
-# (`<base>.<component>`) and packed (`<base>.<component>.zip`) on-disk paths. Mirrors FilesDaf's
-# `has_sparse_component`. The descriptor is consulted only as a hint; the file system is authoritative.
+# (`<base>.<component>`) and packed (`<base>.<component>.zip`) on-disk paths. The file system is authoritative, so the
+# descriptor isn't consulted.
 function has_files_sparse_component(
     source_base::AbstractString,
     component::AbstractString,

@@ -822,6 +822,7 @@ function Formats.format_delete_vector!(
 end
 
 function Formats.format_vectors_set(chain::AnyChain, axis::AbstractString)::AbstractSet{<:AbstractString}
+    @assert Formats.has_data_read_lock(chain)
     return reduce(
         union,
         AbstractSet{<:AbstractString}[
@@ -837,6 +838,7 @@ function Formats.format_get_vector(
     axis::AbstractString,
     name::AbstractString,
 )::Tuple{StorageVector, Maybe{Formats.CacheGroup}}
+    @assert Formats.has_data_read_lock(chain)
     for daf in reverse(chain.dafs)
         if Formats.format_has_axis(daf, axis; for_change = false) && Formats.format_has_vector(daf, axis, name)
             return (Formats.read_only_array(Formats.get_vector_through_cache(daf, axis, name)), nothing)

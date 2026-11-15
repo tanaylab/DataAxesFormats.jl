@@ -142,5 +142,15 @@ nested_test("tokens") do
                          at:   ▲
                          """) token_strings("א : x")
         end
+
+        nested_test("error_at_empty") do
+            tokens = DataAxesFormats.Tokens.tokenize("x '' y", OPERATORS)
+            @test [token.token_index for token in tokens] == [1, 2, 3]
+            @test_throws chomp("""
+                         bad
+                         in: x '' y
+                         at:   ▲▲
+                         """) DataAxesFormats.Tokens.error_at_token(tokens[2], "bad")
+        end
     end
 end

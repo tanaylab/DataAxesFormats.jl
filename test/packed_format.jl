@@ -1650,6 +1650,11 @@ nested_test("packed_format") do
             for (open_daf, daf_path) in (
                 ((daf_path, mode) -> FilesDaf(daf_path, mode; name = "files!", packed = true), "$(path)/files"),
                 ((daf_path, mode) -> ZipDaf(daf_path, mode; name = "zip!", packed = true), "$(path)/zip.daf.zip"),
+                ((daf_path, mode) -> ZarrDaf(daf_path, mode; name = "zarr!", packed = true), "$(path)/zarr.daf.zarr"),
+                (
+                    (daf_path, mode) -> ZarrDaf(daf_path, mode; name = "zarr_zip!", packed = true),
+                    "$(path)/zarr.daf.zarr.zip",
+                ),
             )
                 daf = open_daf(daf_path, "w+")
                 add_axis!(daf, "entry", ["e$(index)" for index in 1:3001])
@@ -2256,6 +2261,40 @@ nested_test("packed_format") do
                         copyto!(nzval, 1, ones(Float32, 10), 1, 10)
                         return nothing  # UNTESTED
                     end
+                    return nothing
+                end
+            end
+
+            nested_test("chained") do
+                mktempdir() do path
+                    daf = files_factory(path; packed = true)
+                    add_axis!(daf, "row", ["r$(index)" for index in 1:4096])
+                    add_axis!(daf, "col", ["c$(index)" for index in 1:16])
+                    original = SparseMatrixCSC(
+                        4096,
+                        16,
+                        collect(1:1024:16385),
+                        repeat(collect(1:4:4096), 16),
+                        Float32.(1:16384),
+                    )
+                    ChainedVector = DataAxesFormats.PackedFormat.SentinelArrays.ChainedVector
+                    chained_rowval = ChainedVector([original.rowval[1:8192], original.rowval[8193:end]])
+                    chained_nzval = ChainedVector([original.nzval[1:8192], original.nzval[8193:end]])
+                    empty_sparse_matrix!(
+                        daf,
+                        "row",
+                        "col",
+                        "data",
+                        Float32,
+                        16384;
+                        packed = true,
+                    ) do colptr, rowval, nzval
+                        colptr .= original.colptr
+                        copyto!(rowval, 1, chained_rowval, 1, 16384)
+                        copyto!(nzval, 1, chained_nzval, 1, 16384)
+                        return nothing
+                    end
+                    @test get_matrix(daf, "row", "col", "data") == original
                     return nothing
                 end
             end

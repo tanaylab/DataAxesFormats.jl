@@ -206,7 +206,8 @@ function tokenize(string::AbstractString, operators::Regex)::Vector{Token}
         end
 
         if startswith(rest_of_string, "''")
-            push!(tokens, Token(false, "", token_index, first_index, first_index + 2, "''"))
+            push!(tokens, Token(false, "", token_index, first_index, first_index + 1, encoded_string))
+            token_index += 1
             first_index += 2
             rest_of_string = rest_of_string[3:end]
             continue
@@ -276,8 +277,9 @@ function error_at_token(token::Token, message::AbstractString; at_end::Bool = fa
         indent = repeat(" ", decode_index(token.encoded_string, token.last_index))
         marker = "▲"
     else
-        indent = repeat(" ", decode_index(token.encoded_string, token.first_index - 1))
-        marker = repeat("▲", length(token.value))
+        first_decoded_index = decode_index(token.encoded_string, token.first_index - 1)
+        indent = repeat(" ", first_decoded_index)
+        marker = repeat("▲", decode_index(token.encoded_string, token.last_index) - first_decoded_index)
     end
     return error(chomp(message) * "\n" * """
                                          in: $(decode_expression(token.encoded_string))

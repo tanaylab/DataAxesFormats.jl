@@ -218,6 +218,10 @@ nested_test("views") do
                                of the daf data: memory!
                                """) axis_vector(view, "cell")
         end
+
+        nested_test("invalid") do
+            @test_throws "invalid ViewAxis: \"gene\" => 1" viewer(daf; axes = ["gene" => 1])
+        end
     end
 
     nested_test("vector") do
@@ -591,6 +595,28 @@ nested_test("views") do
                 data = [VIEW_ALL_DATA..., ("batch", "cell", "gene", "is_high") => nothing],
             )
             @assert !has_matrix(view, "cell", "gene", "U_is_high")
+        end
+
+        nested_test("separator") do
+            set_matrix!(daf, "gene", "cell", "Uxis_high", [true false; false true; true false]; relayout = false)
+            set_matrix!(daf, "gene", "cell", "is_high", [true false; false true; true false]; relayout = false)
+            set_matrix!(daf, "gene", "cell", "U_is_low", [true false; false true; true false]; relayout = false)
+            view = viewer(
+                daf;
+                name = "view!",
+                axes = [VIEW_ALL_AXES],
+                data = [VIEW_ALL_DATA..., ("batch", "cell", "gene", "is_high") => nothing],
+            )
+            @test !has_matrix(view, "cell", "gene", "U_is_high")
+            @test has_matrix(view, "cell", "gene", "Uxis_high")
+            @test has_matrix(view, "cell", "gene", "U_is_low")
+            view = viewer(
+                daf;
+                name = "view!",
+                axes = [VIEW_ALL_AXES],
+                data = [("batch", "cell", "gene", "is_high") => "="],
+            )
+            @test matrices_set(view, "cell", "gene"; tensors = false) == Set(["U_is_high", "V_is_high"])
         end
 
         nested_test("dense") do

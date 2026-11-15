@@ -421,6 +421,8 @@ nested_test("queries") do
                 nested_test("empty") do
                     set_vector!(daf, "cell", "age", [1, 2])
                     @test get_result(daf, "@ cell [ age < 0 ] : age >> Sum || 0") == 0
+                    set_vector!(daf, "cell", "count", UInt32[1, 2])
+                    @test daf["@ cell [ age < 0 ] : count >> Sum || 0"] === UInt64(0)
                 end
 
                 nested_test("!empty") do
@@ -475,6 +477,8 @@ nested_test("queries") do
                     set_matrix!(daf, "cell", "gene", "UMIs", [0 1; 2 3])
                     set_vector!(daf, "cell", "age", [1, 2])
                     @test get_result(daf, "@ cell [ age < 0 ] @ gene :: UMIs >> Sum || 0") == 0
+                    set_matrix!(daf, "cell", "gene", "counts", UInt32[0 1; 2 3])
+                    @test daf["@ cell [ age < 0 ] @ gene :: counts >> Sum || 0"] === UInt64(0)
                 end
 
                 nested_test("!empty") do
@@ -777,6 +781,8 @@ nested_test("queries") do
                               ("cell", Pair{String, Int64}[])
                         @test get_result(daf, "@ cell @ gene [ name = Q ] :: UMIs >| Sum || 0") ==
                               ("cell", ["X" => 0, "Y" => 0])
+                        set_matrix!(daf, "cell", "gene", "counts", UInt32[0 1 2; 3 4 5])
+                        @test eltype(daf["@ cell @ gene [ name = Q ] :: counts >| Sum || 0"]) === UInt64
                     end
 
                     nested_test("!empty") do
@@ -812,6 +818,8 @@ nested_test("queries") do
                     nested_test("empty") do
                         @test get_result(daf, "@ cell [ name = Q ] @ gene :: UMIs >- Sum || 0") ==
                               ("gene", ["A" => 0, "B" => 0, "C" => 0])
+                        set_matrix!(daf, "cell", "gene", "counts", UInt32[0 1 2; 3 4 5])
+                        @test eltype(daf["@ cell [ name = Q ] @ gene :: counts >- Sum || 0"]) === UInt64
                         @test get_result(daf, "@ cell @ gene [ name = Q ] :: UMIs >- Sum || 0") ==
                               ("gene", Pair{String, Int64}[])
                     end
@@ -1168,6 +1176,24 @@ nested_test("queries") do
                                 ("Y", "C") => "cyan",
                             ],
                         )
+                    end
+
+                    nested_test("eltwise") do
+                        # The final value replaces the result of the eltwise operation, not its input.
+                        set_vector!(daf, "tag", "age", [5, 7, 9])
+                        @test get_result(daf, "@ cell @ gene :: tag ?? 0 : age % Clamp min 6") == (
+                            ("cell", "gene"),
+                            [
+                                ("X", "A") => 0,
+                                ("X", "B") => 7,
+                                ("X", "C") => 9,
+                                ("Y", "A") => 0,
+                                ("Y", "B") => 7,
+                                ("Y", "C") => 6,
+                            ],
+                        )
+                        set_vector!(daf, "cell", "tag", ["", "U"])
+                        @test get_result(daf, "@ cell : tag ?? 0 : age % Clamp min 6") == ("cell", ["X" => 0, "Y" => 6])
                     end
 
                     nested_test("!value") do

@@ -4524,7 +4524,11 @@ M412.08   │ 0.0
 </code>
 </a>), the final value is applied at the end of the lookup chain (
 <code>?? final-value : property-with-entries-of-axis : property-with-entries-of-other-axis : property-of-other-axis
-</code>).
+</code>). It is also applied after any element-wise operations that follow the lookups (see 
+<a href="queries.html#DataAxesFormats.Queries.IfNot">
+<code>IfNot
+</code>
+</a>).
 </p>
 <p>
 <a href="assets/vector_lookup.svg">
@@ -11109,6 +11113,18 @@ end
 </code> allows us to mask out that entry from the result instead. Specifying a 
 <code>final_value
 </code> will use it for the final property value (since there may be an arbitrarily long chain of lookup operations).
+</p>
+<p>The 
+<code>final_value
+</code> is the final value of the entry. It is applied after any element-wise operations that follow the lookups (e.g., in 
+<code>@ cell : type ?? 0 : age % Clamp min 1
+</code>, a cell with no type gets 0, not 1). It is converted to the element type of the result, so it must fit there (e.g., a negative 
+<code>final_value
+</code> followed by 
+<code>% Abs
+</code> is an error, since 
+<code>Abs
+</code> returns unsigned values).
 </p>
 </div>
 </section>

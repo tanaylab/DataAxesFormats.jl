@@ -113,11 +113,6 @@ import ..FilesFormat.MAJOR_VERSION
 import ..FilesFormat.MINOR_VERSION
 import ..Formats
 import ..Formats.Internal
-import ..MmapZipStores.CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE
-import ..MmapZipStores.LOCAL_FILE_HEADER_FIXED_SIZE
-import ..MmapZipStores.TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE
-import ..MmapZipStores.ZIP64_CENTRAL_DIRECTORY_EXTRA_SIZE
-import ..MmapZipStores.ZIP64_LOCAL_FILE_HEADER_EXTRA_SIZE
 import ..Operations.DTYPE_BY_NAME
 import ..PackedFormat.ChunkedArray
 import ..PackedFormat.chunks_for
@@ -127,7 +122,6 @@ import ..PackedFormat.IncrementalShardWriter
 import ..PackedFormat.is_packed_component
 import ..PackedFormat.make_streaming_shard_writer
 import ..PackedFormat.open_packed_shard_from_buffer
-import ..PackedFormat.MmapShardRegion
 import ..PackedFormat.packed_can_stream_concurrently
 import ..PackedFormat.packed_entry_size
 import ..PackedFormat.packed_finalize_entry!
@@ -165,6 +159,7 @@ import ..PackedFormat.packed_write_typed_array!
 import ..PackedFormat.PackedCodec
 import ..PackedFormat.PackedDaf
 import ..PackedFormat.parse_sparse_descriptor
+import ..PackedFormat.reserve_mmap_shard_region
 import ..PackedFormat.sparse_matrix_json_bytes
 import ..PackedFormat.sparse_vector_json_bytes
 import ..PackedFormat.v3_bytes_codecs_for
@@ -513,7 +508,7 @@ end
 
 # Names of ZIP entries whose key is exactly `<relative_directory>/<name><suffix>` (i.e. directly
 # under the directory, no further `/`), with `<suffix>` stripped. Mirrors
-# `FilesFormat.get_names_set` (`src/files_format.jl:1088`) for the archive backend.
+# `FilesFormat.get_names_set` for the archive backend.
 function entries_in_directory(
     zip_daf::ZipDaf,
     relative_directory::AbstractString,
@@ -565,7 +560,7 @@ function owned_entry_bytes(zip_daf::ZipDaf, key::AbstractString)::Vector{UInt8}
 end
 
 # Read the contents of a `.txt` / `.nztxt` entry as one `SubString` per line. Mirrors
-# `FilesFormat.mmap_file_lines` (`src/files_format.jl:1103`) but draws bytes from the archive
+# `FilesFormat.mmap_file_lines` but draws bytes from the archive
 # rather than the filesystem.
 function read_entry_lines(
     zip_daf::ZipDaf,
@@ -775,10 +770,8 @@ function packed_finalize_entry!(zip_daf::ZipDaf, key::AbstractString)::Nothing
     return nothing
 end
 
-# Reserve an upper-bound outer-zip entry and build a streaming `IncrementalShardWriter` over it. The
-# reservation budgets for: the Zarr index slab at offset 0, per-chunk `[LFH | encoded bytes]` with codec
-# slack and a generous LFH/CD overhead allowance, plus the trailing ZIP64 EOCD region with one CD entry per
-# chunk. The sink shrinks the reservation to the actual shard size and patches the outer-zip CRC at close.
+# Reserve an upper-bound outer-zip entry and build a streaming `IncrementalShardWriter` over it. The sink shrinks the
+# reservation to the actual shard size and patches the outer-zip CRC at close.
 function packed_make_streaming_shard_writer(
     zip_daf::ZipDaf,
     shard_key::AbstractString,
@@ -787,16 +780,8 @@ function packed_make_streaming_shard_writer(
     raw_bytes_bound::Integer,
     codec::PackedCodec,
 )::IncrementalShardWriter where {T}
-    n_chunks = UInt64(prod(chunks_per_shard))
-    per_chunk_overhead = UInt64(LOCAL_FILE_HEADER_FIXED_SIZE + 64 + ZIP64_LOCAL_FILE_HEADER_EXTRA_SIZE)
-    chunks_upper_bound = UInt64(2 * raw_bytes_bound) + n_chunks * (UInt64(4096) + per_chunk_overhead)
-    per_cd_entry_overhead = UInt64(CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE + 64 + ZIP64_CENTRAL_DIRECTORY_EXTRA_SIZE)
-    index_size = UInt64(16 * n_chunks + 4)
-    cd_region_size = n_chunks * per_cd_entry_overhead + UInt64(TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE)
-    reserved_size = index_size + chunks_upper_bound + cd_region_size
     physical_key = entry_key(zip_daf, shard_key)
-    region = reserve_mmap_zip_entry!(zip_daf.store, physical_key, reserved_size)
-    sink = MmapShardRegion(zip_daf.store, physical_key, region, UInt64(0), UInt64(0), reserved_size)
+    sink = reserve_mmap_shard_region(zip_daf.store, physical_key, prod(chunks_per_shard), raw_bytes_bound)
     return make_streaming_shard_writer(sink, T, chunks_per_shard, v3_bytes_codecs_for(codec, T))
 end
 

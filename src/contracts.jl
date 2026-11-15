@@ -1780,8 +1780,8 @@ function access_matrix(
     if is_immutable(tracker.expectation; is_for_modify)
         error(chomp("""
               modifying $(tracker.expectation) matrix: $(name)
-              of the rows_axis: $(rows_axis)
-              and the columns_axis: $(columns_axis)
+              of the rows axis: $(rows_axis)
+              and the columns axis: $(columns_axis)
               for the computation: $(contract_daf.computation)
               on the daf data: $(contract_daf.daf.name)
               """))

@@ -247,7 +247,7 @@ function viewer(
             axis isa Union{Pair, Tuple} &&
             length(axis) == 2 &&
             axis[1] isa AbstractString &&
-            axis[1] isa Maybe{QueryString}
+            axis[2] isa Maybe{QueryString}
         ) "invalid ViewAxis: $(axis)"
     end
 
@@ -807,6 +807,17 @@ function is_identity_vector(view::DafView, axis::AbstractString, name::AbstractS
     @assert false
 end
 
+# Whether a matrix `name` is `<entry>_<key_name>` of the tensor `key_name`, for an `<entry>` in the `main_axis_dict`.
+function is_tensor_matrix(name::AbstractString, key_name::AbstractString, main_axis_dict::AbstractDict)::Bool
+    if !endswith(name, key_name)
+        return false
+    end
+    separator_index = ncodeunits(name) - ncodeunits(key_name)
+    return separator_index >= 1 &&
+           codeunit(name, separator_index) == UInt8('_') &&
+           haskey(main_axis_dict, SubString(name, 1, prevind(name, separator_index)))
+end
+
 function is_identity_matrix(
     view::DafView,
     rows_axis::AbstractString,
@@ -825,8 +836,7 @@ function is_identity_matrix(
             ((key_rows_axis, key_columns_axis), (key_columns_axis, key_rows_axis))
             if test_key_rows_axis == rows_axis &&
                test_key_columns_axis == columns_axis &&
-               endswith(name, key_name) &&
-               haskey(axis_dict(view.daf, key_main_axis), name[1:(end - length(key_name) - 1)])
+               is_tensor_matrix(name, key_name, axis_dict(view.daf, key_main_axis))
                 return query == "="
             end
         end
@@ -934,8 +944,7 @@ function fetch_matrix_query(
             ((key_rows_axis, key_columns_axis), (key_columns_axis, key_rows_axis))
             if test_key_rows_axis == rows_axis &&
                test_key_columns_axis == columns_axis &&
-               endswith(name, key_name) &&
-               haskey(axis_dict(view.daf, key_main_axis), name[1:(end - length(key_name) - 1)])
+               is_tensor_matrix(name, key_name, axis_dict(view.daf, key_main_axis))
                 query = prepare_matrix_query(
                     view,
                     rows_axis_query,
@@ -1239,10 +1248,7 @@ function collect_view_tensor(
                (test_key_rows_axis == columns_axis && test_key_columns_axis == rows_axis)
                 for candidate_name in
                     matrices_set(view.daf, base_rows_axis, base_columns_axis; tensors = false, relayout = false)
-                    if endswith(candidate_name, key_name) &&
-                       candidate_name[end - length(key_name)] == '_' &&
-                       haskey(main_axis_dict, candidate_name[1:(end - length(key_name) - 1)]) &&
-                       !(candidate_name in seen_matrices)
+                    if is_tensor_matrix(candidate_name, key_name, main_axis_dict) && !(candidate_name in seen_matrices)
                         push!(matrices, candidate_name)
                     end
                 end

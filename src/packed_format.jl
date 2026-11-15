@@ -101,6 +101,7 @@ using DiskArrays
 using HTTP
 using JSON
 using LRUCache
+using SentinelArrays
 using SparseArrays
 using TanayLabUtilities
 using Zarr
@@ -818,6 +819,26 @@ function Base.copyto!(
         source_element += n_copied_into_chunk
     end
     return component
+end
+
+# SentinelArrays' `copyto!` from a `ChainedVector` into any vector is as specific as the method above, so a copy from a
+# `ChainedVector` would be ambiguous without this.
+function Base.copyto!(
+    component::PackedSparseComponent{T},
+    first_element::Union{Signed, Unsigned},
+    source::SentinelArrays.ChainedVector,
+    first_source_element::Union{Signed, Unsigned},
+    n_copied::Union{Signed, Unsigned},
+)::PackedSparseComponent{T} where {T}
+    return invoke(
+        copyto!,
+        Tuple{PackedSparseComponent{T}, Integer, AbstractVector, Integer, Integer},
+        component,
+        first_element,
+        source,
+        first_source_element,
+        n_copied,
+    )
 end
 
 # The staging of the elements of a chunk, taken from the reusable storage by the first write into the chunk.
@@ -2162,6 +2183,26 @@ mutable struct MmapShardRegion  # NOLINT
     cursor::UInt64
     max_offset::UInt64
     reserved_size::UInt64
+end
+
+# Reserve the `key` entry of the `store` for a shard of `n_chunks` inner chunks, whose raw bytes are at most
+# `raw_bytes_bound` (see [`shard_raw_bytes_bound`](@ref)), and return a sink over it. The reservation budgets for: the
+# Zarr index slab at offset 0, per-chunk `[LFH | encoded bytes]` with codec slack and a generous LFH/CD overhead
+# allowance, plus the trailing ZIP64 EOCD region with one CD entry per chunk.
+function reserve_mmap_shard_region(
+    store::MmapZipStore,
+    key::AbstractString,
+    n_chunks::Integer,
+    raw_bytes_bound::Integer,
+)::MmapShardRegion
+    per_chunk_overhead = UInt64(LOCAL_FILE_HEADER_FIXED_SIZE + 64 + ZIP64_LOCAL_FILE_HEADER_EXTRA_SIZE)
+    chunks_upper_bound = UInt64(2 * raw_bytes_bound) + UInt64(n_chunks) * (UInt64(4096) + per_chunk_overhead)
+    per_cd_entry_overhead = UInt64(CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE + 64 + ZIP64_CENTRAL_DIRECTORY_EXTRA_SIZE)
+    index_size = UInt64(16 * n_chunks + 4)
+    cd_region_size = UInt64(n_chunks) * per_cd_entry_overhead + UInt64(TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE)
+    reserved_size = index_size + chunks_upper_bound + cd_region_size
+    region = reserve_mmap_zip_entry!(store, key, reserved_size)
+    return MmapShardRegion(store, key, region, UInt64(0), UInt64(0), reserved_size)
 end
 
 # Growable in-memory sink (`InMemorySink`) used when the caller wants the encoded dual-format shard bytes
