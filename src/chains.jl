@@ -857,6 +857,27 @@ function Formats.format_vector_metadata(chain::AnyChain, axis::AbstractString, n
     @assert false
 end
 
+# The last daf of the `chain` that holds the matrix, in either layout (or `nothing`). It overrides the earlier dafs even
+# if they hold the matrix in the other layout, so the chain reads both layouts of the matrix from it.
+function holder_of_matrix(
+    chain::AnyChain,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Maybe{DafReader}
+    for daf in reverse(chain.dafs)
+        if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
+           Formats.format_has_axis(daf, columns_axis; for_change = false) &&
+           (
+               Formats.format_has_matrix(daf, rows_axis, columns_axis, name) ||
+               Formats.format_has_matrix(daf, columns_axis, rows_axis, name)
+           )
+            return daf
+        end
+    end
+    return nothing
+end
+
 function Formats.format_has_matrix(
     chain::AnyChain,
     rows_axis::AbstractString,
@@ -864,14 +885,8 @@ function Formats.format_has_matrix(
     name::AbstractString,
 )::Bool
     @assert Formats.has_data_read_lock(chain)
-    for daf in reverse(chain.dafs)
-        if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
-           Formats.format_has_axis(daf, columns_axis; for_change = false) &&
-           Formats.format_has_matrix(daf, rows_axis, columns_axis, name)
-            return true
-        end
-    end
-    return false
+    holder = holder_of_matrix(chain, rows_axis, columns_axis, name)
+    return holder !== nothing && Formats.format_has_matrix(holder, rows_axis, columns_axis, name)
 end
 
 function Formats.format_has_cached_matrix(
@@ -881,14 +896,8 @@ function Formats.format_has_cached_matrix(
     name::AbstractString,
 )::Bool
     @assert Formats.has_data_read_lock(chain)
-    for daf in reverse(chain.dafs)
-        if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
-           Formats.format_has_axis(daf, columns_axis; for_change = false) &&
-           Formats.format_has_cached_matrix(daf, rows_axis, columns_axis, name)
-            return true
-        end
-    end
-    return false
+    holder = holder_of_matrix(chain, rows_axis, columns_axis, name)
+    return holder !== nothing && Formats.format_has_cached_matrix(holder, rows_axis, columns_axis, name)
 end
 
 # A chain holds no data of its own, so whatever is derived from a matrix is cached in the repository the matrix comes
@@ -901,14 +910,11 @@ function Formats.format_matrix_cache_format(
     name::AbstractString,
 )::Formats.FormatReader
     @assert Formats.has_data_read_lock(chain)
-    for daf in reverse(chain.dafs)
-        if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
-           Formats.format_has_axis(daf, columns_axis; for_change = false) &&
-           Formats.format_has_cached_matrix(daf, rows_axis, columns_axis, name)
-            return Formats.format_matrix_cache_format(daf, rows_axis, columns_axis, name)
-        end
+    holder = holder_of_matrix(chain, rows_axis, columns_axis, name)
+    if holder === nothing
+        return chain  # UNTESTED
     end
-    return chain  # UNTESTED
+    return Formats.format_matrix_cache_format(holder, rows_axis, columns_axis, name)
 end
 
 function Formats.format_set_matrix!(
@@ -1017,25 +1023,20 @@ function Formats.format_relayout_matrix!(
 )::StorageMatrix
     @assert Formats.has_data_write_lock(chain)
 
-    for daf in reverse(chain.dafs)
-        if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
-           Formats.format_has_axis(daf, columns_axis; for_change = false) &&
-           Formats.format_has_cached_matrix(daf, rows_axis, columns_axis, name)
-            if daf isa DafWriter && !daf.internal.is_frozen
-                return Formats.format_relayout_matrix!(daf, rows_axis, columns_axis, name, matrix; is_packed)
-            else
-                return Formats.get_slow_through_cache(  # UNTESTED
-                    daf,
-                    Formats.matrix_cache_key(columns_axis, rows_axis, name),
-                    NamedArray,
-                    MemoryData,
-                ) do
-                    return (Formats.as_named_matrix(daf, columns_axis, rows_axis, flipped(matrix)), nothing)
-                end
-            end
+    holder = holder_of_matrix(chain, rows_axis, columns_axis, name)
+    @assert holder !== nothing && Formats.format_has_cached_matrix(holder, rows_axis, columns_axis, name)
+    if holder isa DafWriter && !holder.internal.is_frozen
+        return Formats.format_relayout_matrix!(holder, rows_axis, columns_axis, name, matrix; is_packed)
+    else
+        return Formats.get_slow_through_cache(  # UNTESTED
+            holder,
+            Formats.matrix_cache_key(columns_axis, rows_axis, name),
+            NamedArray,
+            MemoryData,
+        ) do
+            return (Formats.as_named_matrix(holder, columns_axis, rows_axis, flipped(matrix)), nothing)
         end
     end
-    @assert false
 end
 
 function Formats.format_delete_matrix!(
@@ -1051,7 +1052,10 @@ function Formats.format_delete_matrix!(
         for daf in reverse(chain.dafs[1:(end - 1)])
             if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
                Formats.format_has_axis(daf, columns_axis; for_change = false) &&
-               Formats.format_has_matrix(daf, rows_axis, columns_axis, name)
+               (
+                   Formats.format_has_matrix(daf, rows_axis, columns_axis, name) ||
+                   Formats.format_has_matrix(daf, columns_axis, rows_axis, name)
+               )
                 error(chomp("""
                       failed to delete the matrix: $(name)
                       for the rows axis: $(rows_axis)
@@ -1079,7 +1083,7 @@ function Formats.format_matrices_set(
     columns_axis::AbstractString,
 )::AbstractSet{<:AbstractString}
     @assert Formats.has_data_read_lock(chain)
-    return reduce(
+    names = reduce(
         union,
         AbstractSet{<:AbstractString}[
             Formats.get_matrices_set_through_cache(daf, rows_axis, columns_axis) for
@@ -1088,6 +1092,7 @@ function Formats.format_matrices_set(
         ];
         init = Set{AbstractString}(),
     )
+    return filter!(name -> Formats.format_has_matrix(chain, rows_axis, columns_axis, name), names)
 end
 
 function Formats.format_get_matrix(
@@ -1097,17 +1102,9 @@ function Formats.format_get_matrix(
     name::AbstractString,
 )::Tuple{StorageMatrix, Maybe{Formats.CacheGroup}}
     @assert Formats.has_data_read_lock(chain)
-    for daf in reverse(chain.dafs)
-        if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
-           Formats.format_has_axis(daf, columns_axis; for_change = false) &&
-           Formats.format_has_cached_matrix(daf, rows_axis, columns_axis, name)
-            return (
-                Formats.read_only_array(Formats.get_matrix_through_cache(daf, rows_axis, columns_axis, name)),
-                nothing,
-            )
-        end
-    end
-    @assert false
+    holder = holder_of_matrix(chain, rows_axis, columns_axis, name)
+    @assert holder !== nothing && Formats.format_has_cached_matrix(holder, rows_axis, columns_axis, name)
+    return (Formats.read_only_array(Formats.get_matrix_through_cache(holder, rows_axis, columns_axis, name)), nothing)
 end
 
 function Formats.format_matrix_metadata(
@@ -1117,14 +1114,9 @@ function Formats.format_matrix_metadata(
     name::AbstractString,
 )::PropertyMetadata
     @assert Formats.has_data_read_lock(chain)
-    for daf in reverse(chain.dafs)
-        if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
-           Formats.format_has_axis(daf, columns_axis; for_change = false) &&
-           Formats.format_has_matrix(daf, rows_axis, columns_axis, name)
-            return Formats.format_matrix_metadata(daf, rows_axis, columns_axis, name)
-        end
-    end
-    @assert false
+    holder = holder_of_matrix(chain, rows_axis, columns_axis, name)
+    @assert holder !== nothing && Formats.format_has_matrix(holder, rows_axis, columns_axis, name)
+    return Formats.format_matrix_metadata(holder, rows_axis, columns_axis, name)
 end
 
 function Formats.format_description_header(

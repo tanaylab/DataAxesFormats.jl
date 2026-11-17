@@ -291,6 +291,29 @@ nested_test("chains") do
                         @test matrices_set(chain, "cell", "gene") == Set(["UMIs"])
                         @test !has_matrix(chain, "cell", "gene", "fraction")
                     end
+
+                    nested_test("other layout") do
+                        # The second holds the matrix only in the other layout, so the chain reads it from there in
+                        # both layouts, whether or not the second already holds its relayout.
+                        add_axis!(first, "cell", ["A", "B"])
+                        add_axis!(first, "gene", ["X", "Y", "Z"])
+                        set_matrix!(first, "cell", "gene", "UMIs", [0 1 2; 3 4 5])
+                        add_axis!(second, "cell", ["A", "B"])
+                        add_axis!(second, "gene", ["X", "Y", "Z"])
+                        set_matrix!(second, "gene", "cell", "UMIs", sparse([5 2; 4 1; 3 0]); relayout = false)
+                        @test has_matrix(chain, "cell", "gene", "UMIs")
+                        @test !has_matrix(chain, "cell", "gene", "UMIs"; relayout = false)
+                        @test has_matrix(chain, "gene", "cell", "UMIs"; relayout = false)
+                        @test matrices_set(chain, "cell", "gene"; relayout = false) == Set{String}()
+                        @test matrices_set(chain, "gene", "cell"; relayout = false) == Set(["UMIs"])
+                        @test get_matrix(chain, "cell", "gene", "UMIs") == [5 4 3; 2 1 0]
+                        @test get_matrix(chain, "cell", "gene", "UMIs"; relayout = false, default = nothing) === nothing
+                        @test matrix_metadata(chain, "gene", "cell", "UMIs") ==
+                              matrix_metadata(second, "gene", "cell", "UMIs")
+                        @test get_matrix(second, "cell", "gene", "UMIs") == [5 4 3; 2 1 0]
+                        @test get_matrix(chain, "cell", "gene", "UMIs") == [5 4 3; 2 1 0]
+                        @test get_matrix(chain, "gene", "cell", "UMIs") == [5 2; 4 1; 3 0]
+                    end
                 end
             end
         end
