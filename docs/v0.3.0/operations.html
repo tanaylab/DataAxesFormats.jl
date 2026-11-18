@@ -1135,6 +1135,54 @@
 </section>
 </details>
 </article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Operations.compute_grouped_reduction!">
+<a class="docstring-binding" href="#DataAxesFormats.Operations.compute_grouped_reduction!">
+<code>DataAxesFormats.Operations.compute_grouped_reduction!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">compute_grouped_reduction!(
+    output::AbstractMatrix,
+    operation::ReductionOperation,
+    matrix::StorageMatrix,
+    group_index_per_row::AbstractVector{&lt;:Integer},
+    n_groups::Integer,
+)::Nothing
+</code>
+</pre>
+<p>Reduce the rows of a column-major 
+<code>matrix
+</code> per group into the 
+<code>output
+</code>, which has one row per group and one column per column of the 
+<code>matrix
+</code>. This is 
+<a href="operations.html#DataAxesFormats.Operations.compute_grouped_reduction">
+<code>compute_grouped_reduction
+</code>
+</a> into a given 
+<code>output
+</code>, for callers that reuse it (e.g. a buffer per worker of a parallel loop). The 
+<code>output
+</code> must be able to hold the values of 
+<code>reduction_result_type
+</code> of the 
+<code>operation
+</code>. A row-major 
+<code>matrix
+</code> isn&#39;t supported.
+</p>
+</div>
+</section>
+</details>
+</article>
 <h2 id="Support-functions">
 <a class="docs-heading-anchor" href="#Support-functions">Support functions
 </a>
@@ -1606,6 +1654,12 @@
 <li>
 <a href="operations.html#DataAxesFormats.Operations.compute_grouped_reduction">
 <code>DataAxesFormats.Operations.compute_grouped_reduction
+</code>
+</a>
+</li>
+<li>
+<a href="operations.html#DataAxesFormats.Operations.compute_grouped_reduction!">
+<code>DataAxesFormats.Operations.compute_grouped_reduction!
 </code>
 </a>
 </li>

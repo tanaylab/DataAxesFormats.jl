@@ -673,6 +673,40 @@ nested_test("operations") do
             return nothing
         end
 
+        nested_test("grouped_in_place") do
+            group_index_per_row = [1, 2, 3, 1, 2, 3, 1, 0]
+            integers = [
+                0 0 0 2 1
+                1 0 3 0 0
+                0 6 0 0 2
+                9 0 0 4 0
+                0 0 1 0 0
+                3 0 0 0 0
+                0 2 0 5 0
+                0 0 0 0 3
+            ]
+            column_indices = [5, 1, 4]
+            for values in (integers, sparse(integers), view(sparse(integers), :, column_indices))
+                for operation in (Sum(; type = UInt32), Median())
+                    expected = compute_grouped_reduction(operation, values, group_index_per_row, 3)
+                    buffer = fill(convert(eltype(expected), 77), 4, 6)
+                    output = view(buffer, 1:3, 1:size(values, 2))
+                    @test compute_grouped_reduction!(output, operation, values, group_index_per_row, 3) === nothing
+                    @test output == expected
+                    @test all(buffer[4, :] .== 77)
+                    @test all(buffer[:, (size(values, 2) + 1):end] .== 77)
+                end
+            end
+            @test_throws AssertionError compute_grouped_reduction!(
+                zeros(Int, 2, 2),
+                Sum(),
+                transpose([1 3 5 7; 2 4 6 8]),
+                [1, 2, 1, 2],
+                2,
+            )
+            return nothing
+        end
+
         nested_test("grouped_columns") do
             compute_reduction = DataAxesFormats.Registry.compute_reduction
             reduction_result_type = DataAxesFormats.Registry.reduction_result_type

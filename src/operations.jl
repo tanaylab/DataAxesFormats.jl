@@ -25,6 +25,7 @@ export Sum
 export Var
 export VarN
 export compute_grouped_reduction
+export compute_grouped_reduction!
 export error_invalid_parameter_value
 export float_type_for
 export int_type_for
@@ -2034,8 +2035,42 @@ function compute_grouped_reduction(
     group_index_per_row::AbstractVector{<:Integer},
     n_groups::Integer,
 )::StorageMatrix
+    return with_column_major(matrix) do column_major_matrix
+        output = Matrix{reduction_result_type(operation, eltype(column_major_matrix))}(
+            undef,
+            n_groups,
+            size(column_major_matrix, 2),
+        )
+        compute_grouped_reduction!(output, operation, column_major_matrix, group_index_per_row, n_groups)
+        return output
+    end
+end
+
+"""
+    compute_grouped_reduction!(
+        output::AbstractMatrix,
+        operation::ReductionOperation,
+        matrix::StorageMatrix,
+        group_index_per_row::AbstractVector{<:Integer},
+        n_groups::Integer,
+    )::Nothing
+
+Reduce the rows of a column-major `matrix` per group into the `output`, which has one row per group and one column per
+column of the `matrix`. This is [`compute_grouped_reduction`](@ref) into a given `output`, for callers that reuse it
+(e.g. a buffer per worker of a parallel loop). The `output` must be able to hold the values of `reduction_result_type`
+of the `operation`. A row-major `matrix` isn't supported.
+"""
+function compute_grouped_reduction!(
+    output::AbstractMatrix,
+    operation::ReductionOperation,
+    matrix::StorageMatrix,
+    group_index_per_row::AbstractVector{<:Integer},
+    n_groups::Integer,
+)::Nothing
     @assert supports_grouped_reduction(operation) || supports_buffer_reduction(operation)
+    @assert major_axis(matrix) != Rows
     @assert length(group_index_per_row) == size(matrix, 1)
+    @assert size(output) == (n_groups, size(matrix, 2))
 
     n_rows_per_group = zeros(Int, n_groups)
     for group_index in group_index_per_row
@@ -2045,31 +2080,12 @@ function compute_grouped_reduction(
     end
     @assert all(n_rows_per_group .> 0)
 
-    return with_column_major(matrix) do column_major_matrix
-        output = Matrix{reduction_result_type(operation, eltype(column_major_matrix))}(
-            undef,
-            n_groups,
-            size(column_major_matrix, 2),
-        )
-        if supports_grouped_reduction(operation)
-            compute_streamed_grouped_reduction!(
-                output,
-                operation,
-                column_major_matrix,
-                group_index_per_row,
-                n_rows_per_group,
-            )
-        else
-            compute_buffered_grouped_reduction!(
-                output,
-                operation,
-                column_major_matrix,
-                group_index_per_row,
-                n_rows_per_group,
-            )
-        end
-        return output
+    if supports_grouped_reduction(operation)
+        compute_streamed_grouped_reduction!(output, operation, matrix, group_index_per_row, n_rows_per_group)
+    else
+        compute_buffered_grouped_reduction!(output, operation, matrix, group_index_per_row, n_rows_per_group)
     end
+    return nothing
 end
 
 # Reduce the rows of the `matrix` per group into the `output` by updating a state per group with each value of each
