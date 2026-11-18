@@ -36,6 +36,23 @@ nested_test("concat") do
                      """) concatenate!(destination, "cell", sources)
     end
 
+    nested_test("no_values") do
+        sources_without_cells = [MemoryDaf(; name = "no_cells.1!"), MemoryDaf(; name = "no_cells.2!")]
+        for source in sources_without_cells
+            add_axis!(source, "cell", String[])
+            add_axis!(source, "gene", ["X", "Y"])
+            set_vector!(source, "cell", "age", Int32[])
+            set_matrix!(source, "gene", "cell", "UMIs", zeros(Int32, 2, 0))
+        end
+        concatenate!(destination, "cell", sources_without_cells)
+        @test axis_length(destination, "cell") == 0
+        @test get_vector(destination, "cell", "age") == Int32[]
+        @test !issparse(get_vector(destination, "cell", "age").array)
+        @test size(get_matrix(destination, "gene", "cell", "UMIs")) == (2, 0)
+        @test !issparse(get_matrix(destination, "gene", "cell", "UMIs").array)
+        return nothing
+    end
+
     nested_test("concatenate") do
         nested_test("empty") do
             concatenate!(destination, "cell", sources)

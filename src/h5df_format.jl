@@ -706,7 +706,7 @@ function Formats.format_set_vector!(
                 write_packed_dense_dataset!(vector_group, "nzind", nzind(plain_vector); is_packed)
                 if eltype(plain_vector) != Bool || !all(nzval(plain_vector))
                     if eltype(plain_vector) <: AbstractString
-                        vector_group["nzval"] = String.(nzval(plain_vector))  # NOJET # UNTESTED
+                        vector_group["nzval"] = Vector{String}(nzval(plain_vector))  # NOJET # UNTESTED
                     else
                         write_packed_dense_dataset!(vector_group, "nzval", nzval(plain_vector); is_packed)
                     end
@@ -1149,7 +1149,7 @@ function Formats.format_set_matrix!(
                 write_packed_dense_dataset!(matrix_group, "rowval", rowval(plain_matrix); is_packed)
                 if eltype(plain_matrix) != Bool || !all(nzval(plain_matrix))
                     if eltype(plain_matrix) <: AbstractString
-                        matrix_group["nzval"] = String.(nzval(plain_matrix))  # UNTESTED
+                        matrix_group["nzval"] = Vector{String}(nzval(plain_matrix))  # UNTESTED
                     else
                         write_packed_dense_dataset!(matrix_group, "nzval", nzval(plain_matrix); is_packed)
                     end
