@@ -3,6 +3,17 @@ uuid = "1375bf9c-a47d-45a1-aad5-626dd8629d98"
 version = "0.3.0"
 authors = ["Oren Ben-Kiki <oren@ben-kiki.org>"]
 
+[workspace]
+projects = [
+    "test",
+    "deps/aqua_env",
+    "deps/coverage_env",
+    "deps/document_env",
+    "deps/format_env",
+    "deps/jet_env",
+    "deps/lint_env",
+]
+
 [deps]
 Blosc = "a74b3585-a348-5f62-a45c-50e91977d574"
 CategoricalArrays = "324d7699-5711-5eae-9e2f-1d82baa6b597"
@@ -40,9 +51,12 @@ URIs = "5c2747f8-b7ea-4ff2-ba2e-563bfd36b1d4"
 Zarr = "0a941bbe-ad1d-11e8-39d9-ab76183a1d99"
 ZipArchives = "49080126-0e18-4c2a-b176-c102e4b3760c"
 
+[sources]
+TanayLabUtilities = {path = "../TanayLabUtilities.jl"}
+
 [compat]
 Blosc = "0.7.3"
-CategoricalArrays = "0.10"
+CategoricalArrays = "1"
 ChunkCodecCore = "1.0.1"
 ChunkCodecLibZlib = "1.0.0"
 ChunkCodecLibZstd = "1.0.0"
@@ -61,7 +75,7 @@ HTTP = "1.11.0"
 JSON = "1"
 LRUCache = "1.6.2"
 LoopVectorization = "0.12.173"
-Muon = "0.2.1"
+Muon = "0.3"
 NamedArrays = "0.10.5"
 OrderedCollections = "1.8.1"
 ProgressMeter = "1.11.0"

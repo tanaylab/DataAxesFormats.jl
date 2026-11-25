@@ -27,7 +27,7 @@ import ..PackedFormat.MaterializationCell
 import ..PackedFormat.pinned_materialization!
 import ..PackedFormat.read_chunks!
 import ..PackedFormat.require_unmodified
-import SparseArrays.AbstractSparseMatrixCSC  # NOLINT
+import SparseArrays.AbstractSparseMatrixCSC
 import SparseArrays.AbstractSparseMatrixCSCInclAdjointAndTranspose
 
 """
@@ -149,9 +149,9 @@ function read_columns(
             last_position += 1
         end
         source_range =
-            Int(
-                matrix.colptr[column_indices[first_position]],
-            ):(Int(matrix.colptr[column_indices[last_position] + 1]) - 1)
+            Int(matrix.colptr[column_indices[first_position]]):(Int(
+                matrix.colptr[column_indices[last_position] + 1],
+            ) - 1)
         if !isempty(source_range)
             destination_range = Int(colptr[first_position]):(Int(colptr[last_position + 1]) - 1)
             read_source_range!(view(rowval, destination_range), matrix.rowval_source, source_range)

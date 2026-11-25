@@ -14,7 +14,7 @@ using ..Writers
 using NamedArrays
 using ProgressMeter
 
-import ProgressMeter.AbstractProgress  # NOLINT
+import ProgressMeter.AbstractProgress
 using SparseArrays
 using TanayLabUtilities
 

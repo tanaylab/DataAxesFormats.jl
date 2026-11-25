@@ -218,7 +218,7 @@ function error_invalid_parameter_value(
     )
 end
 
-const DTYPE_BY_NAME = Dict{String, Maybe{Type}}(  # NOLINT
+const DTYPE_BY_NAME = Dict{String, Maybe{Type}}(
     "bool" => Bool,
     "Bool" => Bool,
     "int" => Int,
@@ -533,7 +533,7 @@ function compute_columns_eltwise(
     input::StorageMatrix{<:StorageReal},
     ::Type{T},
     name::AbstractString,
-)::StorageMatrix where {T <: StorageReal}
+)::StorageMatrix{T} where {T <: StorageReal}
     return with_column_major(input) do column_major_input
         if issparse(column_major_input)
             sparse_input = plain_sparse_matrix(column_major_input)
@@ -1113,7 +1113,7 @@ function Significant(operation_name::Token, parameters_values::Dict{String, Toke
     return Significant(high, low)
 end
 
-function compute_eltwise(operation::Significant, input::StorageMatrix)::StorageMatrix
+function compute_eltwise(operation::Significant, input::StorageMatrix{T})::StorageMatrix{T} where {T <: StorageReal}
     high = operation.high
     low = operation.low
     return with_column_major(input) do column_major_input
@@ -1128,7 +1128,7 @@ function compute_eltwise(operation::Significant, input::StorageMatrix)::StorageM
         if issparse(output) || all(!iszero, output)
             return output
         else
-            return SparseMatrixCSC(output)
+            return sparse_matrix_csc(output)
         end
     end
 end
@@ -1143,7 +1143,7 @@ function compute_eltwise(operation::Significant, input::StorageVector{T})::Stora
     else
         significant!(output, output, operation.high, operation.low)
         if any(output .== 0)
-            return SparseVector(output)
+            return sparse_vector(output)
         else
             return output
         end
@@ -2104,7 +2104,7 @@ function compute_streamed_grouped_reduction!(
     state_per_group_per_worker = undef_vectors_per_worker(typeof(empty_state), n_groups, n_workers)
     n_seen_per_group_per_worker = Vector{Int}[Vector{Int}(undef, n_groups) for _ in 1:n_workers]
 
-    parallel_foreach_column_wo_rng(  # NOJET
+    parallel_foreach_column_wo_rng(
         matrix;
         name = "compute_grouped_reduction",
         progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_grouped_reduction"),
@@ -2504,7 +2504,7 @@ function compute_streamed_columns_reduction!(
     n_rows, n_columns = size(matrix)
     empty_state = empty_reduction_state(operation, input_eltype)
     n_workers = max(1, max_worker_id(n_columns))
-    state_per_row_per_worker = filled_vectors_per_worker(empty_state, n_rows, n_workers)
+    state_per_row_per_worker = filled_vectors_per_worker(empty_state, n_rows, n_workers)  # NOJET
     n_seen_per_row_per_worker = Vector{Int}[zeros(Int, n_rows) for _ in 1:n_workers]
 
     parallel_foreach_column_wo_rng(

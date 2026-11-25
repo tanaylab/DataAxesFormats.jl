@@ -1,28 +1,28 @@
-CELL_NAMES = ["TATA", "GATA", "CATA"]
-CELL_TYPES_BY_DEPTH =
+const CELL_NAMES = ["TATA", "GATA", "CATA"]
+const CELL_TYPES_BY_DEPTH =
     [["Bcell", "TCell", "TCell"], ["TCell", "Bcell", "TCell"], ["TCell", "TCell", "BCell"], ["BCell", "BCell", "TCell"]]
-GENE_NAMES = ["RSPO3", "FOXA1", "WNT6", "TNNI1"]
-MARKER_GENES_BY_DEPTH =
+const GENE_NAMES = ["RSPO3", "FOXA1", "WNT6", "TNNI1"]
+const MARKER_GENES_BY_DEPTH =
     [[true, false, true, false], [false, true, false, true], [false, false, true, true], [true, true, false, false]]
-UMIS_BY_DEPTH =
+const UMIS_BY_DEPTH =
     [[0 1 2 3; 1 2 3 0; 2 3 0 1], [1 2 3 0; 2 3 0 1; 3 0 1 2], [2 3 0 1; 3 0 1 2; 0 1 2 3], [3 0 1 2; 0 1 2 3; 1 2 3 0]]
-MASKS_BY_DEPTH = [Matrix{Bool}(Bool.(UMIS .% 2)) for UMIS in UMIS_BY_DEPTH]
+const MASKS_BY_DEPTH = [Matrix{Bool}(Bool.(UMIS .% 2)) for UMIS in UMIS_BY_DEPTH]
 
-SERVED_DENSE_LABELS = [
+const SERVED_DENSE_LABELS = [
     "a" "b" "c" "d"
     "e" "f" "g" "h"
     "i" "j" "k" "l"
 ]
 
-BATCH_NAMES = ["B$(lpad(i, 2, '0'))" for i in 1:20]
+const BATCH_NAMES = ["B$(lpad(i, 2, '0'))" for i in 1:20]
 
-BATCH_SPARSE_LABELS = begin
+const BATCH_SPARSE_LABELS = begin
     vector = fill("", 20)
     vector[2] = "foo"
     vector
 end
 
-BATCH_CELL_SPARSE_LABELS = begin
+const BATCH_CELL_SPARSE_LABELS = begin
     matrix = fill("", 20, 3)
     matrix[3, 2] = "bar"
     matrix

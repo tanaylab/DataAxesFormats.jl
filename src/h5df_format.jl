@@ -192,10 +192,12 @@ import ..PackedFormat.compressor_for
 import ..PackedFormat.flush_packed_dense_matrix!
 import ..PackedFormat.flush_packed_sparse_component!
 import ..PackedFormat.n_chunk_elements
+import ..PackedFormat.sparse_strings_matrix
+import ..PackedFormat.sparse_strings_vector
 import ..Reorder
 using ProgressMeter
 
-import ProgressMeter.AbstractProgress  # NOLINT
+import ProgressMeter.AbstractProgress
 using TanayLabUtilities
 
 """
@@ -977,9 +979,7 @@ function property_vector(
             nztxt_dataset = vector_object["nztxt"]
             @assert nztxt_dataset isa HDF5.Dataset
             nztxt_vector, _ = dataset_as_materialized_vector(nztxt_dataset)
-            vector = Vector{AbstractString}(undef, nelements)
-            fill!(vector, "")
-            vector[nzind_vector] .= nztxt_vector
+            vector = sparse_strings_vector(nztxt_vector, nzind_vector, nelements)
             cache_group = Formats.MemoryData
 
         else
@@ -1696,20 +1696,7 @@ function property_matrix(
             nztxt_dataset = matrix_object["nztxt"]
             @assert nztxt_dataset isa HDF5.Dataset
             nztxt_vector, _ = dataset_as_materialized_vector(nztxt_dataset)
-
-            matrix = Matrix{AbstractString}(undef, nrows, ncols)
-            fill!(matrix, "")
-
-            index = 0
-            for column in 1:ncols
-                first_row_position = colptr_vector[column]
-                last_row_position = colptr_vector[column + 1] - 1
-                for row in rowval_vector[first_row_position:last_row_position]
-                    index += 1
-                    matrix[row, column] = nztxt_vector[index]
-                end
-            end
-
+            matrix = sparse_strings_matrix(nztxt_vector, colptr_vector, rowval_vector, nrows, ncols)
             return (matrix, Formats.MemoryData)
         end
 
@@ -2273,7 +2260,7 @@ function write_packed_dense_dataset!(
         filters = hdf5_filters_for(compressor_for())
         dataset = create_dataset(parent, name, T, size(data); chunk = chunk_shape, filters = filters)
         try
-            dataset[ntuple(_ -> Colon(), N)...] = data
+            dataset[ntuple(_ -> Colon(), Val(N))...] = data
         finally
             close(dataset)
         end

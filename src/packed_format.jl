@@ -103,6 +103,7 @@ using JSON
 using LRUCache
 using SentinelArrays
 using SparseArrays
+using StringViews
 using TanayLabUtilities
 using Zarr
 
@@ -135,10 +136,10 @@ import ChunkCodecCore.encode_bound
 import ChunkCodecCore.is_size
 import ChunkCodecCore.try_decode!
 import ChunkCodecCore.try_encode!
-import ChunkCodecLibZlib.DeflateCodec  # NOLINT
-import ChunkCodecLibZlib.DeflateEncodeOptions  # NOLINT
-import ChunkCodecLibZlib.GzipCodec  # NOLINT
-import ChunkCodecLibZstd.ZstdCodec  # NOLINT
+import ChunkCodecLibZlib.DeflateCodec
+import ChunkCodecLibZlib.DeflateEncodeOptions
+import ChunkCodecLibZlib.GzipCodec
+import ChunkCodecLibZstd.ZstdCodec
 import SparseArrays.indtype
 import ZipArchives.zip_crc32
 
@@ -147,7 +148,7 @@ import ZipArchives.zip_crc32
 # `ZarrDaf` do not (they use HDF5 / Zarr's own storage). The abstract type names the contract: every concrete
 # `PackedDaf` must implement the `packed_*` primitives declared below; the shared `packed_format_*` helpers compose
 # those primitives into the public Daf write/read API.
-abstract type PackedDaf <: Formats.DafWriter end  # NOLINT
+abstract type PackedDaf <: Formats.DafWriter end
 
 """
 The target uncompressed size in kilobytes for a single chunk (page) of a packed property. Doubles as the threshold
@@ -426,7 +427,7 @@ end
 #
 # The constructor validates both fields: `compression` must be in the supported whitelist, and `compression_level` must
 # be in the codec-specific valid range (see `valid_compression_level_range`).
-struct PackedCodec  # NOLINT
+struct PackedCodec
     compression::Symbol
     compression_level::Int
 
@@ -501,7 +502,7 @@ end
 # `matrix[:, column] .= ...`, `view(matrix, :, column) .= ...`, the same for a range of columns, `matrix .= ...`, or
 # [`fill_column!`](@ref). Element reads and writes are not supported. Column buffers come from a `ReusableStorage`, so
 # any number of tasks may write different columns at the same time, with any scheduling.
-struct PackedDenseMatrix{T} <: AbstractMatrix{T}  # NOLINT
+struct PackedDenseMatrix{T} <: AbstractMatrix{T}
     n_rows::Int
     n_columns::Int
     buffers::ReusableStorage{Vector{T}}
@@ -708,7 +709,7 @@ end
 # completed chunk is only listed as all true, and nothing is encoded. The first `false` calls `start` (which creates the
 # writer the `encoder` uses), and the listed chunks are encoded as all true. If no `false` is written at all, nothing is
 # encoded, and the matrix needs no `nzval`.
-struct PackedSparseComponent{T} <: AbstractVector{T}  # NOLINT
+struct PackedSparseComponent{T} <: AbstractVector{T}
     n_elements::Int
     chunk_length::Int
     staging::ReusableStorage{Vector{T}}
@@ -942,7 +943,7 @@ end
 # The `held` is a single-entry `AtomicMemory` rather than an `@atomic` field, since an `@atomic` field declaration stops
 # StaticLint from analyzing the rest of the file. It is `nothing`, the result of `weakly_held`, or the materialization
 # itself when it is pinned (see `pinned_materialization!`).
-struct MaterializationCell{T}  # NOLINT
+struct MaterializationCell{T}
     held::AtomicMemory{Any}
     build_lock::ReentrantLock
 end
@@ -1061,10 +1062,10 @@ function ChunkPool(budget_kb::Function)::ChunkPool  # ONLY SEEMS UNTESTED
 end
 
 # The chunks of packed properties read from local storage.
-const LOCAL_CHUNK_POOL = ChunkPool(() -> DAF_PACKED_LOCAL_CACHE_KB)  # NOLINT
+const LOCAL_CHUNK_POOL = ChunkPool(() -> DAF_PACKED_LOCAL_CACHE_KB)
 
 # The chunks of properties read over HTTP.
-const HTTP_CHUNK_POOL = ChunkPool(() -> DAF_PACKED_HTTP_CACHE_KB)  # NOLINT
+const HTTP_CHUNK_POOL = ChunkPool(() -> DAF_PACKED_HTTP_CACHE_KB)
 
 const NEXT_CHUNK_SOURCE_ID = Threads.Atomic{Int}(0)
 
@@ -1126,7 +1127,7 @@ end
 # It is a mutable object so the daf it was read from can hold a weak reference to it. When its property is modified, the
 # daf sets `is_invalidated`, and any later read throws. `pooled_chunk_indices` lists the chunks it put in its pool, so
 # they can be purged.
-mutable struct ChunkedArray{T, N} <: DiskArrays.AbstractDiskArray{T, N}  # NOLINT
+mutable struct ChunkedArray{T, N} <: DiskArrays.AbstractDiskArray{T, N}
     const shape::NTuple{N, Int}
     const chunk_shape::NTuple{N, Int}
     const chunk_reader::Union{EncodedChunkReader, Function}
@@ -1244,7 +1245,7 @@ end
 # Reusable buffers for reading chunks of a `ChunkedArray` with no allocation: one stored chunk, for the chunks a read
 # uses only part of, and the lists of the chunks a read needs. The `held_chunk_coords` are the coordinates of the chunk
 # the stored chunk holds, if any.
-mutable struct ChunkReadScratch{T, N}  # NOLINT
+mutable struct ChunkReadScratch{T, N}
     const chunk::Array{T, N}
     held_chunk_coords::Maybe{CartesianIndex{N}}
     const missing_chunk_coords::Vector{CartesianIndex{N}}
@@ -1336,9 +1337,9 @@ function read_chunks!(
     ranges::NTuple{N, <:AbstractUnitRange},
     scratch::Maybe{ChunkReadScratch{T, N}},
 )::Nothing where {T, N}
-    first_chunk_coords = ntuple(dim -> (first(ranges[dim]) - 1) ÷ array.chunk_shape[dim] + 1, N)
-    last_chunk_coords = ntuple(dim -> (last(ranges[dim]) - 1) ÷ array.chunk_shape[dim] + 1, N)
-    chunk_range = CartesianIndices(ntuple(dim -> first_chunk_coords[dim]:last_chunk_coords[dim], N))
+    first_chunk_coords = ntuple(dim -> (first(ranges[dim]) - 1) ÷ array.chunk_shape[dim] + 1, Val(N))
+    last_chunk_coords = ntuple(dim -> (last(ranges[dim]) - 1) ÷ array.chunk_shape[dim] + 1, Val(N))
+    chunk_range = CartesianIndices(ntuple(dim -> first_chunk_coords[dim]:last_chunk_coords[dim], Val(N)))
 
     if scratch === nothing
         # The pool is never read back after fetching: a read may span more chunks than it holds, and other threads
@@ -1430,7 +1431,7 @@ function read_chunk_into_destination!(
     end
 
     if is_whole_chunk_used && isbitstype(T) && eltype(destination) == T && stored_chunk_shape == chunk_shape
-        destination_ranges = ntuple(N) do dim
+        destination_ranges = ntuple(Val(N)) do dim
             first_in_destination = (chunk_coords[dim] - 1) * array.chunk_shape[dim] + 2 - first(ranges[dim])
             return first_in_destination:(first_in_destination + chunk_shape[dim] - 1)
         end
@@ -1459,7 +1460,7 @@ function read_chunk_into_destination!(
     if stored_chunk_shape == chunk_shape
         chunk = stored_chunk
     else
-        chunk = stored_chunk[ntuple(dim -> 1:chunk_shape[dim], N)...]
+        chunk = stored_chunk[ntuple(dim -> 1:chunk_shape[dim], Val(N))...]
     end
     copy_chunk_into_destination!(destination, chunk, chunk_coords, array.chunk_shape, ranges)
     if !is_whole_chunk_used && scratch === nothing
@@ -1479,7 +1480,7 @@ end
 
 # The key of a chunk of the array in its pool.
 function chunk_key(array::ChunkedArray{T, N}, chunk_coords::CartesianIndex{N})::Tuple{Int, Int} where {T, N}
-    chunk_grid_shape = ntuple(dim -> cld(array.shape[dim], array.chunk_shape[dim]), N)
+    chunk_grid_shape = ntuple(dim -> cld(array.shape[dim], array.chunk_shape[dim]), Val(N))
     return (array.source_id, LinearIndices(chunk_grid_shape)[chunk_coords])
 end
 
@@ -1513,10 +1514,10 @@ function copy_chunk_into_destination!(
     chunk_shape::NTuple{N, Int},
     ranges::NTuple{N, <:AbstractUnitRange},
 )::Nothing where {T, N}
-    chunk_first_in_array = ntuple(dim -> (chunk_coords[dim] - 1) * chunk_shape[dim] + 1, N)
-    chunk_last_in_array = ntuple(dim -> chunk_first_in_array[dim] + size(chunk, dim) - 1, N)
-    copy_first_in_array = ntuple(dim -> max(first(ranges[dim]), chunk_first_in_array[dim]), N)
-    copy_last_in_array = ntuple(dim -> min(last(ranges[dim]), chunk_last_in_array[dim]), N)
+    chunk_first_in_array = ntuple(dim -> (chunk_coords[dim] - 1) * chunk_shape[dim] + 1, Val(N))
+    chunk_last_in_array = ntuple(dim -> chunk_first_in_array[dim] + size(chunk, dim) - 1, Val(N))
+    copy_first_in_array = ntuple(dim -> max(first(ranges[dim]), chunk_first_in_array[dim]), Val(N))
+    copy_last_in_array = ntuple(dim -> min(last(ranges[dim]), chunk_last_in_array[dim]), Val(N))
     destination_ranges = ntuple(N) do dim
         return (copy_first_in_array[dim] - first(ranges[dim]) + 1):(copy_last_in_array[dim] - first(ranges[dim]) + 1)
     end
@@ -1585,8 +1586,8 @@ function fetch_chunks_coalesced!(
 
     span_first_index = 1
     span_last_byte_end = nonempty_with_offset[1][3]
-    for next_index in 2:length(nonempty_with_offset)  # NOLINT
-        next_offset = nonempty_with_offset[next_index][2]  # NOLINT
+    for next_index in 2:length(nonempty_with_offset)
+        next_offset = nonempty_with_offset[next_index][2]
         gap_n_bytes = next_offset - span_last_byte_end
         if gap_n_bytes <= max_gap_bytes
             span_last_byte_end = nonempty_with_offset[next_index][3]
@@ -1787,12 +1788,7 @@ function PackedDenseArray(
         else
             byte_fetcher(0, index_size)
         end
-        # `decode_shard_index` requires a `Vector`. A local fetcher returns a view of the shard bytes.
-        return Zarr.Codecs.V3Codecs.decode_shard_index(
-            convert(Vector{UInt8}, index_bytes),
-            chunks_per_shard,
-            sharding_codec,
-        )
+        return Zarr.Codecs.V3Codecs.decode_shard_index(bytes_as_vector(index_bytes), chunks_per_shard, sharding_codec)
     end
 
     function ensure_index()::Nothing
@@ -1814,8 +1810,7 @@ function PackedDenseArray(
         if isbitstype(T)
             decode_packed_chunk!(destination, encoded, codec.compression, method)
         else
-            # `pipeline_decode!` requires a `Vector`. A local fetcher returns a view of the shard bytes.
-            Zarr.pipeline_decode!(sharding_codec.codecs, destination, convert(Vector{UInt8}, encoded))
+            Zarr.pipeline_decode!(sharding_codec.codecs, destination, bytes_as_vector(encoded))
         end
         return nothing
     end
@@ -1871,11 +1866,10 @@ function ZipShardArray(
         # entries-on-disk, total entries, and CD size — 48 preceding bytes).
         @assert read_little_endian_uint32(eocd_region, 1) == ZIP64_END_OF_CENTRAL_DIRECTORY_SIGNATURE
         cd_offset = read_little_endian_uint64(eocd_region, 1 + 48)
-        # Materialize to a concrete `Vector{UInt8}` once so every `chunk_byte_range`'s
-        # `parse_zip_central_directory_entry` calls stay type-stable. An abstract container boxes every `getindex`
-        # (measured ~1800× slowdown + N allocations per read on the hot path); one upfront copy of the CD span is
-        # dwarfed by every subsequent chunk read.
-        return Vector{UInt8}(byte_fetcher(Int(cd_offset), Int(prod(chunks_per_shard) * cd_entry_size)))
+        # A concrete `Vector{UInt8}` keeps every `chunk_byte_range`'s `parse_zip_central_directory_entry` calls
+        # type-stable. An abstract container boxes every `getindex` (measured ~1800× slowdown + N allocations per read
+        # on the hot path).
+        return bytes_as_vector(byte_fetcher(Int(cd_offset), Int(prod(chunks_per_shard) * cd_entry_size)))
     end
 
     function ensure_index()::Nothing
@@ -1966,10 +1960,9 @@ function decode_zip_entry!(
     if isbitstype(T)
         decode_packed_chunk!(destination, encoded, compression, method)
     elseif method == STORED_COMPRESSION_METHOD || method == ZSTD_COMPRESSION_METHOD
-        # `pipeline_decode!` requires a `Vector`. A local fetcher returns a view of the shard bytes.
-        Zarr.pipeline_decode!(inner_pipeline, destination, convert(Vector{UInt8}, encoded))
+        Zarr.pipeline_decode!(inner_pipeline, destination, bytes_as_vector(encoded))
     elseif method == DEFLATE_COMPRESSION_METHOD
-        raw_bytes = transcode(DeflateDecompressor, convert(Vector{UInt8}, encoded))
+        raw_bytes = transcode(DeflateDecompressor, bytes_as_vector(encoded))
         array_bytes_pipeline = Zarr.V3Pipeline((), inner_pipeline.array_bytes, ())
         Zarr.pipeline_decode!(array_bytes_pipeline, destination, raw_bytes)  # NOJET
     else
@@ -2067,6 +2060,16 @@ function buffer_suffix_byte_fetcher(buffer::AbstractVector{UInt8})::Function
     return (n_bytes::Int) -> view(buffer, (file_size - n_bytes + 1):file_size)
 end
 
+# The `bytes` as a `Vector{UInt8}` that shares their memory, for the `Zarr.jl` decoders, which require a `Vector`. The
+# bytes are a `Vector` from an HTTP fetcher, or a view of one from a local fetcher.
+function bytes_as_vector(bytes::Vector{UInt8})::Vector{UInt8}
+    return bytes
+end
+
+function bytes_as_vector(bytes::AbstractVector{UInt8})::Vector{UInt8}
+    return reinterpreted_array(UInt8, bytes, length(bytes))
+end
+
 # Reconstruct the [`PackedCodec`](@ref) recorded in a packed-property descriptor (JSON sidecar for
 # FilesDaf / ZipDaf / HttpDaf, or a `Zarr` array descriptor lifted into the same shape).
 function packed_codec_from_descriptor(descriptor::AbstractDict)::PackedCodec
@@ -2110,7 +2113,7 @@ end
 # fixes the `sizeof` call site.
 # ==============================================================================
 
-struct VLenUTF8V3Codec <: Zarr.Codecs.V3Codecs.V3Codec{:array, :bytes} end  # NOLINT
+struct VLenUTF8V3Codec <: Zarr.Codecs.V3Codecs.V3Codec{:array, :bytes} end
 
 Zarr.Codecs.V3Codecs.name(::VLenUTF8V3Codec) = "vlen-utf8"
 Zarr.Codecs.V3Codecs.is_fixed_size(::VLenUTF8V3Codec) = false
@@ -2176,7 +2179,7 @@ end
 # bytes plus exact index size); on close the entry is shrunk via [`shrink_mmap_zip_entry!`](@ref) to the
 # high-water mark recorded in `max_offset`, so the only on-disk slack left is the ZIP64 extra-field bytes
 # per entry.
-mutable struct MmapShardRegion  # NOLINT
+mutable struct MmapShardRegion
     store::MmapZipStore
     key::String
     region::AbstractVector{UInt8}
@@ -2208,7 +2211,7 @@ end
 # Growable in-memory sink (`InMemorySink`) used when the caller wants the encoded dual-format shard bytes
 # returned as a `Vector{UInt8}` rather than persisted directly. After `finalize_shard!`, `take_bytes!`
 # returns the underlying buffer trimmed to the high-water mark.
-mutable struct InMemorySink  # NOLINT
+mutable struct InMemorySink
     buffer::Vector{UInt8}
     cursor::UInt64
     max_offset::UInt64
@@ -2294,7 +2297,7 @@ function write_to_sink_at!(io::IOStream, offset::UInt64, bytes::Ptr{UInt8}, n_by
     file_descriptor = Base.cconvert(Cint, fd(io))
     n_written = 0
     while n_written < n_bytes
-        result = @ccall gc_safe = true pwrite(  # NOLINT
+        result = @ccall gc_safe = true pwrite(
             file_descriptor::Cint,
             (bytes + n_written)::Ptr{UInt8},
             (n_bytes - n_written)::Csize_t,
@@ -2335,7 +2338,7 @@ end
 # after the other, and `entries` their metadata. `raw` holds the raw bytes of a chunk when its memory can't be used in
 # place. `padded` holds a trailing-edge chunk padded to the full chunk shape. `name` holds a chunk's entry name. Each
 # grows to the largest block it encodes.
-struct ShardChunkScratch  # NOLINT
+struct ShardChunkScratch
     entry::Vector{UInt8}
     entries::Vector{Maybe{ShardChunkEntry}}
     raw::Vector{UInt8}
@@ -2387,7 +2390,7 @@ end
 # the in-memory Zarr index and its central directory entry, keyed by chunk index. Elided chunks (the encoder returns
 # empty bytes, currently unreachable with the shipped codecs) leave the index slot at the `MAX_UINT64` sentinel and
 # produce no ZIP entry.
-mutable struct IncrementalShardWriter{S, P1 <: Zarr.AbstractCodecPipeline, P2 <: Zarr.AbstractCodecPipeline, F}  # NOLINT
+mutable struct IncrementalShardWriter{S, P1 <: Zarr.AbstractCodecPipeline, P2 <: Zarr.AbstractCodecPipeline, F}
     sink::S
     inner_pipeline::P1
     index_pipeline::P2
@@ -3399,7 +3402,7 @@ function rewrite_zip_only_as_dual_format_shard(
         buffer_suffix_byte_fetcher(mmap_bytes);
         pool = LOCAL_CHUNK_POOL,
     )
-    decoded = source_array[ntuple(_ -> Colon(), N)...]
+    decoded = source_array[ntuple(_ -> Colon(), Val(N))...]  # NOJET
     bytes_bytes_codecs = v3_bytes_codecs_for(codec, T)
     write(destination_path, encode_packed_dense_array(decoded, inner_chunk_shape, bytes_bytes_codecs))
     return nothing
@@ -3636,12 +3639,56 @@ function packed_format_read_sparse_string_nzval(
     end
 end
 
+# An empty string of the concrete type `T`. It fills the empty entries of a sparse string property, so the vector or
+# matrix of its values has the concrete element type of its non-empty values.
+function empty_string(::Type{String})::String
+    return ""
+end
+
+function empty_string(::Type{SubString{T}})::SubString{T} where {T <: AbstractString}
+    return SubString(empty_string(T), 1, 0)
+end
+
+function empty_string(::Type{StringView{Vector{UInt8}}})::StringView{Vector{UInt8}}
+    return StringView(UInt8[])
+end
+
+# The values of a sparse string vector of `n_elements` entries, whose entries at the `nzind` are the `nzval_strings`, as
+# a dense vector. The other entries are empty.
+function sparse_strings_vector(
+    nzval_strings::AbstractVector{T},
+    nzind::AbstractVector{<:Integer},
+    n_elements::Integer,
+)::Vector{T} where {T <: AbstractString}
+    vector = fill(empty_string(T), n_elements)
+    vector[nzind] .= nzval_strings
+    return vector
+end
+
+# The values of a sparse string matrix, whose stored entries (in the column-major layout of the `colptr` and the
+# `rowval`) are the `nzval_strings`, as a dense matrix. The other entries are empty.
+function sparse_strings_matrix(
+    nzval_strings::AbstractVector{T},
+    colptr::AbstractVector{<:Integer},
+    rowval::AbstractVector{<:Integer},
+    n_rows::Integer,
+    n_columns::Integer,
+)::Matrix{T} where {T <: AbstractString}
+    matrix = fill(empty_string(T), n_rows, n_columns)
+    for column_index in 1:n_columns
+        for position in colptr[column_index]:(colptr[column_index + 1] - 1)
+            matrix[rowval[position], column_index] = nzval_strings[position]
+        end
+    end
+    return matrix
+end
+
 # Whether a sparse property stores its `nzval` component. In the v1.1 schema (per-component descriptors) the presence of
 # the `nzval` descriptor is authoritative. In the legacy v1.0 schema (top-level `eltype` / `indtype`) a `Bool` property
 # omits its `nzval` entry when all its values are `true`, so only the entry itself tells.
 function packed_format_has_nzval(daf::PackedDaf, base_key::AbstractString, json::AbstractDict)::Bool
     if haskey(json, "eltype")
-        return json["eltype"] != "Bool" || packed_has_entry(daf, "$(base_key).nzval")  # NOJET
+        return json["eltype"] != "Bool" || packed_has_entry(daf, "$(base_key).nzval")
     else
         return haskey(json, "nzval")
     end
@@ -3952,7 +3999,7 @@ function packed_format_open_sparse_component_eager(
     end
     if is_packed
         zarray = packed_open_array(daf, "$(flat_key).zip", T, descriptor, (n_elements,))
-        return (zarray[:], n_elements, Formats.MemoryData)
+        return (zarray[:], n_elements, Formats.MemoryData)  # NOJET
     end
     vector, cache_group = packed_read_typed_vector(daf, flat_key, T, n_elements)
     return (vector, n_elements, cache_group)

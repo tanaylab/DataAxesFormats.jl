@@ -113,6 +113,7 @@ import ..FilesFormat.MAJOR_VERSION
 import ..FilesFormat.MINOR_VERSION
 import ..Formats
 import ..Formats.Internal
+import ..MmapZipStores.STORED_COMPRESSION_METHOD
 import ..Operations.DTYPE_BY_NAME
 import ..PackedFormat.ChunkedArray
 import ..PackedFormat.chunks_for
@@ -161,6 +162,8 @@ import ..PackedFormat.PackedDaf
 import ..PackedFormat.parse_sparse_descriptor
 import ..PackedFormat.reserve_mmap_shard_region
 import ..PackedFormat.sparse_matrix_json_bytes
+import ..PackedFormat.sparse_strings_matrix
+import ..PackedFormat.sparse_strings_vector
 import ..PackedFormat.sparse_vector_json_bytes
 import ..PackedFormat.v3_bytes_codecs_for
 
@@ -187,7 +190,7 @@ share one instance to avoid corrupting the archive with two independent writers.
 records the mode the store was opened in, so that a later sub-daf opening the same archive in
 an incompatible mode can be rejected cleanly.
 """
-mutable struct SharedMmapZipStoreHandle  # NOLINT
+mutable struct SharedMmapZipStoreHandle
     store::MmapZipStore
     data_lock::ExtendedReadWriteLock
     is_writable::Bool
@@ -547,15 +550,17 @@ function read_entry_raw_bytes(zip_daf::ZipDaf, key::AbstractString)::Tuple{Abstr
     return (owned_entry_bytes(zip_daf, key), Formats.MemoryData)
 end
 
-# The bytes of an entry in a new `Vector{UInt8}`. A compressed entry is already decoded into one. A stored entry is
-# copied, since its bytes in the mmap may be misaligned for a typed array.
+# The bytes of an entry in a new `Vector{UInt8}`. A compressed entry is already decoded into one. A stored entry gets
+# here only when its bytes in the mmap are misaligned for the element type, since otherwise `try_mmap_entry_as` wraps
+# them, so it is copied.
 function owned_entry_bytes(zip_daf::ZipDaf, key::AbstractString)::Vector{UInt8}
     entry_bytes = zip_daf.store[key]
     @assert entry_bytes !== nothing
-    if entry_bytes isa Vector{UInt8}
-        return entry_bytes
+    entry = zip_daf.store.entries[zip_daf.store.name_to_index[key]]
+    if entry.compression_method == STORED_COMPRESSION_METHOD
+        return copy(entry_bytes)  # UNTESTED
     else
-        return Vector{UInt8}(entry_bytes)  # UNTESTED
+        return entry_bytes
     end
 end
 
@@ -570,7 +575,7 @@ function read_entry_lines(
     text = StringView(raw_bytes)
     lines = split(text, '\n')
     last_line = pop!(lines)
-    @assert last_line == ""
+    @assert isempty(last_line)
     return (lines, cache_group)
 end
 
@@ -1044,9 +1049,8 @@ function Formats.format_get_vector(
     if eltype_name == "string" || eltype_name == "String"
         nzind_vector, _, _ =
             packed_format_open_sparse_component_eager(zip_daf, base_key, "nzind", ind_type, json, nothing)
-        vector = Vector{AbstractString}(undef, n_elements)
-        fill!(vector, "")
-        vector[nzind_vector] .= packed_format_read_sparse_string_nzval(zip_daf, base_key, json, length(nzind_vector))
+        nzval_strings = packed_format_read_sparse_string_nzval(zip_daf, base_key, json, length(nzind_vector))
+        vector = sparse_strings_vector(nzval_strings, nzind_vector, n_elements)
         return (vector, Formats.MemoryData)
     end
 
@@ -1343,17 +1347,7 @@ function Formats.format_get_matrix(
         rowval_vector, nnz, _ =
             packed_format_open_sparse_component_eager(zip_daf, base_key, "rowval", ind_type, json, nothing)
         nzval_strings = packed_format_read_sparse_string_nzval(zip_daf, base_key, json, nnz)
-        matrix = Matrix{AbstractString}(undef, nrows, ncols)
-        fill!(matrix, "")
-        position = 1
-        for column_index in 1:ncols
-            first_row_position = colptr_vector[column_index]
-            last_row_position = colptr_vector[column_index + 1] - 1
-            for row_index in rowval_vector[first_row_position:last_row_position]
-                matrix[row_index, column_index] = nzval_strings[position]
-                position += 1
-            end
-        end
+        matrix = sparse_strings_matrix(nzval_strings, colptr_vector, rowval_vector, nrows, ncols)
         return (matrix, Formats.MemoryData)
     end
 

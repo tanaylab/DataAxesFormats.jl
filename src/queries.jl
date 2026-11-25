@@ -1904,9 +1904,9 @@ though it may still fail if applied to specific data due to invalid data values 
 function is_axis_query(query_sequence::QueryString)::Bool
     query_state = get_query_final_state(nothing, as_query_sequence(query_sequence), :is_axis)
     return is_all_stack(query_state, (VectorState,)) &&
-           query_state.stack[end].entries_axis_name !== nothing &&  # NOLINT
-           query_state.stack[end].property_axis_name == query_state.stack[end].entries_axis_name &&  # NOLINT
-           query_state.stack[end].property_name == "name"  # NOLINT
+           query_state.stack[end].entries_axis_name !== nothing &&
+           query_state.stack[end].property_axis_name == query_state.stack[end].entries_axis_name &&
+           query_state.stack[end].property_name == "name"
 end
 
 """
@@ -1919,10 +1919,10 @@ function query_axis_name(query_string::QueryString)::AbstractString
     query_sequence = as_query_sequence(query_string)
     query_state = get_query_final_state(nothing, as_query_sequence(query_sequence), :axis_name)
     @assert is_all_stack(query_state, (VectorState,))
-    @assert query_state.stack[end].entries_axis_name !== nothing  # NOLINT
-    @assert query_state.stack[end].property_name == "name"  # NOLINT
-    @assert query_state.stack[end].entries_axis_name == query_state.stack[end].property_axis_name  # NOLINT
-    return query_state.stack[end].entries_axis_name  # NOLINT # NOJET
+    @assert query_state.stack[end].entries_axis_name !== nothing
+    @assert query_state.stack[end].property_name == "name"
+    @assert query_state.stack[end].entries_axis_name == query_state.stack[end].property_axis_name
+    return query_state.stack[end].entries_axis_name
 end
 
 """
@@ -2665,7 +2665,7 @@ function combine_masks(
     ::XorMask,
     second_mask::AbstractVector{Bool},
 )::AbstractVector{Bool}
-    return Vector{Bool}(@. xor(first_mask, second_mask))
+    return Vector{Bool}(xor.(first_mask, second_mask))
 end
 
 """
@@ -2689,7 +2689,7 @@ function combine_masks(
     ::XorNegatedMask,
     second_mask::AbstractVector{Bool},
 )::AbstractVector{Bool}
-    return Vector{Bool}(@. xor(first_mask, .!second_mask))
+    return Vector{Bool}(xor.(first_mask, .!second_mask))
 end
 
 const MaskOperation = Union{AndMask, AndNegatedMask, OrMask, OrNegatedMask, XorMask, XorNegatedMask}
@@ -2819,7 +2819,7 @@ function reduce_vector_to_scalar(
     elseif length(vector_state.vector_values) > 0
         vector_values = vector_state.vector_values
         @assert vector_values !== nothing
-        push!(query_state.stack, ScalarState(compute_reduction(reduction_operation, vector_values)))  # NOLINT
+        push!(query_state.stack, ScalarState(compute_reduction(reduction_operation, vector_values)))
     elseif if_missing !== nothing
         result_type = reduction_result_type(reduction_operation, eltype(vector_state.vector_values))
         push!(query_state.stack, ScalarState(cast_value(query_state, "missing", if_missing.default_value, result_type)))
@@ -2851,7 +2851,7 @@ function reduce_matrix_to_scalar(
     elseif length(matrix_state.matrix_values) > 0
         matrix_values = matrix_state.matrix_values
         @assert matrix_values !== nothing
-        push!(query_state.stack, ScalarState(compute_reduction(reduction_operation, matrix_values)))  # NOLINT
+        push!(query_state.stack, ScalarState(compute_reduction(reduction_operation, matrix_values)))
     elseif if_missing !== nothing
         result_type = reduction_result_type(reduction_operation, eltype(matrix_state.matrix_values))
         push!(query_state.stack, ScalarState(cast_value(query_state, "missing", if_missing.default_value, result_type)))
@@ -3147,7 +3147,7 @@ function eltwise_scalar(
             )
         end
 
-        scalar_state.scalar_value = compute_eltwise(eltwise_operation, scalar_state.scalar_value)  # NOLINT
+        scalar_state.scalar_value = compute_eltwise(eltwise_operation, scalar_state.scalar_value)
     end
 
     push!(query_state.stack, scalar_state)
@@ -3559,7 +3559,7 @@ function add_final_values!(::VectorState, ::Nothing)::Nothing
 end
 
 function add_final_values!(vector_state::VectorState, if_not::IfNot)::Nothing
-    mask = as_booleans(vector_state.vector_values)  # NOJET
+    mask = convert(BitVector, as_booleans(vector_state.vector_values))  # NOJET
     pending_final_values = vector_state.pending_final_values
     if pending_final_values !== nothing
         mask .|= has_final_value_per_element(pending_final_values)
@@ -4100,7 +4100,7 @@ function reduce_grouped_vector(
     ) do used_position
         @views group_vector_values = vector_values[base_indices_per_used_group[used_position]]
         group_index = used_group_indices[used_position]
-        reduced_values[group_index] = compute_reduction(reduction_operation, group_vector_values)  # NOLINT
+        reduced_values[group_index] = compute_reduction(reduction_operation, group_vector_values)
         return nothing
     end
 
@@ -4140,7 +4140,7 @@ function reduce_matrix_to_column(
         elseif length(matrix_state.matrix_values) > 0
             matrix_values = matrix_state.matrix_values
             @assert matrix_values !== nothing
-            vector_state.vector_values = compute_reduction(reduce_to_column.reduction_operation, matrix_values, Columns)  # NOLINT
+            vector_state.vector_values = compute_reduction(reduce_to_column.reduction_operation, matrix_values, Columns)
         elseif if_missing !== nothing
             result_type =
                 reduction_result_type(reduce_to_column.reduction_operation, eltype(matrix_state.matrix_values))
@@ -4179,7 +4179,7 @@ function reduce_matrix_to_row(
         elseif length(matrix_state.matrix_values) > 0
             matrix_values = matrix_state.matrix_values
             @assert matrix_values !== nothing
-            vector_state.vector_values = compute_reduction(reduce_to_row.reduction_operation, matrix_values, Rows)  # NOLINT
+            vector_state.vector_values = compute_reduction(reduce_to_row.reduction_operation, matrix_values, Rows)
         elseif if_missing !== nothing
             result_type = reduction_result_type(reduce_to_row.reduction_operation, eltype(matrix_state.matrix_values))
             cast_default_value = cast_value(query_state, "missing", if_missing.default_value, result_type)
@@ -4209,7 +4209,7 @@ function eltwise_vector(
             )
         end
 
-        vector_state.vector_values = compute_eltwise(eltwise_operation, vector_state.vector_values)  # NOLINT
+        vector_state.vector_values = compute_eltwise(eltwise_operation, vector_state.vector_values)
     end
 
     push!(query_state.stack, vector_state)
@@ -4232,7 +4232,7 @@ function eltwise_matrix(
             )
         end
 
-        matrix_state.matrix_values = compute_eltwise(eltwise_operation, matrix_state.matrix_values)  # NOLINT
+        matrix_state.matrix_values = compute_eltwise(eltwise_operation, matrix_state.matrix_values)
     end
 
     push!(query_state.stack, matrix_state)
@@ -4862,7 +4862,7 @@ function compute_grouped_matrix(
         ) do used_position
             @views values_of_group = matrix_values[:, column_indices_per_used_group[used_position]]
             group_index = used_group_indices[used_position]
-            reduced_values[:, group_index] = vec(compute_reduction(reduction_operation, values_of_group, 2))  # NOLINT
+            reduced_values[:, group_index] = vec(compute_reduction(reduction_operation, values_of_group, 2))
             return nothing
         end
     end
@@ -4930,12 +4930,13 @@ function compute_grouped_matrix(
         if_missing,
     )
     if is_column_streamable(reduction_operation, matrix_values)
-        # Reduce the rows of each group in one pass over each column (see `compute_grouped_reduction`).
+        # Reduce the rows of each group in one pass over each column (see `compute_grouped_reduction!`).
         used_position_per_row = zeros(Int, size(matrix_values, 1))
         for (used_position, row_indices) in enumerate(row_indices_per_used_group)
             used_position_per_row[row_indices] .= used_position
         end
-        reduced_values[used_group_indices, :] .= compute_grouped_reduction(
+        compute_grouped_reduction!(
+            view(reduced_values, used_group_indices, :),
             reduction_operation,
             matrix_values,
             used_position_per_row,
@@ -4950,7 +4951,7 @@ function compute_grouped_matrix(
         ) do used_position
             @views values_of_group = matrix_values[row_indices_per_used_group[used_position], :]
             group_index = used_group_indices[used_position]
-            reduced_values[group_index, :] = vec(compute_reduction(reduction_operation, values_of_group, 1))  # NOLINT
+            reduced_values[group_index, :] = vec(compute_reduction(reduction_operation, values_of_group, 1))
             return nothing
         end
     end
@@ -5315,7 +5316,7 @@ function add_final_values!(query_state::QueryState, matrix_state::MatrixState, i
         if if_not.final_value === nothing
             error_at_state(query_state, "no IfNot value specified for a matrix lookup")
         end
-        mask = as_booleans(matrix_state.matrix_values)  # NOJET
+        mask = convert(BitMatrix, as_booleans(matrix_state.matrix_values))  # NOJET
         pending_final_values = matrix_state.pending_final_values
         if pending_final_values === nothing
             pending_final_values = PendingFinalValues(size(matrix_state.matrix_values)...)
@@ -5396,7 +5397,7 @@ function as_booleans(vector::Union{AbstractVector{Bool}, BitVector})::Union{Abst
 end
 
 function as_booleans(vector::AbstractVector{<:AbstractString})::Union{AbstractVector{Bool}, BitVector}
-    return vector .!= ""
+    return .!isempty.(vector)
 end
 
 function as_booleans(vector::AbstractVector{<:Real})::Union{AbstractVector{Bool}, BitVector}
@@ -5408,7 +5409,7 @@ function as_booleans(matrix::Union{AbstractMatrix{Bool}, BitMatrix})::Union{Abst
 end
 
 function as_booleans(matrix::AbstractMatrix{<:AbstractString})::Union{AbstractMatrix{Bool}, BitMatrix}
-    return matrix .!= ""
+    return .!isempty.(matrix)
 end
 
 function as_booleans(matrix::AbstractMatrix{<:Real})::Union{AbstractMatrix{Bool}, BitMatrix}  # UNTESTED

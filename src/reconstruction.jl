@@ -130,7 +130,7 @@ to use for these values.
             """))
     end
 
-    is_empty_per_value = implicit_values .== ""
+    is_empty_per_value = isempty.(implicit_values)
     unique_values = unique(implicit_values[.!is_empty_per_value])
     sort!(unique_values)
     if has_axis(daf, rename_axis)
@@ -493,7 +493,7 @@ is given an empty value.
     to_name_per_from_name = Dict{AbstractString, AbstractString}()
     for (from_value, to_value) in zip(from_per_base, to_per_base)
         from_name = string(from_value)
-        if from_name == ""
+        if isempty(from_name)
             continue
         end
 
@@ -510,7 +510,7 @@ is given an empty value.
         end
 
         to_name = string(to_value)
-        if to_name != "" && !(to_name in to_names_set)
+        if !isempty(to_name) && !(to_name in to_names_set)
             error(chomp("""
                 missing entry: $(to_name)
                 of the axis: $(to_axis)

@@ -31,7 +31,7 @@ using ..StorageTypes
 using TanayLabUtilities
 
 # An operation in the global registry (used for parsing).
-struct RegisteredOperation  # NOLINT
+struct RegisteredOperation
     type::Type
     source_file::AbstractString
     source_line::Int
@@ -41,10 +41,10 @@ end
 Abstract interface for all query operations. An actual query is a series of these operations which, when applied to
 `Daf` data, compute some result.
 """
-abstract type QueryOperation end  # NOLINT
+abstract type QueryOperation end
 
 # Abstract interface for all query computation (element-wise and reduction) operations.
-abstract type ComputationOperation <: QueryOperation end  # NOLINT
+abstract type ComputationOperation <: QueryOperation end
 
 """
     supports_strings(operation::ComputationOperation)::Bool
@@ -227,10 +227,10 @@ if [`supports_buffer_reduction`](@ref).
 function reduce_buffer! end
 
 # A global registry of all the known element-wise operations.
-const ELTWISE_REGISTERED_OPERATIONS = Dict{String, RegisteredOperation}()  # NOLINT
+const ELTWISE_REGISTERED_OPERATIONS = Dict{String, RegisteredOperation}()
 
 # A global registry of all the known reduction operations.
-const REDUCTION_REGISTERED_OPERATIONS = Dict{String, RegisteredOperation}()  # NOLINT
+const REDUCTION_REGISTERED_OPERATIONS = Dict{String, RegisteredOperation}()
 
 """
     register_query_operation(

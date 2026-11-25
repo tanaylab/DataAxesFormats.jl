@@ -340,7 +340,7 @@ function copy_supported(
 
     copy_supported_matrices(adata.layers, memory, obs_is, var_is, "layers", filter)
     if filter === nothing || filter("X", "X")
-        copy_supported_matrix(adata.X, memory, obs_is, var_is, X_is)  # NOJET
+        copy_supported_matrix(adata.X, memory, obs_is, var_is, X_is)
     end
 
     return nothing
@@ -521,7 +521,7 @@ function access_matrix( # only seems untested
     matrix::Muon.TransposedDataset,
 )::AbstractMatrix
     dataset = matrix.dset
-    if HDF5.ismmappable(dataset) && HDF5.iscontiguous(dataset)
+    if dataset isa HDF5.Dataset && HDF5.ismmappable(dataset) && HDF5.iscontiguous(dataset)
         return flip(mmap_dataset(dataset))
     else
         return flip(read(dataset))

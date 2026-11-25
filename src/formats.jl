@@ -158,7 +158,7 @@ function PendingResult()
     return PendingResult(Threads.Atomic{Bool}(false), Threads.Event())
 end
 
-mutable struct CacheEntry  # NOLINT
+mutable struct CacheEntry
     cache_group::CacheGroup
     data::Union{PendingResult, CacheData}
 end
@@ -169,7 +169,7 @@ const AxisCacheKey = Tuple{AxisKey, Bool}
 
 const NamesKey = Union{AbstractString, Tuple{AbstractString}, Tuple{AbstractString, AbstractString, Bool}}
 
-const CacheKey = Tuple{CacheType, Union{AxisCacheKey, PropertyKey, AbstractString, NamesKey}, Symbol}  # NOLINT
+const CacheKey = Tuple{CacheType, Union{AxisCacheKey, PropertyKey, AbstractString, NamesKey}, Symbol}
 
 function Base.show(io::IO, cache_key::CacheKey)::Nothing
     type, key, qualifier = cache_key
@@ -269,7 +269,7 @@ member of the concrete format. This enables all the high-level [`DafReader`](@re
 
 The constructor will automatically call `unique_name` to try and make the names unique for improved error messages.
 """
-struct Internal  # NOLINT
+struct Internal
     cache::Dict{CacheKey, CacheEntry}
     dependents_of_cache_keys::Dict{CacheKey, Set{CacheKey}}
     dependency_versions_of_cache_keys::Dict{CacheKey, Dict{CacheKey, UInt32}}
@@ -314,7 +314,7 @@ high-level [`DafReader`](@ref) functions.
 
 Each storage format must implement the functions listed below for reading from the storage.
 """
-abstract type FormatReader end  # NOLINT
+abstract type FormatReader end
 
 """
 A high-level abstract interface for read-only access to `Daf` data.
@@ -329,7 +329,7 @@ An abstract interface for writing into `Daf` storage formats.
 
 Each storage format must implement the functions listed below for writing into the storage.
 """
-abstract type FormatWriter <: DafReader end  # NOLINT
+abstract type FormatWriter <: DafReader end
 
 """
 A high-level abstract interface for write access to `Daf` data.

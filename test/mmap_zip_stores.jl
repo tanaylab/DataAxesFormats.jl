@@ -333,7 +333,7 @@ nested_test("mmap_zip_stores") do
 
             opened_store, subkey = Zarr.storefromstring(MmapZipStore, zip_path, nothing)
             try
-                @test subkey == ""
+                @test isempty(subkey)
                 @test opened_store["sample"] == Vector{UInt8}("payload")
             finally
                 close(opened_store)

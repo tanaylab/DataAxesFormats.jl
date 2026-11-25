@@ -221,7 +221,7 @@ using DiskArrays
 using JSON
 using ProgressMeter
 
-import ProgressMeter.AbstractProgress  # NOLINT
+import ProgressMeter.AbstractProgress
 using SparseArrays
 using StringViews
 using TanayLabUtilities
@@ -283,6 +283,8 @@ import ..PackedFormat.PackedDaf
 import ..PackedFormat.PackedDenseMatrix
 import ..PackedFormat.parse_sparse_descriptor
 import ..PackedFormat.sparse_matrix_json_bytes
+import ..PackedFormat.sparse_strings_matrix
+import ..PackedFormat.sparse_strings_vector
 import ..PackedFormat.sparse_vector_json_bytes
 import ..PackedFormat.submit_shard_chunk!
 import ..PackedFormat.v3_bytes_codecs_for
@@ -754,9 +756,8 @@ function Formats.format_get_vector(
             nzind_vector, _, nzind_cache =
                 packed_format_open_sparse_component_eager(files, base_key, "nzind", ind_type, json, nothing)
             cache_group = max(cache_group, nzind_cache)
-            vector = Vector{AbstractString}(undef, size)
-            fill!(vector, "")
-            vector[nzind_vector] .= packed_format_read_sparse_string_nzval(files, base_key, json, length(nzind_vector))
+            nzval_strings = packed_format_read_sparse_string_nzval(files, base_key, json, length(nzind_vector))
+            vector = sparse_strings_vector(nzval_strings, nzind_vector, size)
             cache_group = Formats.MemoryData
 
         else
@@ -1050,18 +1051,8 @@ function Formats.format_get_matrix(
             rowval_vector, nnz, rowval_cache =
                 packed_format_open_sparse_component_eager(files, base_key, "rowval", ind_type, json, nothing)
             cache_group = max(cache_group, rowval_cache)
-            matrix = Matrix{AbstractString}(undef, nrows, ncols)
-            fill!(matrix, "")
             nzval_strings = packed_format_read_sparse_string_nzval(files, base_key, json, nnz)
-            position = 1
-            for column_index in 1:ncols
-                first_row_position = colptr_vector[column_index]
-                last_row_position = colptr_vector[column_index + 1] - 1
-                for row_index in rowval_vector[first_row_position:last_row_position]
-                    matrix[row_index, column_index] = nzval_strings[position]
-                    position += 1
-                end
-            end
+            matrix = sparse_strings_matrix(nzval_strings, colptr_vector, rowval_vector, nrows, ncols)
             cache_group = Formats.MemoryData
 
         else
@@ -1137,7 +1128,7 @@ function mmap_file_lines(path::AbstractString)::AbstractVector{<:AbstractString}
             text = StringView(mmap_file_data(path, Vector{UInt8}, size, "r"))
             lines = split(text, "\n")
             last_line = pop!(lines)
-            @assert last_line == ""
+            @assert isempty(last_line)
             return lines
         end
     end

@@ -50,7 +50,7 @@ inject a value. Often this happens when using `\$(...)` to embed values into a q
 instead write something like `/ \$(escape_value(axis)) @ \$(escape_value(property))`.
 """
 function escape_value(value::AbstractString)::String
-    if value == ""
+    if isempty(value)
         return "''"
     else
         return replace(value, (character -> !is_value_char(character)) => s"\\\0")
@@ -160,7 +160,7 @@ We also keep the location (`first_index` .. `last_index`) and the (encoded) expr
 friendly error messages. There are no line numbers in locations because in `Daf` we squash our queries to a single-line,
 under the assumption they are "relatively simple". This allows us to simplify the code.
 """
-struct Token  # NOLINT
+struct Token
     is_operator::Bool
     value::AbstractString
     token_index::Int

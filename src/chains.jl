@@ -177,7 +177,7 @@ One immediate base of a stored repository, as returned by [`get_base_daf_links`]
 that is, relative to the directory of the repository naming it, unless it was recorded as an absolute path. The `axes`
 and `data` are the [`viewer`](@ref) parameters applied to the base, or `nothing` if the whole of it is used.
 """
-struct RecordedBase  # NOLINT
+struct RecordedBase
     path::AbstractString
     axes::Maybe{ViewAxes}
     data::Maybe{ViewData}
@@ -1088,7 +1088,7 @@ function Formats.format_matrices_set(
         AbstractSet{<:AbstractString}[
             Formats.get_matrices_set_through_cache(daf, rows_axis, columns_axis) for
             daf in chain.dafs if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
-            Formats.format_has_axis(daf, columns_axis; for_change = false)
+                Formats.format_has_axis(daf, columns_axis; for_change = false)
         ];
         init = Set{AbstractString}(),
     )

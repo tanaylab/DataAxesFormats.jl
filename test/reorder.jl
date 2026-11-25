@@ -90,9 +90,9 @@ end
 
 # 4096 cells: each Float32 cell vector, each Float32 matrix column, and the `nzval` of each half-zero sparse property
 # clears the packed threshold.
-N_PACKED_CELLS = 4096
-PACKED_CELLS_PERMUTATION = collect(N_PACKED_CELLS:-1:1)
-PACKED_GENES_PERMUTATION = [3, 1, 2]
+const N_PACKED_CELLS = 4096
+const PACKED_CELLS_PERMUTATION = collect(N_PACKED_CELLS:-1:1)
+const PACKED_GENES_PERMUTATION = [3, 1, 2]
 
 function packed_reorder_dense_vector()::Vector{Float32}
     return Float32.(1:N_PACKED_CELLS)
@@ -169,7 +169,7 @@ function test_packed_crash_recovery!(daf::DafWriter)::Nothing
 end
 
 # The data sets the combination tests run on, by format name. Each creates a writable data set under a directory.
-COMBINATIONS_FORMATS = [
+const COMBINATIONS_FORMATS = [
     "memory" => path -> MemoryDaf(; name = "memory!"),
     "files" => path -> FilesDaf("$(path)/daf", "w"; name = "files!"),
     "h5df" => path -> H5df("$(path)/test.h5df", "w"; name = "h5df!"),
@@ -177,11 +177,11 @@ COMBINATIONS_FORMATS = [
 ]
 
 # The size of the combination tests data set (see `populate_packed_round_trip!`).
-N_COMBINATIONS_ROWS = 4096
-N_COMBINATIONS_COLUMNS = 3
+const N_COMBINATIONS_ROWS = 4096
+const N_COMBINATIONS_COLUMNS = 3
 
 # The reorders the combination tests apply, by name: rows only, columns only, or both.
-COMBINATIONS_PERMUTATIONS = [
+const COMBINATIONS_PERMUTATIONS = [
     "rows" => Dict("row" => collect(N_COMBINATIONS_ROWS:-1:1)),
     "columns" => Dict("col" => [3, 1, 2]),
     "both" => Dict("row" => collect(N_COMBINATIONS_ROWS:-1:1), "col" => [3, 1, 2]),

@@ -137,27 +137,27 @@ import Zarr.subdirs
 import Zarr.subkeys
 
 const LOCAL_FILE_HEADER_SIGNATURE = UInt32(0x04034b50)
-const CENTRAL_DIRECTORY_ENTRY_SIGNATURE = UInt32(0x02014b50)  # NOLINT
-const END_OF_CENTRAL_DIRECTORY_SIGNATURE = UInt32(0x06054b50)  # NOLINT
-const ZIP64_END_OF_CENTRAL_DIRECTORY_SIGNATURE = UInt32(0x06064b50)  # NOLINT
+const CENTRAL_DIRECTORY_ENTRY_SIGNATURE = UInt32(0x02014b50)
+const END_OF_CENTRAL_DIRECTORY_SIGNATURE = UInt32(0x06054b50)
+const ZIP64_END_OF_CENTRAL_DIRECTORY_SIGNATURE = UInt32(0x06064b50)
 const ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR_SIGNATURE = UInt32(0x07064b50)
-const END_OF_CENTRAL_DIRECTORY_SIZE = 22  # NOLINT
+const END_OF_CENTRAL_DIRECTORY_SIZE = 22
 const ZIP64_END_OF_CENTRAL_DIRECTORY_SIZE = 56
 const ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR_SIZE = 20
-const TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE =  # NOLINT
+const TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE =
     ZIP64_END_OF_CENTRAL_DIRECTORY_SIZE + ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR_SIZE + END_OF_CENTRAL_DIRECTORY_SIZE
-const LOCAL_FILE_HEADER_FIXED_SIZE = 30  # NOLINT
-const CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE = 46  # NOLINT
-const ZIP64_EXTRA_HEADER_ID = UInt16(0x0001)  # NOLINT
+const LOCAL_FILE_HEADER_FIXED_SIZE = 30
+const CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE = 46
+const ZIP64_EXTRA_HEADER_ID = UInt16(0x0001)
 # header_id(2) + data_size(2) + uncompressed_size(8) + compressed_size(8)
-const ZIP64_LOCAL_FILE_HEADER_EXTRA_SIZE = 20  # NOLINT
+const ZIP64_LOCAL_FILE_HEADER_EXTRA_SIZE = 20
 # header_id(2) + data_size(2) + uncompressed_size(8) + compressed_size(8) + local_file_header_offset(8)
-const ZIP64_CENTRAL_DIRECTORY_EXTRA_SIZE = 28  # NOLINT
-const STORED_COMPRESSION_METHOD = UInt16(0)  # NOLINT
-const DEFLATE_COMPRESSION_METHOD = UInt16(8)  # NOLINT
+const ZIP64_CENTRAL_DIRECTORY_EXTRA_SIZE = 28
+const STORED_COMPRESSION_METHOD = UInt16(0)
+const DEFLATE_COMPRESSION_METHOD = UInt16(8)
 const DEFLATE64_COMPRESSION_METHOD = UInt16(9)
 const BZIP2_COMPRESSION_METHOD = UInt16(12)
-const ZSTD_COMPRESSION_METHOD = UInt16(93)  # NOLINT
+const ZSTD_COMPRESSION_METHOD = UInt16(93)
 const ZIP64_VERSION_NEEDED = UInt16(45)
 # Custom extra field ID used only to pad each local file header so that the following data region
 # starts at an 8-byte-aligned file offset. Unknown to every reader but `MmapZipStores`, and ignored
@@ -384,7 +384,7 @@ end
     return total_mod >= 4 ? total_mod : total_mod + DAF_DATA_OFFSET_ALIGNMENT
 end
 
-function Base.getindex(store::MmapZipStore, key::AbstractString)::Union{Nothing, AbstractVector{UInt8}}
+function Base.getindex(store::MmapZipStore, key::AbstractString)::Union{Nothing, Vector{UInt8}}
     entry_index = get(store.name_to_index, key, nothing)
     if entry_index === nothing
         return nothing
@@ -444,9 +444,9 @@ function try_mmap_entry_as(
 end
 
 # Return the raw data bytes for the entry at the given index. For stored (method-0) entries the
-# result is an mmap-backed zero-copy view; for compressed entries the result is an in-memory
+# result shares the memory of the mmap, with no copy; for compressed entries the result is an in-memory
 # decompressed copy. Errors with a clear message on unsupported methods.
-function read_entry_bytes(store::MmapZipStore, entry_index::Int)::AbstractVector{UInt8}
+function read_entry_bytes(store::MmapZipStore, entry_index::Int)::Vector{UInt8}
     entry = store.entries[entry_index]
     if entry.compression_method == STORED_COMPRESSION_METHOD
         return mmap_stored_entry_bytes(store, entry_index)
@@ -454,14 +454,10 @@ function read_entry_bytes(store::MmapZipStore, entry_index::Int)::AbstractVector
     return read_compressed_entry_bytes(store, entry_index)
 end
 
-function mmap_stored_entry_bytes(store::MmapZipStore, entry_index::Int)::AbstractVector{UInt8}
+# A `Vector`, so readers that require one (such as `Zarr.jl`'s decoders) take the bytes with no copy.
+function mmap_stored_entry_bytes(store::MmapZipStore, entry_index::Int)::Vector{UInt8}
     entry = store.entries[entry_index]
-    if entry.compressed_size == 0
-        return UInt8[]
-    end
-    start_position = Int(entry.data_offset) + 1
-    end_position = start_position + Int(entry.compressed_size) - 1
-    return view(store.file_mmap, start_position:end_position)
+    return reinterpreted_array(UInt8, store.file_mmap, Int(entry.compressed_size); offset = Int(entry.data_offset))
 end
 
 # Decompress one ZIP entry based on its CD-declared compression method. DEFLATE and DEFLATE64 are
@@ -1117,7 +1113,7 @@ external tool over a [`FilesDaf`](@ref DataAxesFormats.FilesFormat.FilesDaf) dir
 """
 function remove_entries_from_central_directory!(store::MmapZipStore, keys::AbstractVector{<:AbstractString})::Nothing
     @assert store.is_writable
-    surviving_entries = ZipEntry[entry for entry in store.entries if !(entry.name in keys)]
+    surviving_entries = filter(entry -> !(entry.name in keys), store.entries)
     if length(surviving_entries) == length(store.entries)
         return nothing
     end

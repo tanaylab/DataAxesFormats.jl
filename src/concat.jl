@@ -35,7 +35,7 @@ import ..Copies.fill_columns!
 import ..Readers.require_axis
 import ..Writers.require_no_axis
 import ..Writers.require_no_matrix
-import SparseArrays.AbstractSparseMatrixCSC  # NOLINT
+import SparseArrays.AbstractSparseMatrixCSC
 
 """
 The action for merging the values of a property from the concatenated data sets into the result data set. This is used

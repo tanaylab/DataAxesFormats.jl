@@ -17,7 +17,7 @@ Just a function with a default `x` of $(DEFAULT.x).
     return x
 end
 
-SINGLE_CONTRACT = Contract(;
+const SINGLE_CONTRACT = Contract(;
     axes = [
         "cell" => (RequiredInput, "The sampled single cells."),
         "gene" => (RequiredInput, "The sampled genes."),
@@ -35,7 +35,7 @@ SINGLE_CONTRACT = Contract(;
     ],
 )
 
-LINKED_DESCRIPTION = "See [`Contract`](@ref) for details."
+const LINKED_DESCRIPTION = "See [`Contract`](@ref) for details."
 
 """
 Local
@@ -61,7 +61,7 @@ $(CONTRACT)
     return nothing
 end
 
-EXTERNAL_CONTRACT = Contract(; link = DataAxesFormats, axes = ["cell" => (RequiredInput, LINKED_DESCRIPTION)])
+const EXTERNAL_CONTRACT = Contract(; link = DataAxesFormats, axes = ["cell" => (RequiredInput, LINKED_DESCRIPTION)])
 
 """
 External

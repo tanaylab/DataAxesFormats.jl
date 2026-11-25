@@ -217,7 +217,7 @@ using Base.Filesystem
 using JSON
 using ProgressMeter
 
-import ProgressMeter.AbstractProgress  # NOLINT
+import ProgressMeter.AbstractProgress
 using SparseArrays
 using TanayLabUtilities
 using Zarr
@@ -606,10 +606,11 @@ function open_http_zarr_daf(url::AbstractString, mode::AbstractString; name::May
     end
     inline_metadata = consolidated_field["metadata"]::AbstractDict
 
-    # Translate zarr-python's flat path keys (`<path>`) to Zarr.jl's `ConsolidatedStore` key shape (`<path>/zarr.json`),
-    # and inject the root group's own metadata under `"zarr.json"` (with the `consolidated_metadata` field stripped so
-    # the consolidated dict the parent store sees doesn't recurse on itself).
-    cons_dict = Dict{String, Any}()
+    # Zarr.jl's `ConsolidatedStore` finds the arrays and their metadata in `"metadata"`, under zarr-python's flat path
+    # keys (`<path>`). It finds the attributes under the key shape `<path>/zarr.json`. So the metadata is given both
+    # ways, and the root group's own metadata is injected under `"zarr.json"` (with the `consolidated_metadata` field
+    # stripped so the consolidated dict the parent store sees doesn't recurse on itself).
+    cons_dict = Dict{String, Any}("metadata" => inline_metadata)
     root_metadata_without_field = copy(root_metadata)
     delete!(root_metadata_without_field, "consolidated_metadata")
     cons_dict["zarr.json"] = root_metadata_without_field
@@ -2482,7 +2483,7 @@ end
 # Open the `ZArray` (dense) or `ZGroup` (sparse) of a property in the reorder backup, given its path relative to the
 # data set root.
 function backup_property(daf::ZarrDaf, relative_path::AbstractString)::Union{ZArray, ZGroup}
-    return Zarr.zopen(Zarr.DirectoryStore(reorder_backup_root(daf)), "r"; path = relative_path)
+    return Zarr.zopen(Zarr.DirectoryStore(reorder_backup_root(daf)), "r"; path = relative_path)  # NOJET
 end
 
 function recursive_hardlink(src::AbstractString, dst::AbstractString)::Nothing

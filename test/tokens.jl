@@ -10,7 +10,7 @@ function test_encode_expression(decoded::String, encoded::String)::Nothing
     return nothing
 end
 
-OPERATORS = r"^(?:\*\*|\*)"
+const OPERATORS = r"^(?:\*\*|\*)"
 
 function token_strings(string::AbstractString)::Vector{String}
     return [token.value for token in DataAxesFormats.Tokens.tokenize(string, OPERATORS)]

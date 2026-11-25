@@ -48,6 +48,8 @@ import ..PackedFormat.is_packed_component
 import ..PackedFormat.join_url
 import ..PackedFormat.packed_codec_from_descriptor
 import ..PackedFormat.parse_sparse_descriptor
+import ..PackedFormat.sparse_strings_matrix
+import ..PackedFormat.sparse_strings_vector
 import ..PackedFormat.url_byte_fetcher
 import ..PackedFormat.url_suffix_byte_fetcher
 import ..PackedFormat.ZipShardArray
@@ -151,7 +153,7 @@ function fetch_lines(http::HttpDaf, relative_path::AbstractString)::Vector{SubSt
     lines = split(text, '\n')
     @assert !isempty(lines)
     last_line = pop!(lines)
-    @assert last_line == ""
+    @assert isempty(last_line)
     return lines
 end
 
@@ -273,9 +275,8 @@ function Formats.format_get_vector(
 
     if eltype_name == "String" || eltype_name == "string"
         nzind_vector = read_sparse_component_materialized(http, "$(base_key).nzind", ind_type, nzind_descriptor)
-        vector = Vector{AbstractString}(undef, size)
-        fill!(vector, "")
-        vector[nzind_vector] .= read_sparse_string_nzval(http, base_key, nzval_descriptor)
+        nzval_strings = read_sparse_string_nzval(http, base_key, nzval_descriptor)
+        vector = sparse_strings_vector(nzval_strings, nzind_vector, size)
         return (vector, Formats.MemoryData)
     end
 
@@ -430,18 +431,8 @@ function Formats.format_get_matrix(
 
     if eltype_name == "String" || eltype_name == "string"
         rowval_vector = read_sparse_component_materialized(http, "$(base_key).rowval", ind_type, rowval_descriptor)
-        matrix = Matrix{AbstractString}(undef, nrows, ncols)
-        fill!(matrix, "")
         nzval_strings = read_sparse_string_nzval(http, base_key, nzval_descriptor)
-        position = 1
-        for column_index in 1:ncols
-            first_row_position = colptr_vector[column_index]
-            last_row_position = colptr_vector[column_index + 1] - 1
-            for row_index in rowval_vector[first_row_position:last_row_position]
-                matrix[row_index, column_index] = nzval_strings[position]
-                position += 1
-            end
-        end
+        matrix = sparse_strings_matrix(nzval_strings, colptr_vector, rowval_vector, nrows, ncols)
         return (matrix, Formats.MemoryData)
     end
 

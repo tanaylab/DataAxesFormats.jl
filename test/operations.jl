@@ -1153,12 +1153,12 @@ nested_test("operations") do
 
             nested_test("zero") do
                 set_vector!(daf, "cell", "value", [0, 0])
-                @test_throws "zero mean plus eps for the VarN operation" daf[Axis(
-                    "cell",
-                ) |> LookupVector("value") |> VarN()]
-                @test_throws "zero mean plus eps for the StdN operation" daf[Axis(
-                    "cell",
-                ) |> LookupVector("value") |> StdN()]
+                @test_throws "zero mean plus eps for the VarN operation" daf[Axis("cell") |> LookupVector(
+                    "value",
+                ) |> VarN()]
+                @test_throws "zero mean plus eps for the StdN operation" daf[Axis("cell") |> LookupVector(
+                    "value",
+                ) |> StdN()]
             end
 
             nested_test("matrix") do

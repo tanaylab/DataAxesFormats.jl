@@ -212,7 +212,7 @@ function zarr_to_files_populate(zarr_path::AbstractString, files_path::AbstractS
     # reader API). The `Union{ZarrDaf, DafReadOnly}` return type covers both writable and read-only modes; for `"r"`
     # the runtime is always the wrapper branch.
     opened = ZarrDaf(zarr_path, "r")
-    source = opened isa DafReadOnlyWrapper ? opened.daf::ZarrDaf : opened  # NOLINT
+    source = opened isa DafReadOnlyWrapper ? opened.daf::ZarrDaf : opened
     destination = FilesDaf(files_path, "w+")::FilesDaf
 
     consolidated = read_zarr_consolidated_dict(zarr_path)

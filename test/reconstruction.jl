@@ -260,6 +260,27 @@ nested_test("reconstruction") do
             """
     end
 
+    nested_test("sparse strings") do
+        # A mostly empty property of strings is stored as sparse. Reading it must give a concrete element type, which
+        # broadcasting over the named vector needs.
+        mktempdir() do path
+            files = FilesDaf(path * "/files", "w+"; name = "files!")
+            add_axis!(files, "cell", ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"])
+            set_vector!(files, "cell", "batch", ["", "", "", "", "", "", "", "", "", "X"])
+            @test isconcretetype(eltype(get_vector(files, "cell", "batch").array))
+
+            reconstruct_axis!(
+                files;
+                existing_axis = "cell",
+                implicit_axis = "batch",
+                implicit_properties = Set{String}(),
+            )
+
+            @test axis_vector(files, "batch") == ["X"]
+            @test get_vector(files, "cell", "batch").array == ["", "", "", "", "", "", "", "", "", "X"]
+        end
+    end
+
     nested_test("gaps") do
         # A missing number is a `NaN`, and `NaN != NaN`, so comparing values with `!=` would read two absent values as
         # disagreeing and leave behind every property which has a gap in it.

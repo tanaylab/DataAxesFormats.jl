@@ -1201,7 +1201,7 @@ function Readers.get_scalar(
     default::Union{StorageScalar, Nothing, UndefInitializer} = undef,
 )::Maybe{StorageScalar}
     access_scalar(contract_daf, name; is_for_modify = false)
-    return invoke(Readers.get_scalar, Tuple{DafReader, AbstractString}, contract_daf, name; default = default)  # NOLINT
+    return invoke(Readers.get_scalar, Tuple{DafReader, AbstractString}, contract_daf, name; default = default)
 end
 
 # The bases of a stored repository aren't data, so they are outside the contract.

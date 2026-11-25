@@ -478,7 +478,7 @@ end
 )::Integer
     value = get(dict, entry, nothing)
     if value === nothing
-        if (entry == "" && allow_empty) || (entry != "" && allow_missing)
+        if (isempty(entry) && allow_empty) || (!isempty(entry) && allow_missing)
             value = zero(valtype(dict))
         else
             error(chomp("""
