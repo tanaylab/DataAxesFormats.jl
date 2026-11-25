@@ -44,11 +44,11 @@ import ..Writers.write_base_daf_links!
 
 # How the entries of a destination axis relate to the entries of a source axis. The `kind` is `:same`,
 # `:destination_is_subset` or `:source_is_subset`. A subset also has the position of each of its entries in the other
-# axis.
+# axis. The positions are `Int`s, since DiskArrays (which reads packed data) takes only `Int` indices.
 struct AxisRelation
     kind::Symbol
-    source_index_per_destination_entry::Maybe{AbstractVector{<:Unsigned}}
-    destination_index_per_source_entry::Maybe{AbstractVector{<:Unsigned}}
+    source_index_per_destination_entry::Maybe{Vector{Int}}
+    destination_index_per_source_entry::Maybe{Vector{Int}}
 end
 
 const SAME_AXIS = AxisRelation(:same, nothing, nothing)
@@ -1060,21 +1060,21 @@ function expand_tensors(;
 end
 
 # The indices in the source axis of the `n_entries` entries of the destination axis, which is the same or a subset.
-function source_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{<:Integer}
+function source_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{Int}
     if relation.kind == :same
         return 1:n_entries
     end
     @assert relation.kind == :destination_is_subset
-    return relation.source_index_per_destination_entry::AbstractVector{<:Unsigned}
+    return relation.source_index_per_destination_entry::Vector{Int}
 end
 
 # The indices in the destination axis of the `n_entries` entries of the source axis, which is the same or a subset.
-function destination_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{<:Integer}
+function destination_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{Int}
     if relation.kind == :same
         return 1:n_entries
     end
     @assert relation.kind == :source_is_subset
-    return relation.destination_index_per_source_entry::AbstractVector{<:Unsigned}
+    return relation.destination_index_per_source_entry::Vector{Int}
 end
 
 function verify_axes(;
@@ -1134,7 +1134,7 @@ function verify_axis(;
             destination_axis,
             what_for,
         )
-        return AxisRelation(:source_is_subset, nothing, destination_index_per_source_entry)
+        return AxisRelation(:source_is_subset, nothing, convert(Vector{Int}, destination_index_per_source_entry))
     end
 
     return error(chomp("""
@@ -1146,18 +1146,9 @@ function verify_axis(;
 end
 
 # Given the index of each entry of one axis in another (zero if it isn't there), the index in the first axis of each of
-# the `n_entries` entries of the other. The result is of the smallest unsigned type that holds the length of `indices`.
-function inverse_indices(indices::AbstractVector{<:Integer}, n_entries::Integer)::Vector{<:Unsigned}
-    return inverse_indices_of_type(Formats.smallest_unsigned_type(length(indices)), indices, n_entries)
-end
-
-# Like `inverse_indices`, with indices of the type `T`.
-function inverse_indices_of_type(
-    ::Type{T},
-    indices::AbstractVector{<:Integer},
-    n_entries::Integer,
-)::Vector{T} where {T <: Unsigned}
-    inverse = Vector{T}(undef, n_entries)
+# the `n_entries` entries of the other.
+function inverse_indices(indices::AbstractVector{<:Integer}, n_entries::Integer)::Vector{Int}
+    inverse = Vector{Int}(undef, n_entries)
     for (index, other_index) in enumerate(indices)
         if other_index > 0
             inverse[other_index] = index

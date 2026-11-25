@@ -1533,6 +1533,55 @@ nested_test("copies") do
         end
     end
 
+    # Copying a packed source to a subset of its axis reads the source at entries in different chunks.
+    nested_test("packed_subset") do
+        mktempdir() do path
+            n_cells = 3 * 2048
+            cell_names = ["c$(index)" for index in 1:n_cells]
+            packed = FilesDaf(path, "w+"; name = "packed!", packed = true)
+            @test add_axis!(packed, "cell", cell_names) === nothing
+            @test add_axis!(packed, "gene", ["g1", "g2"]) === nothing
+            @test set_vector!(packed, "cell", "value", Float32.(1:n_cells)) === nothing
+            umis = Float32.(hcat(1:n_cells, 1:n_cells))
+            @test set_matrix!(packed, "cell", "gene", "UMIs", umis; relayout = false) === nothing
+            @test add_axis!(destination, "cell", cell_names[[1, n_cells]]) === nothing
+
+            nested_test("vector") do
+                @test copy_vector!(; source = packed, destination, axis = "cell", name = "value") === nothing
+                @test get_vector(destination, "cell", "value") == Float32[1, n_cells]
+            end
+
+            nested_test("matrix") do
+                function copy_umis()::Nothing
+                    return copy_matrix!(;
+                        source = packed,
+                        destination,
+                        rows_axis = "cell",
+                        columns_axis = "gene",
+                        name = "UMIs",
+                        relayout = false,
+                    )
+                end
+
+                nested_test("rows") do
+                    @test add_axis!(destination, "gene", ["g1", "g2"]) === nothing
+                    @test copy_umis() === nothing
+                    @test get_matrix(destination, "cell", "gene", "UMIs"; relayout = false) ==
+                          Float32[1 1; n_cells n_cells]
+                end
+
+                nested_test("rows_and_columns") do
+                    @test add_axis!(destination, "gene", ["g2"]) === nothing
+                    @test copy_umis() === nothing
+                    @test get_matrix(destination, "cell", "gene", "UMIs"; relayout = false) ==
+                          reshape(Float32[1, n_cells], 2, 1)
+                end
+            end
+
+            return nothing
+        end
+    end
+
     # An axis with the same entries in another order is a permutation, so each value is copied to its entry.
     nested_test("permuted_axis") do
         @test add_axis!(source, "cell", ["A", "B", "C"]) === nothing

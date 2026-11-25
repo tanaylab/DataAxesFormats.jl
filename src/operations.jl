@@ -2504,7 +2504,7 @@ function compute_streamed_columns_reduction!(
     n_rows, n_columns = size(matrix)
     empty_state = empty_reduction_state(operation, input_eltype)
     n_workers = max(1, max_worker_id(n_columns))
-    state_per_row_per_worker = filled_vectors_per_worker(empty_state, n_rows, n_workers)  # NOJET
+    state_per_row_per_worker = filled_vectors_per_worker(empty_state, n_rows, n_workers)
     n_seen_per_row_per_worker = Vector{Int}[zeros(Int, n_rows) for _ in 1:n_workers]
 
     parallel_foreach_column_wo_rng(

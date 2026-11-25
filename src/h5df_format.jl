@@ -1795,13 +1795,27 @@ function mapped_dataset_array(dataset::HDF5.Dataset)::Array
     dataset_id = dataset.id
     file = dataset.file
     HDF5.API.h5i_inc_ref(dataset_id)
-    finalizer(array) do _
-        if isopen(file)
-            HDF5.API.h5i_dec_ref(dataset_id)
+    register_dataset_reference_release(array, dataset_id, file)
+    return array
+end
+
+# Register a finalizer of a memory-mapped `array` that releases its HDF5 reference to its dataset. A finalizer must not
+# block, so it takes HDF5's lock only if the lock is free. Otherwise it registers itself again, to try at a later
+# garbage collection, as HDF5's own finalizers do.
+function register_dataset_reference_release(array::Array, dataset_id::HDF5.API.hid_t, file::HDF5.File)::Nothing
+    finalizer(array) do finalized_array
+        is_released = !islocked(HDF5.API.liblock) && trylock(HDF5.API.liblock) do
+            if isopen(file)
+                HDF5.API.h5i_dec_ref(dataset_id)
+            end
+            return true
+        end
+        if !is_released
+            register_dataset_reference_release(finalized_array, dataset_id, file)  # FLAKY TESTED
         end
         return nothing
     end
-    return array
+    return nothing
 end
 
 function dataset_as_vector(dataset::HDF5.Dataset)::Tuple{StorageVector, Formats.CacheGroup}

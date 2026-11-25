@@ -851,7 +851,7 @@ function staged_chunk!(component::PackedSparseComponent{T}, chunk_index::Int)::V
         if is_replaced
             staged = new_staged
         else
-            put_reusable!(component.staging, new_staged)
+            put_reusable!(component.staging, new_staged)  # FLAKY TESTED
         end
     end
     return staged::Vector{T}
@@ -1009,7 +1009,7 @@ function materialization!(build::Function, cell::MaterializationCell{T})::T wher
     return lock(cell.build_lock) do
         rechecked = existing_materialization(cell)
         if rechecked !== nothing
-            return rechecked
+            return rechecked  # FLAKY TESTED
         end
         built = build()::T
         @atomic :release cell.held[1] = weakly_held(built)

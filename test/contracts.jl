@@ -1547,41 +1547,65 @@ nested_test("contracts") do
             end
 
             nested_test("empty_sparse_matrix!") do
-                umis = sprand(Float32, 2, 3, 0.5)
-                @test empty_sparse_matrix!(
-                    contract_daf,
-                    "cell",
-                    "gene",
-                    "UMIs",
-                    Float32,
-                    nnz(umis),
-                    Int32;
-                    overwrite = true,
-                ) do colptr, rowval, nzval
-                    colptr .= umis.colptr
-                    rowval .= umis.rowval
-                    nzval .= umis.nzval
-                    return true
+                function verify(umis::SparseMatrixCSC)::Nothing
+                    @test empty_sparse_matrix!(
+                        contract_daf,
+                        "cell",
+                        "gene",
+                        "UMIs",
+                        Float32,
+                        nnz(umis),
+                        Int32;
+                        overwrite = true,
+                    ) do colptr, rowval, nzval
+                        colptr .= umis.colptr
+                        rowval .= umis.rowval
+                        nzval .= umis.nzval
+                        return true
+                    end
+                    @test get_matrix(contract_daf, "cell", "gene", "UMIs") == umis
+                    return nothing
                 end
-                @test get_matrix(contract_daf, "cell", "gene", "UMIs") == umis
+
+                nested_test("!zero") do
+                    verify(sparse(Float32[0 1 0; 2 0 3]))
+                    return nothing
+                end
+
+                nested_test("zero") do
+                    verify(spzeros(Float32, 2, 3))
+                    return nothing
+                end
             end
 
             nested_test("empty_sparse_vector!") do
-                ages = sprand(Float32, 2, 0.5)
-                @test empty_sparse_vector!(
-                    contract_daf,
-                    "cell",
-                    "age",
-                    Float32,
-                    nnz(ages),
-                    Int32;
-                    overwrite = true,
-                ) do nzind, nzval
-                    nzind .= ages.nzind
-                    nzval .= ages.nzval
-                    return true
+                function verify(ages::SparseVector)::Nothing
+                    @test empty_sparse_vector!(
+                        contract_daf,
+                        "cell",
+                        "age",
+                        Float32,
+                        nnz(ages),
+                        Int32;
+                        overwrite = true,
+                    ) do nzind, nzval
+                        nzind .= ages.nzind
+                        nzval .= ages.nzval
+                        return true
+                    end
+                    @test get_vector(contract_daf, "cell", "age") == ages
+                    return nothing
                 end
-                @test get_vector(contract_daf, "cell", "age") == ages
+
+                nested_test("!zero") do
+                    verify(sparse(Float32[0, 1]))
+                    return nothing
+                end
+
+                nested_test("zero") do
+                    verify(spzeros(Float32, 2))
+                    return nothing
+                end
             end
 
             nested_test("relayout_matrix!") do
