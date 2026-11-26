@@ -1,0 +1,175 @@
+# Compile the common uses of `Daf` data sets when the package is precompiled, so that their first use in a session is
+# fast. The uses are compile cases, which the compile test also runs, to check that a session compiles none of them.
+module Workloads
+
+using PrecompileTools
+using SparseArrays
+
+using ..Chains
+using ..CompleteDaf
+using ..Copies
+using ..FilesFormat
+using ..Formats
+using ..MemoryFormat
+using ..Queries
+using ..Readers
+using ..Views
+using ..Writers
+
+# A case of the compile test: its `name`, the `storage` variant of the data (a key of `STORAGES`), and the `call` to
+# make on the opened data.
+struct CompileCase
+    name::String
+    storage::String
+    call::Function
+end
+
+# The entries of each axis.
+const GENES = ["A", "B", "C", "D", "E", "F"]
+const CELLS = ["C1", "C2", "C3", "C4"]
+
+# Write the genes and cells into the `daf`, with their properties. Their sizes don't matter, but their types do: each is
+# stored with the element type, dense or sparse layout, and sparse index type of a real metacells repository, since
+# Julia compiles separately for each of these.
+function write_base_data(daf::DafWriter)::Nothing
+    add_axis!(daf, "gene", GENES)
+    add_axis!(daf, "cell", CELLS)
+
+    set_vector!(daf, "gene", "is_lateral", SparseVector(length(GENES), UInt16[2, 5], [true, true]))  # NOJET
+    set_vector!(daf, "gene", "is_marker", [true, true, true, true, false, false])
+    set_vector!(daf, "gene", "marker_rank", UInt32[1, 2, 3, 4, typemax(UInt32), typemax(UInt32)])
+
+    set_vector!(daf, "cell", "type", ["T1", "T1", "T2", "T2"])
+    set_vector!(daf, "cell", "n_UMIs", UInt32[10, 20, 30, 40])
+    set_vector!(daf, "cell", "age", Float32[1, 2, 3, 4])
+
+    fractions = Float32[
+        0.1 0.2 0.3 0.4
+        0.4 0.3 0.2 0.1
+        0.0 0.1 0.0 0.1
+        0.2 0.2 0.2 0.2
+        0.1 0.1 0.1 0.1
+        0.3 0.0 0.3 0.0
+    ]
+    set_matrix!(daf, "gene", "cell", "fraction", fractions)
+    set_matrix!(daf, "gene", "cell", "is_high", SparseMatrixCSC{Bool, UInt32}(sparse(fractions .> 0.25)))  # NOJET
+
+    correlations = zeros(Float64, length(GENES), length(GENES))
+    correlations[1, 2] = correlations[2, 1] = 0.8
+    correlations[1, 3] = correlations[3, 1] = -0.5
+    set_matrix!(daf, "gene", "gene", "correlation", SparseMatrixCSC{Float64, UInt32}(sparse(correlations)))  # NOJET
+    return nothing
+end
+
+# Write the data into a memory repository, and return how to open it (which may be written to).
+function memory_storage(::AbstractString)::Function
+    daf = MemoryDaf(; name = "memory")
+    write_base_data(daf)  # NOJET
+    return () -> daf
+end
+
+# Write the data into a files repository in the `directory`, and return how to open it to be written to.
+function files_storage(directory::AbstractString)::Function
+    path = joinpath(directory, "files")
+    write_base_data(FilesDaf(path, "w"; name = "files"))
+    return () -> FilesDaf(path, "r+"; name = "files")
+end
+
+# Write the data into a chain of two files repositories in the `directory` (the data, then a repository above it, as
+# metacells repositories are chained), and return how to open it read-only, as a user opens a repository.
+function files_chain_storage(directory::AbstractString)::Function
+    base = FilesDaf(joinpath(directory, "base"), "w"; name = "base")
+    write_base_data(base)
+    top = FilesDaf(joinpath(directory, "top"), "w"; name = "top")
+    add_axis!(top, "gene", GENES)
+    add_axis!(top, "cell", CELLS)
+    set_base_daf_links!(top, base)
+    return () -> complete_daf(joinpath(directory, "top"))
+end
+
+# The storage variants, by name. Each writes the data in a directory of its own, and returns how to open it.
+const STORAGES =
+    Dict{String, Function}("memory" => memory_storage, "files" => files_storage, "files_chain" => files_chain_storage)
+
+# The writes, by name, each with the kind of value users pass.
+const WRITES = Pair{String, Function}[
+    "set_vector.float32" => daf -> set_vector!(daf, "cell", "float32", Float32[1, 2, 3, 4]),
+    "set_vector.uint32" => daf -> set_vector!(daf, "cell", "uint32", UInt32[1, 2, 3, 4]),
+    "set_vector.int64" => daf -> set_vector!(daf, "cell", "int64", Int64[1, 2, 3, 4]),
+    "set_vector.bool" => daf -> set_vector!(daf, "cell", "bool", [true, false, true, false]),
+    "set_vector.string" => daf -> set_vector!(daf, "cell", "string", ["a", "b", "c", "d"]),
+    "set_matrix.float32" => daf -> set_matrix!(daf, "gene", "cell", "float32", ones(Float32, 6, 4)),
+    "set_matrix.uint32" => daf -> set_matrix!(daf, "gene", "cell", "uint32", ones(UInt32, 6, 4)),
+    "set_matrix.bool" => daf -> set_matrix!(daf, "gene", "cell", "bool", ones(Bool, 6, 4)),
+    "set_matrix.sparse_float32" => daf -> set_matrix!(  # NOJET
+        daf,
+        "gene",
+        "cell",
+        "sparse_float32",
+        sparse(Float32[1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1; 0 0 0 0; 0 0 0 0]),
+    ),
+    "set_matrix.sparse_bool" => daf -> set_matrix!(  # NOJET
+        daf,
+        "gene",
+        "cell",
+        "sparse_bool",
+        sparse(Bool[1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1; 0 0 0 0; 0 0 0 0]),
+    ),
+    "set_scalar" => daf -> set_scalar!(daf, "scalar", 1.0),
+]
+
+# The reads, by name, of each stored kind of data.
+const READS = Pair{String, Function}[
+    "get_vector.uint32" => daf -> get_vector(daf, "cell", "n_UMIs"),
+    "get_vector.float32" => daf -> get_vector(daf, "cell", "age"),
+    "get_vector.string" => daf -> get_vector(daf, "cell", "type"),
+    "get_vector.bool" => daf -> get_vector(daf, "gene", "is_marker"),
+    "get_vector.sparse_bool" => daf -> get_vector(daf, "gene", "is_lateral"),
+    "get_matrix.float32" => daf -> get_matrix(daf, "gene", "cell", "fraction"),
+    "get_matrix.sparse_bool" => daf -> get_matrix(daf, "gene", "cell", "is_high"),
+    "get_matrix.sparse_float64" => daf -> get_matrix(daf, "gene", "gene", "correlation"),
+    "query" => daf -> daf["@ cell : age"],
+    "get_frame" => daf -> get_frame(daf, "cell"),
+    "axis_vector" => daf -> axis_vector(daf, "cell"),
+    "viewer" => daf -> description(viewer(daf; name = "view")),
+    "copy_all" => daf -> copy_all!(; destination = MemoryDaf(; name = "copy"), source = daf),
+]
+
+# The cases the workload covers. Each write is made on each writable storage, and each read on a memory repository and
+# on a chain of files repositories. To cover a new case (e.g. one a user's compile report shows), add a line to `WRITES`
+# or `READS`.
+const COMPILE_CASES = vcat(
+    CompileCase[
+        CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files") for (name, call) in WRITES
+    ],
+    CompileCase[
+        CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files_chain") for
+        (name, call) in READS
+    ],
+)
+
+# Run every compile case, each on its storage variant of the data, in a temporary directory. This runs when the package
+# is precompiled.
+function run_workload()::Nothing
+    mktempdir() do directory
+        daf_per_storage = Dict{String, DafReader}()
+        for compile_case in COMPILE_CASES
+            daf = get(daf_per_storage, compile_case.storage, nothing)
+            if daf === nothing
+                storage_directory = joinpath(directory, compile_case.storage)
+                mkdir(storage_directory)
+                daf = STORAGES[compile_case.storage](storage_directory)()
+                daf_per_storage[compile_case.storage] = daf
+            end
+            compile_case.call(daf)
+        end
+        return nothing
+    end
+    return nothing
+end
+
+@compile_workload begin
+    run_workload()
+end
+
+end  # module

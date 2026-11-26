@@ -199,7 +199,7 @@ function Formats.format_matrix_metadata(
     return Formats.format_matrix_metadata(read_only_view.daf, rows_axis, columns_axis, name)
 end
 
-function Formats.format_description_header(  # UNTESTED
+function Formats.format_description_header(
     read_only_view::DafReadOnlyWrapper,
     indent::AbstractString,
     lines::Vector{String};
@@ -213,7 +213,7 @@ function Formats.format_description_header(  # UNTESTED
     return nothing
 end
 
-function Formats.format_description_footer(  # UNTESTED
+function Formats.format_description_footer(
     read_only_view::DafReadOnlyWrapper,
     indent::AbstractString,
     lines::Vector{String};

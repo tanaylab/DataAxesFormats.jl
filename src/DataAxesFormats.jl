@@ -164,4 +164,6 @@ include("adapters.jl")
 include("example_data.jl")
 @reexport using .ExampleData
 
+include("workloads.jl")
+
 end  # module
