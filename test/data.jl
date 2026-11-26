@@ -3766,6 +3766,18 @@ nested_test("data") do
             name: memory!
             type: MemoryDaf
             """
+        @test description(read_only(daf)) == """
+            name: memory!.read_only
+            type: ReadOnly
+            base: MemoryDaf memory!
+            """
+        @test description(read_only(daf); deep = true) == """
+            name: memory!.read_only
+            type: ReadOnly
+            base:
+              name: memory!
+              type: MemoryDaf
+            """
         test_format(daf)
         return nothing
     end

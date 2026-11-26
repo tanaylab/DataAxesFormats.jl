@@ -1250,11 +1250,13 @@ nested_test("contracts") do
             end
 
             nested_test("vectors_set") do
-                @test vectors_set(contract_daf, "cell") == vectors_set(daf, "cell")
-            end
+                nested_test("cell") do
+                    @test vectors_set(contract_daf, "cell") == vectors_set(daf, "cell")
+                end
 
-            nested_test("vectors_set") do
-                @test vectors_set(contract_daf, "gene") == vectors_set(daf, "gene")
+                nested_test("gene") do
+                    @test vectors_set(contract_daf, "gene") == vectors_set(daf, "gene")
+                end
             end
 
             nested_test("matrices_set") do
@@ -1391,10 +1393,6 @@ nested_test("contracts") do
 
             nested_test("vector_version_counter") do
                 @test vector_version_counter(contract_daf, "cell", "age") == vector_version_counter(daf, "cell", "age")
-            end
-
-            nested_test("matrices_set") do
-                @test matrices_set(contract_daf, "cell", "gene") == matrices_set(daf, "cell", "gene")
             end
 
             nested_test("get_matrix") do

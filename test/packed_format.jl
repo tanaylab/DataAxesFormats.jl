@@ -816,6 +816,22 @@ nested_test("packed_format") do
         end
     end
 
+    nested_test("chain_writes") do
+        mktempdir() do path
+            # 10 000 cells: the Float32 vector (40 KB) and each Float32 matrix column clear the packed threshold.
+            n_cells = 10_000
+            daf = FilesDaf(joinpath(path, "test.daf"), "w+"; name = "files!", packed = true)
+            add_axis!(daf, "cell", ["c$(index)" for index in 1:n_cells])
+            add_axis!(daf, "gene", ["X", "Y"])
+            chain = chain_writer([daf]; name = "chain!")
+            set_vector!(chain, "cell", "age", Float32.(1:n_cells))
+            set_matrix!(chain, "cell", "gene", "UMIs", ones(Float32, n_cells, 2); relayout = false)
+            verify_vector_metadata(daf, "cell", "age"; is_packed = true)
+            verify_matrix_metadata(daf, "cell", "gene", "UMIs"; is_packed = true)
+            return nothing
+        end
+    end
+
     nested_test("view_tensor_identity_branch") do
         daf = MemoryDaf(; name = "memory!")
         add_axis!(daf, "cell", ["X", "Y"])
@@ -1280,19 +1296,22 @@ nested_test("packed_format") do
             existing_materialization = DataAxesFormats.PackedFormat.existing_materialization
             is_lazy_array = DataAxesFormats.Formats.is_lazy_array
             for (name, values) in (("dense", dense), ("sparse", sparse_values))
-                for is_materialized in (false, true)
-                    nested_test("$(name)/$(is_materialized ? "materialized" : "lazy")") do
-                        empty_cache!(daf)
-                        lazy = get_matrix(daf, "row", "col", name; relayout = false).array
-                        @test is_lazy_array(lazy)
-                        materialization = is_materialized ? plain_array(lazy) : nothing
-                        @test get_matrix(daf, "col", "row", name) == transpose(values)
-                        # The relayout holds no materialization of its own. A held one was reused.
-                        GC.gc()
-                        GC.gc()
-                        @test existing_materialization(lazy.materialization_cell) === materialization
-                        return nothing
+                nested_test(name) do
+                    for is_materialized in (false, true)
+                        nested_test(is_materialized ? "materialized" : "lazy") do
+                            empty_cache!(daf)
+                            lazy = get_matrix(daf, "row", "col", name; relayout = false).array
+                            @test is_lazy_array(lazy)
+                            materialization = is_materialized ? plain_array(lazy) : nothing
+                            @test get_matrix(daf, "col", "row", name) == transpose(values)
+                            # The relayout holds no materialization of its own. A held one was reused.
+                            GC.gc()
+                            GC.gc()
+                            @test existing_materialization(lazy.materialization_cell) === materialization
+                            return nothing
+                        end
                     end
+                    return nothing
                 end
             end
             return nothing
@@ -3090,55 +3109,59 @@ nested_test("packed_format") do
         values = Float32[row + column / 10 for row in 1:n_rows, column in 1:n_columns]
         pool = DataAxesFormats.PackedFormat.LOCAL_CHUNK_POOL
         for compression in DataAxesFormats.PackedFormat.SUPPORTED_COMPRESSION_CODECS
-            for (format_name, create_daf) in (
-                ("files", path -> FilesDaf(joinpath(path, "test.daf"), "w+"; name = "files!", packed = true)),
-                ("zip", path -> ZipDaf(joinpath(path, "test.daf.zip"), "w+"; name = "zip!", packed = true)),
-                ("zarr", path -> ZarrDaf(joinpath(path, "test.daf.zarr"), "w+"; name = "zarr!", packed = true)),
-                (
-                    "zarr_zip",
-                    path -> ZarrDaf(joinpath(path, "test.daf.zarr.zip"), "w+"; name = "zarr_zip!", packed = true),
-                ),
-                ("h5df", path -> H5df(joinpath(path, "test.h5df"), "w+"; name = "h5df!", packed = true)),
-            )
-                nested_test("$(compression)/$(format_name)") do
-                    saved_compression = DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION
-                    try
-                        DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION = compression
-                        mktempdir() do path
-                            daf = create_daf(path)
-                            add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
-                            add_axis!(daf, "column", ["c$(index)" for index in 1:n_columns])
-                            set_matrix!(daf, "row", "column", "m", values; relayout = false)
-                            empty_cache!(daf)
-                            lazy = get_matrix(daf, "row", "column", "m"; relayout = false).array
-                            @test lazy isa DataAxesFormats.PackedFormat.ChunkedArray
-                            n_pooled_chunks() = count(key -> key[1] == lazy.source_id, keys(pool.chunks))
+            nested_test("$(compression)") do
+                for (format_name, create_daf) in (
+                    ("files", path -> FilesDaf(joinpath(path, "test.daf"), "w+"; name = "files!", packed = true)),
+                    ("zip", path -> ZipDaf(joinpath(path, "test.daf.zip"), "w+"; name = "zip!", packed = true)),
+                    ("zarr", path -> ZarrDaf(joinpath(path, "test.daf.zarr"), "w+"; name = "zarr!", packed = true)),
+                    (
+                        "zarr_zip",
+                        path -> ZarrDaf(joinpath(path, "test.daf.zarr.zip"), "w+"; name = "zarr_zip!", packed = true),
+                    ),
+                    ("h5df", path -> H5df(joinpath(path, "test.h5df"), "w+"; name = "h5df!", packed = true)),
+                )
+                    nested_test(format_name) do
+                        saved_compression = DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION
+                        try
+                            DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION = compression
+                            mktempdir() do path
+                                daf = create_daf(path)
+                                add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
+                                add_axis!(daf, "column", ["c$(index)" for index in 1:n_columns])
+                                set_matrix!(daf, "row", "column", "m", values; relayout = false)
+                                empty_cache!(daf)
+                                lazy = get_matrix(daf, "row", "column", "m"; relayout = false).array
+                                @test lazy isa DataAxesFormats.PackedFormat.ChunkedArray
+                                n_pooled_chunks() = count(key -> key[1] == lazy.source_id, keys(pool.chunks))
 
-                            @test lazy[:, 1] == values[:, 1]
-                            @test n_pooled_chunks() == 0
-                            @test lazy[5, :] == values[5, :]
-                            @test n_pooled_chunks() == n_columns
-                            @test lazy[:, 2] == values[:, 2]
-                            @test collect(lazy) == values
+                                @test lazy[:, 1] == values[:, 1]
+                                @test n_pooled_chunks() == 0
+                                @test lazy[5, :] == values[5, :]
+                                @test n_pooled_chunks() == n_columns
+                                @test lazy[:, 2] == values[:, 2]
+                                @test collect(lazy) == values
 
-                            chunk_rows = lazy.chunk_shape[1]
-                            @test n_rows % chunk_rows != 0
-                            second_chunk_rows = (chunk_rows + 1):(2 * chunk_rows)
-                            buffer = Matrix{Float32}(undef, chunk_rows, 1)
-                            DiskArrays.readblock!(lazy, buffer, second_chunk_rows, 1:1)
-                            @test vec(buffer) == values[second_chunk_rows, 1]
-                            n_allocated_bytes = @allocated DiskArrays.readblock!(lazy, buffer, second_chunk_rows, 3:3)
-                            @test vec(buffer) == values[second_chunk_rows, 3]
-                            # zlib allocates its own decoder state (about 40 KB) for every gzip chunk.
-                            if compression != :gzip
-                                @test n_allocated_bytes < sizeof(buffer) ÷ 2
+                                chunk_rows = lazy.chunk_shape[1]
+                                @test n_rows % chunk_rows != 0
+                                second_chunk_rows = (chunk_rows + 1):(2 * chunk_rows)
+                                buffer = Matrix{Float32}(undef, chunk_rows, 1)
+                                DiskArrays.readblock!(lazy, buffer, second_chunk_rows, 1:1)
+                                @test vec(buffer) == values[second_chunk_rows, 1]
+                                n_allocated_bytes =
+                                    @allocated DiskArrays.readblock!(lazy, buffer, second_chunk_rows, 3:3)
+                                @test vec(buffer) == values[second_chunk_rows, 3]
+                                # zlib allocates its own decoder state (about 40 KB) for every gzip chunk.
+                                if compression != :gzip
+                                    @test n_allocated_bytes < sizeof(buffer) ÷ 2
+                                end
+                                return nothing
                             end
-                            return nothing
+                        finally
+                            DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION = saved_compression
                         end
-                    finally
-                        DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION = saved_compression
                     end
                 end
+                return nothing
             end
         end
     end

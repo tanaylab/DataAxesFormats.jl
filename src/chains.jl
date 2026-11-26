@@ -109,7 +109,8 @@ end
 
 Create a chain wrapper for a chain of [`DafReader`](@ref) data, presenting them as a single [`DafWriter`](@ref). This
 acts similarly to [`chain_reader`](@ref), but requires the final entry in the chain to be a [`DafWriter`](@ref). Any
-modifications or additions to the chain are directed only at this final writer.
+modifications or additions to the chain are directed only at this final writer. Writes to the chain use the final
+writer's `packed` default.
 
 !!! note
 
@@ -143,7 +144,11 @@ function chain_writer(dafs::AbstractVector{<:DafReader}; name::Maybe{AbstractStr
     end
 
     internal_dafs = reader_internal_dafs(dafs, name)
-    reader = ReadOnlyChain(name, Internal(; is_frozen = false), internal_dafs)
+    reader = ReadOnlyChain(
+        name,
+        Internal(; is_frozen = false, packed_default = dafs[end].internal.packed_default),
+        internal_dafs,
+    )
     chain = WriteChain(name, reader.internal, reader.dafs, dafs[end])
     @debug "Daf: $(brief(chain)) chain: $(join(AbstractString[daf.name for daf in dafs], ";"))"
     return chain

@@ -1060,7 +1060,7 @@ function expand_tensors(;
 end
 
 # The indices in the source axis of the `n_entries` entries of the destination axis, which is the same or a subset.
-function source_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{Int}
+function source_indices(relation::AxisRelation, n_entries::Integer)::Union{UnitRange{Int}, Vector{Int}}
     if relation.kind == :same
         return 1:n_entries
     end
@@ -1069,7 +1069,7 @@ function source_indices(relation::AxisRelation, n_entries::Integer)::AbstractVec
 end
 
 # The indices in the destination axis of the `n_entries` entries of the source axis, which is the same or a subset.
-function destination_indices(relation::AxisRelation, n_entries::Integer)::AbstractVector{Int}
+function destination_indices(relation::AxisRelation, n_entries::Integer)::Union{UnitRange{Int}, Vector{Int}}
     if relation.kind == :same
         return 1:n_entries
     end
