@@ -163,6 +163,12 @@ function run_workload()::Nothing
             end
             compile_case.call(daf)
         end
+
+        # A files repository maps its files through the global weak cache. A cache lookup compares two keys only if
+        # their hashes collide. This depends on the random temporary paths, so two such keys are compared here.
+        key = (joinpath(directory, "A"), (:daf, :mmap_data, "r"))
+        other_key = (joinpath(directory, "B"), (:daf, :mmap_data, "r"))
+        Core.invokelatest(isequal, key, other_key)
         return nothing
     end
     return nothing
