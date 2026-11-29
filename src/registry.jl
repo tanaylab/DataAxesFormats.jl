@@ -22,6 +22,7 @@ export merge_reduction_states
 export reduce_buffer!
 export reduction_result_type
 export register_query_operation
+export supports_any_merge_order
 export supports_buffer_reduction
 export supports_grouped_reduction
 export supports_strings
@@ -186,6 +187,18 @@ The state of the reduction `operation` after seeing the values of both the `stat
 reducing disjoint parts of the input in parallel. Only needed if [`supports_grouped_reduction`](@ref).
 """
 function merge_reduction_states end
+
+"""
+    supports_any_merge_order(operation::ReductionOperation, eltype::Type)::Bool
+
+Whether merging the states of the reduction `operation` of values of the specified `eltype` gives the same result in
+any order (e.g., an integer sum, or a maximum). Such a reduction keeps a state per thread, and merges them at the end.
+Otherwise, the states are merged in a fixed order, so the result doesn't depend on the number of threads. By default
+this is `false`. Only needed if [`supports_grouped_reduction`](@ref).
+"""
+function supports_any_merge_order(::ReductionOperation, ::Type)::Bool
+    return false
+end
 
 """
     final_reduction_value(operation::ReductionOperation, state::Any, n_seen::Integer, n_values::Integer)::StorageReal

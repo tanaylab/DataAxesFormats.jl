@@ -55,6 +55,7 @@ import ..Registry.final_reduction_value
 import ..Registry.merge_reduction_states
 import ..Registry.reduce_buffer!
 import ..Registry.reduction_result_type
+import ..Registry.supports_any_merge_order
 import ..Registry.supports_buffer_reduction
 import ..Registry.supports_grouped_reduction
 import ..Registry.supports_strings
@@ -1372,6 +1373,10 @@ function merge_reduction_states(::Sum, sum::StorageReal, other_sum::StorageReal)
     return oftype(sum, sum + other_sum)
 end
 
+function supports_any_merge_order(operation::Sum, eltype::Type)::Bool
+    return reduction_result_type(operation, eltype) <: Integer
+end
+
 function final_reduction_value(::Sum, sum::StorageReal, ::Integer, ::Integer)::StorageReal
     return sum
 end
@@ -1410,6 +1415,10 @@ function merge_reduction_states(::Max, maximal::StorageReal, other_maximal::Stor
     return max(maximal, other_maximal)
 end
 
+function supports_any_merge_order(::Max, ::Type)::Bool
+    return true
+end
+
 function final_reduction_value(::Max, maximal::StorageReal, n_seen::Integer, n_values::Integer)::StorageReal
     return n_seen < n_values ? max(maximal, zero(maximal)) : maximal
 end
@@ -1445,6 +1454,10 @@ end
 
 function merge_reduction_states(::Min, minimal::StorageReal, other_minimal::StorageReal)::StorageReal
     return min(minimal, other_minimal)
+end
+
+function supports_any_merge_order(::Min, ::Type)::Bool
+    return true
 end
 
 function final_reduction_value(::Min, minimal::StorageReal, n_seen::Integer, n_values::Integer)::StorageReal
@@ -1947,9 +1960,8 @@ function final_reduction_value(operation::StdN, state::MomentsState, ::Integer, 
 end
 
 # A reduction `operation` that implements the streaming or the buffer protocol is computed by the two methods below,
-# unless it implements `compute_reduction` itself. A matrix is read one column at a time (through
-# `parallel_foreach_column_wo_rng`), so a lazy matrix is never materialized. A row-major matrix is reduced as its
-# column-major `flip`, along the other axis.
+# unless it implements `compute_reduction` itself. A matrix is read one column at a time, so a lazy matrix is never
+# materialized. A row-major matrix is reduced as its column-major `flip`, along the other axis.
 function compute_reduction(operation::ReductionOperation, input::StorageMatrix, axis::Integer)::StorageVector
     @assert 1 <= axis <= 2
     @assert size(input, axis) > 0
@@ -2472,15 +2484,17 @@ function compute_buffered_grouped_columns_reduction!(
     return nothing
 end
 
-# Reduce all the columns of a column-major `matrix` into one value per row. Each column is read once, and its values are
-# added to a state (or a list of values) per row of the thread that read it. The threads are then merged.
+# Reduce all the columns of a column-major `matrix` into one value per row. Each column is read once. Its values update
+# a state per row, or are collected in a list per row.
 function compute_columns_reduction(operation::ReductionOperation, matrix::StorageMatrix)::Vector
     @assert supports_grouped_reduction(operation) || supports_buffer_reduction(operation)
     @assert require_major_axis(matrix) == Columns
     @assert size(matrix, 2) > 0
 
     output = Vector{reduction_result_type(operation, eltype(matrix))}(undef, size(matrix, 1))
-    if supports_grouped_reduction(operation)
+    if supports_grouped_reduction(operation) && supports_any_merge_order(operation, eltype(matrix))
+        compute_unordered_columns_reduction!(output, operation, matrix, eltype(matrix))
+    elseif supports_grouped_reduction(operation)
         compute_streamed_columns_reduction!(output, operation, matrix, eltype(matrix))
     else
         compute_buffered_columns_reduction!(
@@ -2493,8 +2507,8 @@ function compute_columns_reduction(operation::ReductionOperation, matrix::Storag
     return output
 end
 
-# Reduce all the columns of the `matrix` into the `output` by updating a state per row per worker with each value of
-# each column, then merging the states of the workers.
+# Reduce all the columns of the `matrix` into the `output` by updating a state per row with each value of each column.
+# This uses `parallel_reduce_columns`, so the result doesn't depend on the number of threads.
 function compute_streamed_columns_reduction!(
     output::AbstractVector,
     operation::ReductionOperation,
@@ -2503,9 +2517,79 @@ function compute_streamed_columns_reduction!(
 )::Nothing where {T}
     n_rows, n_columns = size(matrix)
     empty_state = empty_reduction_state(operation, input_eltype)
+
+    state_per_row, n_seen_per_row = parallel_reduce_columns(
+        (row_states, other_row_states, row_indices) ->
+            merged_row_states!(operation, row_states, other_row_states, row_indices),
+        matrix;
+        new_state = () -> (fill(empty_state, n_rows), zeros(Int, n_rows)),
+        reset_state = row_states -> (fill!(row_states[1], empty_state), fill!(row_states[2], 0)),
+        state_length = n_rows,
+        name = "compute_columns_reduction",
+        progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_columns_reduction"),
+    ) do row_states, _, column
+        row_index_per_stored, value_per_stored = stored_entries_of_column(column)
+        leaf_state_per_row, leaf_n_seen_per_row = row_states
+        reduce_column_per_group!(
+            operation,
+            leaf_state_per_row,
+            leaf_n_seen_per_row,
+            row_index_per_stored,
+            value_per_stored,
+            1:n_rows,
+        )
+        return row_states
+    end
+
+    parallel_foreach_block(n_rows, "compute_columns_reduction") do row_indices
+        for row_index in row_indices
+            output[row_index] =
+                final_reduction_value(operation, state_per_row[row_index], n_seen_per_row[row_index], n_columns)
+        end
+        return nothing
+    end
+
+    return nothing
+end
+
+# Merge the `row_indices` of the `other_row_states` into the `row_states` (the state and the number of seen values of
+# each row), and return them.
+function merged_row_states!(
+    operation::ReductionOperation,
+    row_states::Tuple{AbstractVector, AbstractVector{Int}},
+    other_row_states::Tuple{AbstractVector, AbstractVector{Int}},
+    row_indices::AbstractRange{<:Integer},
+)::Tuple{AbstractVector, AbstractVector{Int}}
+    state_per_row, n_seen_per_row = row_states
+    other_state_per_row, other_n_seen_per_row = other_row_states
+    for row_index in row_indices
+        state_per_row[row_index] =
+            merge_reduction_states(operation, state_per_row[row_index], other_state_per_row[row_index])
+        n_seen_per_row[row_index] += other_n_seen_per_row[row_index]
+    end
+    return row_states
+end
+
+# The number of bytes in a cache line, for padding the states of each worker.
+const CACHE_LINE_BYTES = 64
+
+# Reduce all the columns of the `matrix` into the `output`, for an `operation` whose states may be merged in any order.
+# Each worker updates a state per row with the values of the columns it reads. The states of each row are then merged
+# across the workers, in parallel over blocks of rows. The states of each worker fill whole cache lines, and so does
+# each block.
+function compute_unordered_columns_reduction!(
+    output::AbstractVector,
+    operation::ReductionOperation,
+    matrix::StorageMatrix,
+    input_eltype::Type{T},
+)::Nothing where {T}
+    n_rows, n_columns = size(matrix)
+    empty_state = empty_reduction_state(operation, input_eltype)
     n_workers = max(1, max_worker_id(n_columns))
-    state_per_row_per_worker = filled_vectors_per_worker(empty_state, n_rows, n_workers)
-    n_seen_per_row_per_worker = Vector{Int}[zeros(Int, n_rows) for _ in 1:n_workers]
+    n_line_rows = n_rows_per_cache_line(typeof(empty_state))
+    n_padded_rows = cld(n_rows, n_line_rows) * n_line_rows
+    state_per_row_per_worker = filled_vectors_per_worker(empty_state, n_padded_rows, n_workers)
+    n_seen_per_row_per_worker = filled_vectors_per_worker(0, n_padded_rows, n_workers)
 
     parallel_foreach_column_wo_rng(
         matrix;
@@ -2525,7 +2609,7 @@ function compute_streamed_columns_reduction!(
         return nothing
     end
 
-    parallel_foreach_block(n_rows, "compute_columns_reduction") do row_indices
+    parallel_foreach_block(n_rows, "compute_columns_reduction"; block_multiple = n_line_rows) do row_indices
         for row_index in row_indices
             state = state_per_row_per_worker[1][row_index]
             n_seen = n_seen_per_row_per_worker[1][row_index]
@@ -2539,6 +2623,11 @@ function compute_streamed_columns_reduction!(
     end
 
     return nothing
+end
+
+# The number of rows of a cache line, both of `S` states and of `Int` counts.
+function n_rows_per_cache_line(::Type{S})::Int where {S}
+    return lcm(div(CACHE_LINE_BYTES, gcd(CACHE_LINE_BYTES, sizeof(S))), div(CACHE_LINE_BYTES, sizeof(Int)))
 end
 
 # Reduce all the columns of the `matrix` into the `output` by collecting the stored values of the columns each worker
@@ -2597,9 +2686,10 @@ function compute_buffered_columns_reduction!(
     return nothing
 end
 
-# Run `visit(indices)` in parallel for blocks of `1:n`, a few per thread.
-function parallel_foreach_block(visit::Function, n::Integer, name::AbstractString)::Nothing
-    block_size = max(1, cld(n, 4 * nthreads()))
+# Run `visit(indices)` in parallel for blocks of `1:n`, a few per thread. The size of a block is a multiple of the
+# `block_multiple`.
+function parallel_foreach_block(visit::Function, n::Integer, name::AbstractString; block_multiple::Integer = 1)::Nothing
+    block_size = cld(max(1, cld(n, 4 * nthreads())), block_multiple) * block_multiple
     indices_per_block = collect(Iterators.partition(1:n, block_size))
     parallel_loop_wo_rng(1:length(indices_per_block); name) do block_index
         visit(indices_per_block[block_index])
@@ -2609,23 +2699,32 @@ function parallel_foreach_block(visit::Function, n::Integer, name::AbstractStrin
 end
 
 # Reduce all the values of a column-major `matrix` into one value. Each column is read once, and its values are added to
-# a state of the worker that read it. The states of the workers are then merged.
+# a state. An `operation` whose states may be merged in any order keeps a state per worker. Otherwise, this uses
+# `parallel_reduce_columns`, so the result doesn't depend on the number of threads.
 function compute_streamed_matrix_reduction(operation::ReductionOperation, matrix::StorageMatrix)::StorageReal
     @assert supports_grouped_reduction(operation)
     @assert require_major_axis(matrix) == Columns
-    return compute_streamed_matrix_reduction(operation, matrix, eltype(matrix))
+    if supports_any_merge_order(operation, eltype(matrix))
+        return compute_unordered_matrix_reduction(operation, matrix, eltype(matrix))
+    else
+        return compute_streamed_matrix_reduction(operation, matrix, eltype(matrix))
+    end
 end
 
-function compute_streamed_matrix_reduction(
+# Reduce all the values of the `matrix` into one value, for an `operation` whose states may be merged in any order.
+# Each worker updates its own state with the values of the columns it reads, and these are merged at the end. The state
+# of each worker is in the first row of its own cache line.
+function compute_unordered_matrix_reduction(
     operation::ReductionOperation,
     matrix::StorageMatrix,
     input_eltype::Type{T},
 )::StorageReal where {T}
     n_columns = size(matrix, 2)
-    n_workers = max(1, max_worker_id(n_columns))
     empty_state = empty_reduction_state(operation, input_eltype)
-    state_per_worker = fill(empty_state, n_workers)
-    n_seen_per_worker = zeros(Int, n_workers)
+    n_workers = max(1, max_worker_id(n_columns))
+    n_line_rows = n_rows_per_cache_line(typeof(empty_state))
+    state_per_line_per_worker = fill(empty_state, n_line_rows, n_workers)
+    n_seen_per_line_per_worker = zeros(Int, n_line_rows, n_workers)
 
     parallel_foreach_column_wo_rng(
         matrix;
@@ -2634,16 +2733,45 @@ function compute_streamed_matrix_reduction(
     ) do position, _, column
         worker_id = current_worker_id(position, n_columns)
         _, value_per_stored = stored_entries_of_column(column)
-        state_per_worker[worker_id] = updated_reduction_state(operation, state_per_worker[worker_id], value_per_stored)
-        n_seen_per_worker[worker_id] += length(value_per_stored)
+        state_per_line_per_worker[1, worker_id] =
+            updated_reduction_state(operation, state_per_line_per_worker[1, worker_id], value_per_stored)
+        n_seen_per_line_per_worker[1, worker_id] += length(value_per_stored)
         return nothing
     end
 
-    merged_state = reduce(
-        (worker_state, other_worker_state) -> merge_reduction_states(operation, worker_state, other_worker_state),
-        state_per_worker,
-    )
-    return final_reduction_value(operation, merged_state, sum(n_seen_per_worker), length(matrix))
+    state = state_per_line_per_worker[1, 1]
+    n_seen = n_seen_per_line_per_worker[1, 1]
+    for worker_id in 2:n_workers
+        state = merge_reduction_states(operation, state, state_per_line_per_worker[1, worker_id])
+        n_seen += n_seen_per_line_per_worker[1, worker_id]
+    end
+    return final_reduction_value(operation, state, n_seen, length(matrix))
+end
+
+function compute_streamed_matrix_reduction(
+    operation::ReductionOperation,
+    matrix::StorageMatrix,
+    input_eltype::Type{T},
+)::StorageReal where {T}
+    n_columns = size(matrix, 2)
+    empty_state = empty_reduction_state(operation, input_eltype)
+
+    state, n_seen = parallel_reduce_columns(
+        ((leaf_state, leaf_n_seen), (other_state, other_n_seen), _) ->
+            (merge_reduction_states(operation, leaf_state, other_state), leaf_n_seen + other_n_seen),
+        matrix;
+        new_state = () -> (empty_state, 0),
+        name = "compute_matrix_reduction",
+        progress = DebugProgress(n_columns; group = :daf_loops, desc = "compute_matrix_reduction"),
+    ) do (leaf_state, leaf_n_seen), _, column
+        _, value_per_stored = stored_entries_of_column(column)
+        return (
+            updated_reduction_state(operation, leaf_state, value_per_stored),
+            leaf_n_seen + length(value_per_stored),
+        )
+    end
+
+    return final_reduction_value(operation, state, n_seen, length(matrix))
 end
 
 # Reduce all the values of a column-major `matrix` into one value. Each column is read once, and its stored values are

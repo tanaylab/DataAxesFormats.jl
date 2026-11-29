@@ -64,7 +64,7 @@ nested_test("operations") do
                     (transpose(sparse(Matrix(transpose(values)))), Rows),
                 )
                     result = compute_eltwise(operation, input)
-                    @test result ≈ expected
+                    @test isapprox(result, expected)
                     @test major_axis(result) == expected_axis
                 end
             end
@@ -90,7 +90,7 @@ nested_test("operations") do
             )
                 for input in (values, view(spaced_values, 1:2:80, :), sparse(values))
                     result = compute_eltwise(operation, input)
-                    @test result ≈ expected
+                    @test isapprox(result, expected)
                     @test major_axis(result) == Columns
                 end
                 for input in (transpose(Matrix(transpose(values))), transpose(sparse(Matrix(transpose(values)))))
@@ -98,7 +98,7 @@ nested_test("operations") do
                     try
                         TanayLabUtilities.MatrixLayouts.GLOBAL_INEFFICIENT_ACTION_HANDLER = IgnoreHandler
                         result = compute_eltwise(operation, input)
-                        @test result ≈ expected
+                        @test isapprox(result, expected)
                         @test major_axis(result) == Rows
                     finally
                         TanayLabUtilities.MatrixLayouts.GLOBAL_INEFFICIENT_ACTION_HANDLER = ErrorHandler
@@ -116,7 +116,7 @@ nested_test("operations") do
                              for the parameter: type
                              for the operation: Abs
                              in: @ cell : value % Abs type String
-                             at:                           ▲▲▲▲▲▲
+                             at:                           \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                              """) daf["@ cell : value % Abs type String"]
             end
 
@@ -171,11 +171,11 @@ nested_test("operations") do
                 @test nnz(vector_result) == 1
                 with_stored_zero = SparseVector(4, [1, 2, 4], [0.0, 1.0, 3.0])
                 log_result = DataAxesFormats.Registry.compute_eltwise(Log(; eps = 1), with_stored_zero)
-                @test log_result ≈ log.([0.0, 1.0, 0.0, 3.0] .+ 1)
+                @test isapprox(log_result, log.([0.0, 1.0, 0.0, 3.0] .+ 1))
                 @test nnz(log_result) == 2
                 dense_log_result = DataAxesFormats.Registry.compute_eltwise(Log(; eps = 0.5), with_stored_zero)
                 @test dense_log_result isa Vector{Float64}
-                @test dense_log_result ≈ log.([0.0, 1.0, 0.0, 3.0] .+ 0.5)
+                @test isapprox(dense_log_result, log.([0.0, 1.0, 0.0, 3.0] .+ 0.5))
             end
         end
 
@@ -187,7 +187,7 @@ nested_test("operations") do
                              for the parameter: max
                              for the operation: Clamp
                              in: . value % Clamp max q
-                             at:                     ▲
+                             at:                     \u25b2
                              """) daf[". value % Clamp max q"]
             end
 
@@ -196,7 +196,7 @@ nested_test("operations") do
                              missing required parameter: min or max
                              for the eltwise operation: Clamp
                              in: . value % Clamp
-                             at:           ▲▲▲▲▲
+                             at:           \u25b2\u25b2\u25b2\u25b2\u25b2
                              """) daf[". value % Clamp"]
             end
 
@@ -207,7 +207,7 @@ nested_test("operations") do
                              for the parameter: max
                              for the operation: Clamp
                              in: . value % Clamp max Inf
-                             at:                     ▲▲▲
+                             at:                     \u25b2\u25b2\u25b2
                              """) daf[". value % Clamp max Inf"]
             end
 
@@ -218,7 +218,7 @@ nested_test("operations") do
                              for the parameter: max
                              for the operation: Clamp
                              in: . value % Clamp min 1 max 0
-                             at:                           ▲
+                             at:                           \u25b2
                              """) daf[". value % Clamp min 1 max 0"]
             end
 
@@ -280,7 +280,7 @@ nested_test("operations") do
                              missing required parameter: type
                              for the eltwise operation: Convert
                              in: @ cell : value % Convert
-                             at:                  ▲▲▲▲▲▲▲
+                             at:                  \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                              """) daf["@ cell : value % Convert"]
             end
 
@@ -309,7 +309,7 @@ nested_test("operations") do
                              for the parameter: type
                              for the operation: Fraction
                              in: @ cell : value % Fraction type Int32
-                             at:                                ▲▲▲▲▲
+                             at:                                \u25b2\u25b2\u25b2\u25b2\u25b2
                              """) with_type(daf["@ cell : value % Fraction type Int32"])
             end
 
@@ -364,7 +364,7 @@ nested_test("operations") do
                              for the parameter: base
                              for the operation: Log
                              in: . value % Log base 0
-                             at:                    ▲
+                             at:                    \u25b2
                              """) daf[". value % Log base 0"]
                 @test_throws chomp("""
                              invalid value: "1"
@@ -372,7 +372,7 @@ nested_test("operations") do
                              for the parameter: base
                              for the operation: Log
                              in: . value % Log base 1
-                             at:                    ▲
+                             at:                    \u25b2
                              """) daf[". value % Log base 1"]
             end
 
@@ -393,7 +393,7 @@ nested_test("operations") do
                              for the parameter: eps
                              for the operation: Log
                              in: . value % Log eps -1
-                             at:                   ▲▲
+                             at:                   \u25b2\u25b2
                              """) daf[". value % Log eps -1"]
             end
 
@@ -437,7 +437,7 @@ nested_test("operations") do
                 values = Float64[0 1 2; 3 4 5]
                 result = DataAxesFormats.Registry.compute_eltwise(Log(; eps = 1), transpose(values))
                 @test major_axis(result) == Rows
-                @test result ≈ transpose(log.(values .+ 1))
+                @test isapprox(result, transpose(log.(values .+ 1)))
             end
 
             nested_test("packed") do
@@ -450,16 +450,19 @@ nested_test("operations") do
                     set_matrix!(packed, "cell", "gene", "value", values; relayout = false)
                     sparse_values = sparse(Float32[row % 7 == 0 ? row + column : 0 for row in 1:4096, column in 1:2])
                     set_matrix!(packed, "cell", "gene", "sparse", sparse_values; relayout = false)
-                    @test packed["@ cell @ gene :: sparse % Log eps 2"] ≈ log.(sparse_values .+ 2)
+                    @test isapprox(packed["@ cell @ gene :: sparse % Log eps 2"], log.(sparse_values .+ 2))
                     @test packed["@ cell @ gene :: sparse % Clamp min 1 max 100"] == clamp.(sparse_values, 1, 100)
-                    @test packed["@ cell : value % Log eps 1"] ≈ log.(values[:, 1] .+ 1)
-                    @test packed["@ cell @ gene :: value % Log eps 1"] ≈ log.(values .+ 1)
+                    @test isapprox(packed["@ cell : value % Log eps 1"], log.(values[:, 1] .+ 1))
+                    @test isapprox(packed["@ cell @ gene :: value % Log eps 1"], log.(values .+ 1))
                     @test packed["@ cell @ gene :: value % Abs"] == abs.(values)
                     @test packed["@ cell @ gene :: value % Round"] == round.(Int64, values)
                     @test packed["@ cell @ gene :: value % Clamp min 10 max 20"] == clamp.(values, 10, 20)
                     @test packed["@ cell @ gene :: value % Convert type Float64"] == Float64.(values)
-                    @test packed["@ cell @ gene :: value % Fraction"] ≈ values ./ sum(values; dims = 1)
-                    @test packed["@ cell @ gene :: sparse % Fraction"] ≈ sparse_values ./ sum(sparse_values; dims = 1)
+                    @test isapprox(packed["@ cell @ gene :: value % Fraction"], values ./ sum(values; dims = 1))
+                    @test isapprox(
+                        packed["@ cell @ gene :: sparse % Fraction"],
+                        sparse_values ./ sum(sparse_values; dims = 1),
+                    )
                     @test packed["@ cell @ gene :: value % Significant high 4000 low 3000"] ==
                           map(value -> value < 3000 ? 0 : value, values)
                     @test packed["@ cell @ gene :: sparse % Significant high 4000 low 3000"] ==
@@ -492,7 +495,7 @@ nested_test("operations") do
                              for the parameter: high
                              for the operation: Significant
                              in: @ cell : value % Significant high 0
-                             at:                                   ▲
+                             at:                                   \u25b2
                              """) daf["@ cell : value % Significant high 0"]
             end
 
@@ -503,7 +506,7 @@ nested_test("operations") do
                              for the parameter: low
                              for the operation: Significant
                              in: @ cell : value % Significant high 1 low -1
-                             at:                                         ▲▲
+                             at:                                         \u25b2\u25b2
                              """) daf["@ cell : value % Significant high 1 low -1"]
             end
 
@@ -514,7 +517,7 @@ nested_test("operations") do
                              for the parameter: low
                              for the operation: Significant
                              in: @ cell : value % Significant high 1 low 2
-                             at:                                         ▲
+                             at:                                         \u25b2
                              """) daf["@ cell : value % Significant high 1 low 2"]
             end
 
@@ -616,7 +619,7 @@ nested_test("operations") do
                     @test eltype(result) == reduction_result_type(operation, eltype(values))
                     for group_index in 1:3
                         expected = compute_reduction(operation, values[group_index_per_row .== group_index, :], 1)
-                        @test result[group_index, :] ≈ expected
+                        @test isapprox(result[group_index, :], expected)
                     end
                 end
             end
@@ -650,7 +653,7 @@ nested_test("operations") do
                     @test eltype(result) == reduction_result_type(operation, eltype(values))
                     for group_index in 1:3
                         expected = compute_reduction(operation, values[group_index_per_row .== group_index, :], 1)
-                        @test result[group_index, :] ≈ expected
+                        @test isapprox(result[group_index, :], expected)
                     end
                 end
             end
@@ -725,7 +728,7 @@ nested_test("operations") do
                     compute_grouped_columns_reduction!(result, operation, values, column_indices_per_group)
                     for (group_index, column_indices) in enumerate(column_indices_per_group)
                         expected = compute_reduction(operation, permutedims(values[:, column_indices]), 1)
-                        @test result[:, group_index] ≈ expected
+                        @test isapprox(result[:, group_index], expected)
                     end
                 end
             end
@@ -749,17 +752,64 @@ nested_test("operations") do
             floats = integers .* 0.5
             for operation in (Sum(), Count(), Mean(), Max(), Min(), Var(), StdN(), GeoMean(), Median(), Mode())
                 for values in (integers, floats, sparse(integers), sparse(floats))
-                    @test compute_columns_reduction(operation, values) ≈
-                          compute_reduction(operation, permutedims(values), 1)
+                    @test isapprox(
+                        compute_columns_reduction(operation, values),
+                        compute_reduction(operation, permutedims(values), 1),
+                    )
                     if DataAxesFormats.Registry.supports_grouped_reduction(operation)
-                        @test compute_streamed_matrix_reduction(operation, values) ≈
-                              compute_reduction(operation, values)
+                        @test isapprox(
+                            compute_streamed_matrix_reduction(operation, values),
+                            compute_reduction(operation, values),
+                        )
                     end
                 end
             end
             @test compute_columns_reduction(Mode(), ["a" "b" "b"; "c" "a" "a"]) == ["b", "a"]
             @test_throws AssertionError compute_reduction(Max(), Float64[])
             @test_throws AssertionError compute_reduction(Max(), zeros(0, 2), 1)
+            return nothing
+        end
+
+        nested_test("thread_independent") do
+            compute_columns_reduction = DataAxesFormats.Operations.compute_columns_reduction
+            compute_streamed_matrix_reduction = DataAxesFormats.Operations.compute_streamed_matrix_reduction
+            rng = Random.Xoshiro(1)
+            for element_type in (Float32, Float64, UInt32)
+                random_values =
+                    (values_rng, n_values) -> if element_type <: Integer
+                        rand(values_rng, element_type(1):element_type(100), n_values)
+                    else
+                        rand(values_rng, element_type, n_values)
+                    end
+                dense_values = reshape(random_values(rng, 200 * 3_000), 200, 3_000)
+                sparse_values = sprand(rng, 200, 30_000, 0.05, random_values, element_type)
+                for (values, operations) in (
+                    (dense_values, (Sum(), Max(), Min(), Mean(), Var(), StdN(), GeoMean())),
+                    (sparse_values, (Sum(), Max(), Min(), Mean(), Var())),
+                )
+                    for operation in operations
+                        parallel_results = (
+                            compute_columns_reduction(operation, values),
+                            compute_streamed_matrix_reduction(operation, values),
+                        )
+                        @test all(
+                            (
+                                compute_columns_reduction(operation, values),
+                                compute_streamed_matrix_reduction(operation, values),
+                            ) == parallel_results for _ in 1:5
+                        )
+                        serial_results = Vector{typeof(parallel_results)}(undef, 2)
+                        parallel_loop_wo_rng(1:2) do index
+                            serial_results[index] = (
+                                compute_columns_reduction(operation, values),
+                                compute_streamed_matrix_reduction(operation, values),
+                            )
+                            return nothing
+                        end
+                        @test all(serial_result == parallel_results for serial_result in serial_results)
+                    end
+                end
+            end
             return nothing
         end
 
@@ -777,14 +827,19 @@ nested_test("operations") do
                     states[3] = update_reduction_state(operation, states[3], value)
                 end
                 merged_state = merge_reduction_states(operation, states[1], states[2])
-                @test final_reduction_value(operation, merged_state, 7, 9) ≈
-                      final_reduction_value(operation, states[3], 7, 9)
-                @test final_reduction_value(
-                    operation,
-                    merge_reduction_states(operation, empty_reduction_state(operation, Float64), states[3]),
-                    7,
-                    9,
-                ) ≈ final_reduction_value(operation, states[3], 7, 9)
+                @test isapprox(
+                    final_reduction_value(operation, merged_state, 7, 9),
+                    final_reduction_value(operation, states[3], 7, 9),
+                )
+                @test isapprox(
+                    final_reduction_value(
+                        operation,
+                        merge_reduction_states(operation, empty_reduction_state(operation, Float64), states[3]),
+                        7,
+                        9,
+                    ),
+                    final_reduction_value(operation, states[3], 7, 9),
+                )
             end
             return nothing
         end
@@ -836,14 +891,18 @@ nested_test("operations") do
                 inputs = (values, sparse(values), flip(Matrix(transpose(values))), lazy_dense, lazy_sparse)
                 for (operation, reference) in reference_per_operation
                     for input in inputs
-                        @test compute_reduction(operation, input, Rows) ≈
-                              [reference(values[:, column]) for column in 1:3]
-                        @test compute_reduction(operation, input, Columns) ≈
-                              [reference(values[row, :]) for row in 1:4096]
-                        @test compute_reduction(operation, input) ≈ reference(vec(values))
+                        @test isapprox(
+                            compute_reduction(operation, input, Rows),
+                            [reference(values[:, column]) for column in 1:3],
+                        )
+                        @test isapprox(
+                            compute_reduction(operation, input, Columns),
+                            [reference(values[row, :]) for row in 1:4096],
+                        )
+                        @test isapprox(compute_reduction(operation, input), reference(vec(values)))
                     end
-                    @test compute_reduction(operation, values[:, 2]) ≈ reference(values[:, 2])
-                    @test compute_reduction(operation, sparse(values[:, 2])) ≈ reference(values[:, 2])
+                    @test isapprox(compute_reduction(operation, values[:, 2]), reference(values[:, 2]))
+                    @test isapprox(compute_reduction(operation, sparse(values[:, 2])), reference(values[:, 2]))
                 end
                 @test existing_materialization(lazy_dense.materialization_cell) === nothing
                 @test existing_materialization(lazy_sparse.materialization_cell) === nothing
@@ -876,7 +935,7 @@ nested_test("operations") do
                         "@ cell @ gene :: value -/ type >- $(operation)",
                         "@ cell @ gene :: value |/ kind >| $(operation)",
                     )
-                        @test packed[query] ≈ memory[query]
+                        @test isapprox(packed[query], memory[query])
                     end
                 end
                 return nothing
@@ -1011,7 +1070,7 @@ nested_test("operations") do
                              for the parameter: p
                              for the operation: Quantile
                              in: @ gene @ cell :: value >| Quantile p -0.5
-                             at:                                      ▲▲▲▲
+                             at:                                      \u25b2\u25b2\u25b2\u25b2
                              """) daf["@ gene @ cell :: value >| Quantile p -0.5"]
             end
 
@@ -1022,7 +1081,7 @@ nested_test("operations") do
                              for the parameter: p
                              for the operation: Quantile
                              in: @ gene @ cell :: value >- Quantile p 1.5
-                             at:                                      ▲▲▲
+                             at:                                      \u25b2\u25b2\u25b2
                              """) daf["@ gene @ cell :: value >- Quantile p 1.5"]
             end
 
@@ -1031,7 +1090,7 @@ nested_test("operations") do
                              missing required parameter: p
                              for the reduction operation: Quantile
                              in: @ gene @ cell :: value >- Quantile
-                             at:                           ▲▲▲▲▲▲▲▲
+                             at:                           \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                              """) daf["@ gene @ cell :: value >- Quantile"]
             end
 
@@ -1076,7 +1135,7 @@ nested_test("operations") do
                              for the parameter: eps
                              for the operation: GeoMean
                              in: @ cell @ gene :: value >| GeoMean eps -1
-                             at:                                       ▲▲
+                             at:                                       \u25b2\u25b2
                              """) daf["@ cell @ gene :: value >| GeoMean eps -1"]
             end
 
@@ -1142,7 +1201,7 @@ nested_test("operations") do
                              for the parameter: eps
                              for the operation: VarN
                              in: @ cell @ gene :: value >| VarN eps -1
-                             at:                                    ▲▲
+                             at:                                    \u25b2\u25b2
                              """) daf["@ cell @ gene :: value >| VarN eps -1"]
             end
 
@@ -1201,7 +1260,7 @@ nested_test("operations") do
                              for the parameter: eps
                              for the operation: StdN
                              in: @ cell @ gene :: value >| StdN eps -1
-                             at:                                    ▲▲
+                             at:                                    \u25b2\u25b2
                              """) daf["@ cell @ gene :: value >| StdN eps -1"]
             end
 

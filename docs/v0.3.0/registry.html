@@ -771,6 +771,38 @@ compute_reduction(operation::ReductionOperation, input::Union{StorageVector, Sto
 </article>
 <article>
 <details class="docstring" open="true">
+<summary id="DataAxesFormats.Registry.supports_any_merge_order">
+<a class="docstring-binding" href="#DataAxesFormats.Registry.supports_any_merge_order">
+<code>DataAxesFormats.Registry.supports_any_merge_order
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">supports_any_merge_order(operation::ReductionOperation, eltype::Type)::Bool
+</code>
+</pre>
+<p>Whether merging the states of the reduction 
+<code>operation
+</code> of values of the specified 
+<code>eltype
+</code> gives the same result in any order (e.g., an integer sum, or a maximum). Such a reduction keeps a state per thread, and merges them at the end. Otherwise, the states are merged in a fixed order, so the result doesn&#39;t depend on the number of threads. By default this is 
+<code>false
+</code>. Only needed if 
+<a href="registry.html#DataAxesFormats.Registry.supports_grouped_reduction">
+<code>supports_grouped_reduction
+</code>
+</a>.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
 <summary id="DataAxesFormats.Registry.final_reduction_value">
 <a class="docstring-binding" href="#DataAxesFormats.Registry.final_reduction_value">
 <code>DataAxesFormats.Registry.final_reduction_value
@@ -1092,6 +1124,12 @@ end
 <li>
 <a href="registry.html#DataAxesFormats.Registry.register_query_operation">
 <code>DataAxesFormats.Registry.register_query_operation
+</code>
+</a>
+</li>
+<li>
+<a href="registry.html#DataAxesFormats.Registry.supports_any_merge_order">
+<code>DataAxesFormats.Registry.supports_any_merge_order
 </code>
 </a>
 </li>
