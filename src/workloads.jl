@@ -72,7 +72,7 @@ end
 function files_storage(directory::AbstractString)::Function
     path = joinpath(directory, "files")
     write_base_data(FilesDaf(path, "w"; name = "files"))
-    return () -> FilesDaf(path, "r+"; name = "files")
+    return () -> Core.invokelatest(FilesDaf, path, "r+"; name = "files")
 end
 
 # Write the data into a chain of two files repositories in the `directory` (the data, then a repository above it, as
@@ -84,55 +84,65 @@ function files_chain_storage(directory::AbstractString)::Function
     add_axis!(top, "gene", GENES)
     add_axis!(top, "cell", CELLS)
     set_base_daf_links!(top, base)
-    return () -> complete_daf(joinpath(directory, "top"))
+    return () -> Core.invokelatest(complete_daf, joinpath(directory, "top"))
 end
 
 # The storage variants, by name. Each writes the data in a directory of its own, and returns how to open it.
 const STORAGES =
     Dict{String, Function}("memory" => memory_storage, "files" => files_storage, "files_chain" => files_chain_storage)
 
+# Each case, and each storage's opening, calls the API through `Core.invokelatest`, as a user's call is a dynamic call.
+# A small API function called directly is inlined into its caller. Then its own compiled code isn't cached, so a user's
+# first call compiles it.
+
 # The writes, by name, each with the kind of value users pass.
 const WRITES = Pair{String, Function}[
-    "set_vector.float32" => daf -> set_vector!(daf, "cell", "float32", Float32[1, 2, 3, 4]),
-    "set_vector.uint32" => daf -> set_vector!(daf, "cell", "uint32", UInt32[1, 2, 3, 4]),
-    "set_vector.int64" => daf -> set_vector!(daf, "cell", "int64", Int64[1, 2, 3, 4]),
-    "set_vector.bool" => daf -> set_vector!(daf, "cell", "bool", [true, false, true, false]),
-    "set_vector.string" => daf -> set_vector!(daf, "cell", "string", ["a", "b", "c", "d"]),
-    "set_matrix.float32" => daf -> set_matrix!(daf, "gene", "cell", "float32", ones(Float32, 6, 4)),
-    "set_matrix.uint32" => daf -> set_matrix!(daf, "gene", "cell", "uint32", ones(UInt32, 6, 4)),
-    "set_matrix.bool" => daf -> set_matrix!(daf, "gene", "cell", "bool", ones(Bool, 6, 4)),
-    "set_matrix.sparse_float32" => daf -> set_matrix!(  # NOJET
+    "set_vector.float32" => daf -> Core.invokelatest(set_vector!, daf, "cell", "float32", Float32[1, 2, 3, 4]),
+    "set_vector.uint32" => daf -> Core.invokelatest(set_vector!, daf, "cell", "uint32", UInt32[1, 2, 3, 4]),
+    "set_vector.int64" => daf -> Core.invokelatest(set_vector!, daf, "cell", "int64", Int64[1, 2, 3, 4]),
+    "set_vector.bool" => daf -> Core.invokelatest(set_vector!, daf, "cell", "bool", [true, false, true, false]),
+    "set_vector.string" => daf -> Core.invokelatest(set_vector!, daf, "cell", "string", ["a", "b", "c", "d"]),
+    "set_matrix.float32" => daf -> Core.invokelatest(set_matrix!, daf, "gene", "cell", "float32", ones(Float32, 6, 4)),
+    "set_matrix.uint32" => daf -> Core.invokelatest(set_matrix!, daf, "gene", "cell", "uint32", ones(UInt32, 6, 4)),
+    "set_matrix.bool" => daf -> Core.invokelatest(set_matrix!, daf, "gene", "cell", "bool", ones(Bool, 6, 4)),
+    "set_matrix.sparse_float32" => daf -> Core.invokelatest(
+        set_matrix!,
         daf,
         "gene",
         "cell",
         "sparse_float32",
         sparse(Float32[1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1; 0 0 0 0; 0 0 0 0]),
     ),
-    "set_matrix.sparse_bool" => daf -> set_matrix!(  # NOJET
+    "set_matrix.sparse_bool" => daf -> Core.invokelatest(
+        set_matrix!,
         daf,
         "gene",
         "cell",
         "sparse_bool",
         sparse(Bool[1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1; 0 0 0 0; 0 0 0 0]),
     ),
-    "set_scalar" => daf -> set_scalar!(daf, "scalar", 1.0),
+    "set_scalar" => daf -> Core.invokelatest(set_scalar!, daf, "scalar", 1.0),
 ]
 
 # The reads, by name, of each stored kind of data.
 const READS = Pair{String, Function}[
-    "get_vector.uint32" => daf -> get_vector(daf, "cell", "n_UMIs"),
-    "get_vector.float32" => daf -> get_vector(daf, "cell", "age"),
-    "get_vector.string" => daf -> get_vector(daf, "cell", "type"),
-    "get_vector.bool" => daf -> get_vector(daf, "gene", "is_marker"),
-    "get_vector.sparse_bool" => daf -> get_vector(daf, "gene", "is_lateral"),
-    "get_matrix.float32" => daf -> get_matrix(daf, "gene", "cell", "fraction"),
-    "get_matrix.sparse_bool" => daf -> get_matrix(daf, "gene", "cell", "is_high"),
-    "get_matrix.sparse_float64" => daf -> get_matrix(daf, "gene", "gene", "correlation"),
-    "query" => daf -> daf["@ cell : age"],
-    "get_frame" => daf -> get_frame(daf, "cell"),
-    "axis_vector" => daf -> axis_vector(daf, "cell"),
-    "viewer" => daf -> description(viewer(daf; name = "view")),
-    "copy_all" => daf -> copy_all!(; destination = MemoryDaf(; name = "copy"), source = daf),
+    "get_vector.uint32" => daf -> Core.invokelatest(get_vector, daf, "cell", "n_UMIs"),
+    "get_vector.float32" => daf -> Core.invokelatest(get_vector, daf, "cell", "age"),
+    "get_vector.string" => daf -> Core.invokelatest(get_vector, daf, "cell", "type"),
+    "get_vector.bool" => daf -> Core.invokelatest(get_vector, daf, "gene", "is_marker"),
+    "get_vector.sparse_bool" => daf -> Core.invokelatest(get_vector, daf, "gene", "is_lateral"),
+    "get_matrix.float32" => daf -> Core.invokelatest(get_matrix, daf, "gene", "cell", "fraction"),
+    "get_matrix.sparse_bool" => daf -> Core.invokelatest(get_matrix, daf, "gene", "cell", "is_high"),
+    "get_matrix.sparse_float64" => daf -> Core.invokelatest(get_matrix, daf, "gene", "gene", "correlation"),
+    "query" => daf -> Core.invokelatest(getindex, daf, "@ cell : age"),
+    "get_frame" => daf -> Core.invokelatest(get_frame, daf, "cell"),
+    "axis_vector" => daf -> Core.invokelatest(axis_vector, daf, "cell"),
+    "viewer" => daf -> Core.invokelatest(description, Core.invokelatest(viewer, daf; name = "view")),
+    "copy_all" => daf -> Core.invokelatest(
+        copy_all!;
+        destination = Core.invokelatest(MemoryDaf; name = "copy"),
+        source = daf,
+    ),
 ]
 
 # The cases the workload covers. Each write is made on each writable storage, and each read on a memory repository and
