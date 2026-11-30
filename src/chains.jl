@@ -173,7 +173,7 @@ end
 
 """
     struct RecordedBase
-        path::AbstractString
+        path::String
         axes::Maybe{ViewAxes}
         data::Maybe{ViewData}
     end
@@ -183,7 +183,7 @@ that is, relative to the directory of the repository naming it, unless it was re
 and `data` are the [`viewer`](@ref) parameters applied to the base, or `nothing` if the whole of it is used.
 """
 struct RecordedBase
-    path::AbstractString
+    path::String
     axes::Maybe{ViewAxes}
     data::Maybe{ViewData}
 end
