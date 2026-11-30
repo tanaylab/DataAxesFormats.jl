@@ -49,18 +49,18 @@ once to flag the request, and the value is otherwise ignored.
 mutable struct MemoryDaf <: DafWriter
     name::AbstractString
     internal::Internal
-    scalars::Dict{AbstractString, StorageScalar}
-    axes::Dict{AbstractString, AbstractVector{<:AbstractString}}
-    vectors::Dict{AbstractString, Dict{AbstractString, StorageVector}}
-    matrices::Dict{AbstractString, Dict{AbstractString, Dict{AbstractString, StorageMatrix}}}
+    scalars::Dict{String, StorageScalar}
+    axes::Dict{String, AbstractVector{<:AbstractString}}
+    vectors::Dict{String, Dict{String, StorageVector}}
+    matrices::Dict{String, Dict{String, Dict{String, StorageMatrix}}}
     reorder_backup::Maybe{MemoryReorderBackup}
 end
 
 function MemoryDaf(; name::AbstractString = "memory", packed::Bool = false)::MemoryDaf
-    scalars = Dict{AbstractString, StorageScalar}()
-    axes = Dict{AbstractString, AbstractVector{<:AbstractString}}()
-    vectors = Dict{AbstractString, Dict{AbstractString, StorageVector}}()
-    matrices = Dict{AbstractString, Dict{AbstractString, Dict{AbstractString, StorageMatrix}}}()
+    scalars = Dict{String, StorageScalar}()
+    axes = Dict{String, AbstractVector{<:AbstractString}}()
+    vectors = Dict{String, Dict{String, StorageVector}}()
+    matrices = Dict{String, Dict{String, Dict{String, StorageMatrix}}}()
     name = unique_name(name)
     if packed
         @debug "Daf: MemoryDaf $(name) ignores packed=true (in-memory storage has no on-disk encoding)" _group =
@@ -125,12 +125,12 @@ function Formats.format_add_axis!(
 )::Nothing
     @assert Formats.has_data_write_lock(memory)
     memory.axes[axis] = entries
-    memory.vectors[axis] = Dict{AbstractString, StorageVector}()
-    memory.matrices[axis] = Dict{AbstractString, Dict{AbstractString, StorageMatrix}}()
+    memory.vectors[axis] = Dict{String, StorageVector}()
+    memory.matrices[axis] = Dict{String, Dict{String, StorageMatrix}}()
 
     for other_axis in keys(memory.axes)
-        memory.matrices[axis][other_axis] = Dict{AbstractString, StorageMatrix}()
-        memory.matrices[other_axis][axis] = Dict{AbstractString, StorageMatrix}()
+        memory.matrices[axis][other_axis] = Dict{String, StorageMatrix}()
+        memory.matrices[other_axis][axis] = Dict{String, StorageMatrix}()
     end
 
     return nothing

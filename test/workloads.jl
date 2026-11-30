@@ -2,11 +2,9 @@
 # first case which needs it, so covering one may move a gap to a later case. The test fails if a case here stops
 # compiling, so it must then be removed.
 const KNOWN_COMPILE_GAPS = Set{String}([
-    "get_frame.files_chain",
     "get_frame.memory",
     "get_vector.uint32.files_chain",
     "get_vector.uint32.memory",
-    "viewer.files_chain",
     "viewer.memory",
 ])
 
