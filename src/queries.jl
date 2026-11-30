@@ -102,7 +102,7 @@ cells[". ?"]
 
 # output
 
-KeySet for a Dict{AbstractString, Union{Bool, Float32, Float64, Int16, Int32, Int64, Int8, UInt16, UInt32, UInt64, UInt8, AbstractString}} with 2 entries. Keys:
+Set{String} with 2 elements:
   "organism"
   "reference"
 ```
@@ -115,7 +115,7 @@ cells["@ ?"]
 
 # output
 
-KeySet for a Dict{AbstractString, AbstractVector{<:AbstractString}} with 4 entries. Keys:
+Set{String} with 4 elements:
   "gene"
   "experiment"
   "donor"
@@ -130,7 +130,7 @@ cells["@ gene : ?"]
 
 # output
 
-KeySet for a Dict{AbstractString, AbstractVector{T} where T<:(Union{Bool, Float32, Float64, Int16, Int32, Int64, Int8, UInt16, UInt32, UInt64, UInt8, S} where S<:AbstractString)} with 1 entry. Keys:
+Set{String} with 1 element:
   "is_lateral"
 ```
 
@@ -142,7 +142,7 @@ cells["@ cell @ gene :: ?"]
 
 # output
 
-Set{AbstractString} with 1 element:
+Set{String} with 1 element:
   "UMIs"
 ```
 
@@ -1309,7 +1309,7 @@ end
         daf::DafReader,
         query::QueryString;
         [cache::Bool = true]
-    )::Union{AbstractSet{<:AbstractString}, StorageScalar, NamedVector, NamedMatrix}
+    )::Union{Set{String}, StorageScalar, NamedVector, NamedMatrix}
 
     query |> get_query(
         daf::DafReader;
@@ -1338,15 +1338,12 @@ end
 function Base.:(|>)(
     query::QueryString,
     daf_cache::Tuple{DafReader, Bool},
-)::Union{AbstractSet{<:AbstractString}, StorageScalar, NamedArray}
+)::Union{Set{String}, StorageScalar, NamedArray}
     daf, cache = daf_cache
     return get_query(daf, query; cache)
 end
 
-function Base.getindex(
-    daf::DafReader,
-    query::QueryString,
-)::Union{AbstractSet{<:AbstractString}, StorageScalar, NamedArray}
+function Base.getindex(daf::DafReader, query::QueryString)::Union{Set{String}, StorageScalar, NamedArray}
     return get_query(daf, query; cache = false)
 end
 
@@ -1354,7 +1351,7 @@ function get_query(
     daf::DafReader,
     query_string::QueryString;
     cache::Bool = true,
-)::Union{AbstractSet{<:AbstractString}, StorageScalar, NamedArray}
+)::Union{Set{String}, StorageScalar, NamedArray}
     query_sequence = as_query_sequence(query_string)
     cache_key = (CachedQuery, "$(query_sequence)", :value)
     verify_contract_query(daf, cache_key)
@@ -1363,7 +1360,7 @@ function get_query(
             result = Formats.get_slow_through_cache(
                 daf,
                 cache_key,
-                Union{AbstractSet{<:AbstractString}, StorageScalar, NamedArray},
+                Union{Set{String}, StorageScalar, NamedArray},
                 QueryData,
             ) do
                 return get_query_result(daf, query_sequence)
@@ -1373,7 +1370,7 @@ function get_query(
             if cached === nothing
                 result, _ = get_query_result(daf, query_sequence)
             else
-                result = cached::Union{AbstractSet{<:AbstractString}, StorageScalar, NamedArray}
+                result = cached::Union{Set{String}, StorageScalar, NamedArray}
             end
         end
         @debug (
@@ -1392,7 +1389,7 @@ function assert_is_valid(::Any)::Nothing
 end
 
 mutable struct NamesState
-    names_set::Maybe{AbstractSet{<:AbstractString}}
+    names_set::Maybe{Set{String}}
 end
 
 function print_query_stack_entry(query_operation::QueryOperation)::Nothing  # UNTESTED
@@ -1745,7 +1742,7 @@ end
 function get_query_result(
     daf::DafReader,
     query_sequence::QuerySequence,
-)::Tuple{Union{AbstractSet{<:AbstractString}, StorageScalar, NamedArray}, Set{CacheKey}}
+)::Tuple{Union{Set{String}, StorageScalar, NamedArray}, Set{CacheKey}}
     query_state = Formats.with_data_read_lock(daf, "for get_query:", query_sequence) do
         @debug "get_query daf: $(brief(daf)) query: $(query_sequence)" _group = :daf_queries
         return get_query_final_state(daf, query_sequence, :compute)

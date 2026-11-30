@@ -1226,7 +1226,7 @@ function Formats.format_get_scalar(
     return Formats.format_get_scalar(contract_daf.daf, name)
 end
 
-function Formats.format_scalars_set(contract_daf::ContractDaf)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(contract_daf::ContractDaf)::Set{String}
     return Formats.format_scalars_set(contract_daf.daf)
 end
 
@@ -1282,7 +1282,7 @@ function Formats.format_delete_axis!(contract_daf::ContractDaf, axis::AbstractSt
     return nothing
 end
 
-function Formats.format_axes_set(contract_daf::ContractDaf)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(contract_daf::ContractDaf)::Set{String}
     return Formats.format_axes_set(contract_daf.daf)
 end
 
@@ -1402,7 +1402,7 @@ function Formats.format_delete_vector!(
     return Formats.format_delete_vector!(contract_daf.daf, axis, name; for_set)
 end
 
-function Formats.format_vectors_set(contract_daf::ContractDaf, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(contract_daf::ContractDaf, axis::AbstractString)::Set{String}
     return Formats.format_vectors_set(contract_daf.daf, axis)
 end
 
@@ -1555,7 +1555,7 @@ function Formats.format_matrices_set(
     contract_daf::ContractDaf,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     return Formats.format_matrices_set(contract_daf.daf, rows_axis, columns_axis)
 end
 

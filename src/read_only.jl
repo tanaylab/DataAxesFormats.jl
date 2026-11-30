@@ -98,7 +98,7 @@ function Formats.format_get_scalar(
     return Formats.format_get_scalar(read_only_view.daf, name)
 end
 
-function Formats.format_scalars_set(read_only_view::DafReadOnlyWrapper)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(read_only_view::DafReadOnlyWrapper)::Set{String}
     @assert Formats.has_data_read_lock(read_only_view)
     return Formats.format_scalars_set(read_only_view.daf)
 end
@@ -108,7 +108,7 @@ function Formats.format_has_axis(read_only_view::DafReadOnlyWrapper, axis::Abstr
     return Formats.format_has_axis(read_only_view.daf, axis; for_change)
 end
 
-function Formats.format_axes_set(read_only_view::DafReadOnlyWrapper)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(read_only_view::DafReadOnlyWrapper)::Set{String}
     @assert Formats.has_data_read_lock(read_only_view)
     return Formats.format_axes_set(read_only_view.daf)
 end
@@ -132,10 +132,7 @@ function Formats.format_has_vector(read_only_view::DafReadOnlyWrapper, axis::Abs
     return Formats.format_has_vector(read_only_view.daf, axis, name)
 end
 
-function Formats.format_vectors_set(
-    read_only_view::DafReadOnlyWrapper,
-    axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(read_only_view::DafReadOnlyWrapper, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(read_only_view)
     return Formats.format_vectors_set(read_only_view.daf, axis)
 end
@@ -173,7 +170,7 @@ function Formats.format_matrices_set(
     read_only_view::DafReadOnlyWrapper,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     @assert Formats.has_data_read_lock(read_only_view)
     return Formats.format_matrices_set(read_only_view.daf, rows_axis, columns_axis)
 end

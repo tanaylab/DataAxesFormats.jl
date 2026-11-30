@@ -512,12 +512,8 @@ end
 # Names of ZIP entries whose key is exactly `<relative_directory>/<name><suffix>` (i.e. directly
 # under the directory, no further `/`), with `<suffix>` stripped. Mirrors
 # `FilesFormat.get_names_set` for the archive backend.
-function entries_in_directory(
-    zip_daf::ZipDaf,
-    relative_directory::AbstractString,
-    suffix::AbstractString,
-)::AbstractSet{<:AbstractString}
-    names_set = Set{AbstractString}()
+function entries_in_directory(zip_daf::ZipDaf, relative_directory::AbstractString, suffix::AbstractString)::Set{String}
+    names_set = Set{String}()
     suffix_length = length(suffix)
     prefix = zip_daf.group_prefix * relative_directory * "/"
     prefix_length = ncodeunits(prefix)
@@ -845,7 +841,7 @@ function read_scalar_value(bytes::AbstractVector{UInt8})::StorageScalar
     return convert(type, json_value)
 end
 
-function Formats.format_scalars_set(zip_daf::ZipDaf)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(zip_daf::ZipDaf)::Set{String}
     @assert Formats.has_data_read_lock(zip_daf)
     return entries_in_directory(zip_daf, "scalars", ".json")
 end
@@ -874,7 +870,7 @@ function Formats.format_delete_axis!(zip_daf::ZipDaf, axis::AbstractString)::Not
     return append_only_error(zip_daf, "delete axis: $(axis)")
 end
 
-function Formats.format_axes_set(zip_daf::ZipDaf)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(zip_daf::ZipDaf)::Set{String}
     @assert Formats.has_data_read_lock(zip_daf)
     return entries_in_directory(zip_daf, "axes", ".txt")
 end
@@ -1008,7 +1004,7 @@ function Formats.format_delete_vector!(
     return append_only_error(zip_daf, "delete vector: $(axis) / $(name)")
 end
 
-function Formats.format_vectors_set(zip_daf::ZipDaf, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(zip_daf::ZipDaf, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(zip_daf)
     return entries_in_directory(zip_daf, "vectors/" * axis, ".json")
 end
@@ -1293,7 +1289,7 @@ function Formats.format_matrices_set(
     zip_daf::ZipDaf,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     @assert Formats.has_data_read_lock(zip_daf)
     return entries_in_directory(zip_daf, "matrices/" * rows_axis * "/" * columns_axis, ".json")
 end

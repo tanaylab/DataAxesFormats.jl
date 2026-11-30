@@ -481,7 +481,7 @@ function read_scalar(path::AbstractString)::StorageScalar
     return value
 end
 
-function Formats.format_scalars_set(files::FilesDaf)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(files::FilesDaf)::Set{String}
     @assert Formats.has_data_read_lock(files)
     return get_names_set("$(files.path)/scalars", ".json")
 end
@@ -553,7 +553,7 @@ function Formats.format_delete_axis!(files::FilesDaf, axis::AbstractString)::Not
     return nothing
 end
 
-function Formats.format_axes_set(files::FilesDaf)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(files::FilesDaf)::Set{String}
     @assert Formats.has_data_read_lock(files)
     return get_names_set("$(files.path)/axes", ".txt")
 end
@@ -715,7 +715,7 @@ function Formats.format_delete_vector!(
     return nothing
 end
 
-function Formats.format_vectors_set(files::FilesDaf, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(files::FilesDaf, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(files)
     return get_names_set("$(files.path)/vectors/$(axis)", ".json")
 end
@@ -992,7 +992,7 @@ function Formats.format_matrices_set(
     files::FilesDaf,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     @assert Formats.has_data_read_lock(files)
     return get_names_set("$(files.path)/matrices/$(rows_axis)/$(columns_axis)", ".json")
 end
@@ -1105,14 +1105,14 @@ function Formats.format_matrix_metadata(
     return packed_format_property_metadata(files, "matrices/$(rows_axis)/$(columns_axis)/$(name)", "rowval")
 end
 
-function get_names_set(path::AbstractString, suffix::AbstractString)::AbstractSet{<:AbstractString}
+function get_names_set(path::AbstractString, suffix::AbstractString)::Set{String}
     return flame_timed("FilesDaf.get_names_set") do
-        names_set = Set{AbstractString}()
+        names_set = Set{String}()
         suffix_length = length(suffix)
 
         for file_name in readdir(path)
             if endswith(file_name, suffix)
-                push!(names_set, chop(file_name; tail = suffix_length))
+                push!(names_set, String(chop(file_name; tail = suffix_length)))
             end
         end
 

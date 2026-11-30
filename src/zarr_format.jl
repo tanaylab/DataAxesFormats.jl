@@ -1592,9 +1592,9 @@ function Formats.format_delete_scalar!(daf::ZarrDaf, name::AbstractString; for_s
     return nothing
 end
 
-function Formats.format_scalars_set(daf::ZarrDaf)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(daf::ZarrDaf)::Set{String}
     @assert Formats.has_data_read_lock(daf)
-    return Set(keys(scalars_group(daf).arrays))
+    return Set{String}(keys(scalars_group(daf).arrays))
 end
 
 function Formats.format_has_axis(daf::ZarrDaf, axis::AbstractString; for_change::Bool)::Bool  # NOLINT
@@ -1656,9 +1656,9 @@ function Formats.format_delete_axis!(daf::ZarrDaf, axis::AbstractString)::Nothin
     return nothing
 end
 
-function Formats.format_axes_set(daf::ZarrDaf)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(daf::ZarrDaf)::Set{String}
     @assert Formats.has_data_read_lock(daf)
-    return Set(keys(axes_group(daf).arrays))
+    return Set{String}(keys(axes_group(daf).arrays))
 end
 
 function Formats.format_axis_vector(
@@ -1842,10 +1842,10 @@ function Formats.format_delete_vector!(
     return nothing
 end
 
-function Formats.format_vectors_set(daf::ZarrDaf, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(daf::ZarrDaf, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(daf)
     group = axis_vectors_group(daf, axis)
-    return union(Set(keys(group.arrays)), Set(keys(group.groups)))
+    return union(Set{String}(keys(group.arrays)), Set{String}(keys(group.groups)))
 end
 
 function Formats.format_get_vector(
@@ -2356,14 +2356,10 @@ function Formats.format_delete_matrix!(
     return nothing
 end
 
-function Formats.format_matrices_set(
-    daf::ZarrDaf,
-    rows_axis::AbstractString,
-    columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+function Formats.format_matrices_set(daf::ZarrDaf, rows_axis::AbstractString, columns_axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(daf)
     group = columns_axis_group(daf, rows_axis, columns_axis)
-    return union(Set(keys(group.arrays)), Set(keys(group.groups)))
+    return union(Set{String}(keys(group.arrays)), Set{String}(keys(group.groups)))
 end
 
 function Formats.format_get_matrix(

@@ -137,7 +137,7 @@ function array_metadata(array::AbstractArray)::PropertyMetadata
 end
 
 const CacheData = Union{
-    AbstractSet{<:AbstractString},  # Names
+    Set{String},  # Names
     AbstractVector{<:AbstractString},  # Axis entries
     StorageScalar,  # Scalar
     NamedArray,  # Vector / Matrix
@@ -382,7 +382,7 @@ This trusts that we have a write lock on the data set, and that the `name` scala
 function format_delete_scalar! end
 
 """
-    format_scalars_set(format::FormatReader)::AbstractSet{<:AbstractString}
+    format_scalars_set(format::FormatReader)::Set{String}
 
 The names of the scalar properties in `format`.
 
@@ -465,7 +465,7 @@ properties that are based on this axis have already been deleted.
 function format_delete_axis! end
 
 """
-    format_axes_set(format::FormatReader)::AbstractSet{<:AbstractString}
+    format_axes_set(format::FormatReader)::Set{String}
 
 The names of the axes of `format`.
 
@@ -639,7 +639,7 @@ isn't `name`, and that the `name` vector exists for the `axis`.
 function format_delete_vector! end
 
 """
-    format_vectors_set(format::FormatReader, axis::AbstractString)::AbstractSet{<:AbstractString}
+    format_vectors_set(format::FormatReader, axis::AbstractString)::Set{String}
 
 Implement fetching the names of the vectors for the `axis` in `format`, **not** including the special `name` property.
 
@@ -878,7 +878,7 @@ function format_delete_matrix! end
         format::FormatReader,
         rows_axis::AbstractString,
         columns_axis::AbstractString,
-    )::AbstractSet{<:AbstractString}
+    )::Set{String}
 
 Implement fetching the names of the matrix properties for the `rows_axis` and `columns_axis` in `format`.
 
@@ -1224,20 +1224,20 @@ function fill_pending_cache_entry!(
     end
 end
 
-function get_scalars_set_through_cache(format::FormatReader)::AbstractSet{<:AbstractString}
-    return get_through_cache(format, scalars_set_cache_key(), AbstractSet{<:AbstractString}) do
+function get_scalars_set_through_cache(format::FormatReader)::Set{String}
+    return get_through_cache(format, scalars_set_cache_key(), Set{String}) do
         return (format_scalars_set(format), MemoryData)
     end
 end
 
-function get_axes_set_through_cache(format::FormatReader)::AbstractSet{<:AbstractString}
-    return get_through_cache(format, axes_set_cache_key(), AbstractSet{<:AbstractString}) do
+function get_axes_set_through_cache(format::FormatReader)::Set{String}
+    return get_through_cache(format, axes_set_cache_key(), Set{String}) do
         return (format_axes_set(format), MemoryData)
     end
 end
 
-function get_vectors_set_through_cache(format::FormatReader, axis::AbstractString)::AbstractSet{<:AbstractString}
-    return get_through_cache(format, vectors_set_cache_key(axis), AbstractSet{<:AbstractString}) do
+function get_vectors_set_through_cache(format::FormatReader, axis::AbstractString)::Set{String}
+    return get_through_cache(format, vectors_set_cache_key(axis), Set{String}) do
         return (format_vectors_set(format, axis), MemoryData)
     end
 end
@@ -1246,12 +1246,8 @@ function get_matrices_set_through_cache(
     format::FormatReader,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
-    return get_through_cache(
-        format,
-        matrices_set_cache_key(rows_axis, columns_axis; relayout = false),
-        AbstractSet{<:AbstractString},
-    ) do
+)::Set{String}
+    return get_through_cache(format, matrices_set_cache_key(rows_axis, columns_axis; relayout = false), Set{String}) do
         return (format_matrices_set(format, rows_axis, columns_axis), MemoryData)
     end
 end
@@ -1261,12 +1257,8 @@ function get_relayout_matrices_set_through_cache(
     format::FormatReader,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
-    return get_through_cache(
-        format,
-        matrices_set_cache_key(rows_axis, columns_axis; relayout = true),
-        AbstractSet{<:AbstractString},
-    ) do
+)::Set{String}
+    return get_through_cache(format, matrices_set_cache_key(rows_axis, columns_axis; relayout = true), Set{String}) do
         first_names = get_matrices_set_through_cache(format, rows_axis, columns_axis)
         second_names = get_matrices_set_through_cache(format, columns_axis, rows_axis)
         return (union(first_names, second_names), MemoryData)

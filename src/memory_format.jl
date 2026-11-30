@@ -108,9 +108,9 @@ function Formats.format_get_scalar(
     return (memory.scalars[name], nothing)
 end
 
-function Formats.format_scalars_set(memory::MemoryDaf)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(memory::MemoryDaf)::Set{String}
     @assert Formats.has_data_read_lock(memory)
-    return keys(memory.scalars)
+    return Set{String}(keys(memory.scalars))
 end
 
 function Formats.format_has_axis(memory::MemoryDaf, axis::AbstractString; for_change::Bool)::Bool  # NOLINT
@@ -149,9 +149,9 @@ function Formats.format_delete_axis!(memory::MemoryDaf, axis::AbstractString)::N
     return nothing
 end
 
-function Formats.format_axes_set(memory::MemoryDaf)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(memory::MemoryDaf)::Set{String}
     @assert Formats.has_data_read_lock(memory)
-    return keys(memory.axes)
+    return Set{String}(keys(memory.axes))
 end
 
 function Formats.format_axis_vector(
@@ -252,9 +252,9 @@ function Formats.format_delete_vector!(
     return nothing
 end
 
-function Formats.format_vectors_set(memory::MemoryDaf, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(memory::MemoryDaf, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(memory)
-    return keys(memory.vectors[axis])
+    return Set{String}(keys(memory.vectors[axis]))
 end
 
 function Formats.format_get_vector(
@@ -395,9 +395,9 @@ function Formats.format_matrices_set(
     memory::MemoryDaf,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     @assert Formats.has_data_read_lock(memory)
-    return keys(memory.matrices[rows_axis][columns_axis])
+    return Set{String}(keys(memory.matrices[rows_axis][columns_axis]))
 end
 
 function Formats.format_get_matrix(

@@ -410,7 +410,7 @@ function Formats.format_get_scalar(view::DafView, name::AbstractString)::Tuple{S
     return (fetch_scalar_data(view, name), nothing)
 end
 
-function Formats.format_scalars_set(view::DafView)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(view::DafView)::Set{String}
     @assert Formats.has_data_read_lock(view)
     return collect_view_scalars(view)
 end
@@ -421,7 +421,7 @@ function Formats.format_has_axis(view::DafView, axis::AbstractString; for_change
     return query !== nothing && has_query(view.daf, query)
 end
 
-function Formats.format_axes_set(view::DafView)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(view::DafView)::Set{String}
     @assert Formats.has_data_read_lock(view)
     return collect_view_axes(view)
 end
@@ -448,7 +448,7 @@ function Formats.format_has_vector(view::DafView, axis::AbstractString, name::Ab
     return query !== nothing && has_query(view.daf, query)
 end
 
-function Formats.format_vectors_set(view::DafView, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(view::DafView, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(view)
     return collect_view_vectors(view, axis)
 end
@@ -490,7 +490,7 @@ function Formats.format_matrices_set(
     view::DafView,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     @assert Formats.has_data_read_lock(view)
     return collect_view_matrices(view, rows_axis, columns_axis)
 end
@@ -565,15 +565,15 @@ end
 # are collected on each access. The dict of a query axis is cached in the view, and is valid only while the view's
 # version of the axis is the same.
 
-function Formats.get_scalars_set_through_cache(view::DafView)::AbstractSet{<:AbstractString}
+function Formats.get_scalars_set_through_cache(view::DafView)::Set{String}
     return Formats.format_scalars_set(view)
 end
 
-function Formats.get_axes_set_through_cache(view::DafView)::AbstractSet{<:AbstractString}
+function Formats.get_axes_set_through_cache(view::DafView)::Set{String}
     return Formats.format_axes_set(view)
 end
 
-function Formats.get_vectors_set_through_cache(view::DafView, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.get_vectors_set_through_cache(view::DafView, axis::AbstractString)::Set{String}
     return Formats.format_vectors_set(view, axis)
 end
 
@@ -581,7 +581,7 @@ function Formats.get_matrices_set_through_cache(
     view::DafView,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     return Formats.format_matrices_set(view, rows_axis, columns_axis)
 end
 
@@ -589,7 +589,7 @@ function Formats.get_relayout_matrices_set_through_cache(
     view::DafView,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     return union(
         Formats.format_matrices_set(view, rows_axis, columns_axis),
         Formats.format_matrices_set(view, columns_axis, rows_axis),
@@ -1002,27 +1002,27 @@ function fetch_matrix_data(
     return get_query(view.daf, query; cache = true)::StorageMatrix
 end
 
-function collect_view_scalars(view::DafView)::AbstractSet{<:AbstractString}
-    seen_keys = Set{AbstractString}()
-    scalars = Set{AbstractString}()
+function collect_view_scalars(view::DafView)::Set{String}
+    seen_keys = Set{String}()
+    scalars = Set{String}()
     for (key, query) in view.reversed_view_scalars
         collect_view_scalar(view, seen_keys, scalars, key, query)
     end
     return scalars
 end
 
-function collect_view_axes(view::DafView)::AbstractSet{<:AbstractString}
-    seen_keys = Set{AbstractString}()
-    axes = Set{AbstractString}()
+function collect_view_axes(view::DafView)::Set{String}
+    seen_keys = Set{String}()
+    axes = Set{String}()
     for (key, query) in view.reversed_view_axes
         collect_view_axis(view, seen_keys, axes, key, query)
     end
     return axes
 end
 
-function collect_view_vectors(view::DafView, axis::AbstractString)::AbstractSet{<:AbstractString}
-    seen_vectors = Set{AbstractString}()
-    vectors = Set{AbstractString}()
+function collect_view_vectors(view::DafView, axis::AbstractString)::Set{String}
+    seen_vectors = Set{String}()
+    vectors = Set{String}()
     axis_query = fetch_axis_query(view, axis)
     @assert axis_query !== nothing
     base_axis = query_axis_name(axis_query)
@@ -1033,13 +1033,9 @@ function collect_view_vectors(view::DafView, axis::AbstractString)::AbstractSet{
     return vectors
 end
 
-function collect_view_matrices(
-    view::DafView,
-    rows_axis::AbstractString,
-    columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
-    seen_matrices = Set{AbstractString}()
-    matrices = Set{AbstractString}()
+function collect_view_matrices(view::DafView, rows_axis::AbstractString, columns_axis::AbstractString)::Set{String}
+    seen_matrices = Set{String}()
+    matrices = Set{String}()
     rows_axis_query = fetch_axis_query(view, rows_axis)
     columns_axis_query = fetch_axis_query(view, columns_axis)
     @assert rows_axis_query !== nothing
@@ -1086,8 +1082,8 @@ end
 
 function collect_view_scalar(
     view::DafView,
-    seen_keys::Set{AbstractString},
-    scalars::Set{AbstractString},
+    seen_keys::Set{String},
+    scalars::Set{String},
     key_name::ScalarKey,
     query::Maybe{QueryString},
 )::Nothing
@@ -1108,8 +1104,8 @@ end
 
 function collect_view_axis(
     view::DafView,
-    seen_keys::Set{AbstractString},
-    axes::Set{AbstractString},
+    seen_keys::Set{String},
+    axes::Set{String},
     key_name::AxisKey,
     query::Maybe{QueryString},
 )::Nothing
@@ -1133,8 +1129,8 @@ function collect_view_vector(
     axis::AbstractString,
     axis_query::QueryOperation,
     base_axis::AbstractString,
-    seen_vectors::Set{AbstractString},
-    vectors::Set{AbstractString},
+    seen_vectors::Set{String},
+    vectors::Set{String},
     key_axis::AbstractString,
     key_name::AbstractString,
     query::Maybe{QueryString},
@@ -1165,8 +1161,8 @@ function collect_view_matrix(
     columns_axis::AbstractString,
     columns_axis_query::QueryOperation,
     base_columns_axis::AbstractString,
-    seen_matrices::Set{AbstractString},
-    matrices::Set{AbstractString},
+    seen_matrices::Set{String},
+    matrices::Set{String},
     key_rows_axis::AbstractString,
     key_columns_axis::AbstractString,
     key_name::AbstractString,
@@ -1222,8 +1218,8 @@ function collect_view_tensor(
     base_rows_axis::AbstractString,
     columns_axis::AbstractString,
     base_columns_axis::AbstractString,
-    seen_matrices::Set{AbstractString},
-    matrices::Set{AbstractString},
+    seen_matrices::Set{String},
+    matrices::Set{String},
     key_main_axis::AbstractString,
     key_rows_axis::AbstractString,
     key_columns_axis::AbstractString,

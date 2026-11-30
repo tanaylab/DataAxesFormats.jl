@@ -538,14 +538,14 @@ function Formats.format_get_scalar(h5df::H5df, name::AbstractString)::Tuple{Stor
     return (read(scalars_dataset), Formats.MemoryData)
 end
 
-function Formats.format_scalars_set(h5df::H5df)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(h5df::H5df)::Set{String}
     @assert Formats.has_data_read_lock(h5df)
 
     scalars_group = h5df.root["scalars"]
     @assert scalars_group isa HDF5.Group
 
     return flame_timed("H5df.keys_as_set") do
-        return Set(keys(scalars_group))
+        return Set{String}(keys(scalars_group))
     end
 end
 
@@ -624,14 +624,14 @@ function Formats.format_delete_axis!(h5df::H5df, axis::AbstractString)::Nothing
     return nothing
 end
 
-function Formats.format_axes_set(h5df::H5df)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(h5df::H5df)::Set{String}
     @assert Formats.has_data_read_lock(h5df)
 
     axes_group = h5df.root["axes"]
     @assert axes_group isa HDF5.Group
 
     return flame_timed("H5df.keys_as_set") do
-        return Set(keys(axes_group))
+        return Set{String}(keys(axes_group))
     end
 end
 
@@ -931,7 +931,7 @@ function Formats.format_delete_vector!(h5df::H5df, axis::AbstractString, name::A
     return nothing
 end
 
-function Formats.format_vectors_set(h5df::H5df, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(h5df::H5df, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(h5df)
 
     vectors_group = h5df.root["vectors"]
@@ -941,7 +941,7 @@ function Formats.format_vectors_set(h5df::H5df, axis::AbstractString)::AbstractS
     @assert axis_vectors_group isa HDF5.Group
 
     return flame_timed("H5df.keys_as_set") do
-        return Set(keys(axis_vectors_group))
+        return Set{String}(keys(axis_vectors_group))
     end
 end
 
@@ -1628,11 +1628,7 @@ function Formats.format_delete_matrix!(
     return nothing
 end
 
-function Formats.format_matrices_set(
-    h5df::H5df,
-    rows_axis::AbstractString,
-    columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+function Formats.format_matrices_set(h5df::H5df, rows_axis::AbstractString, columns_axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(h5df)
 
     matrices_group = h5df.root["matrices"]
@@ -1645,7 +1641,7 @@ function Formats.format_matrices_set(
     @assert columns_axis_group isa HDF5.Group
 
     return flame_timed("H5df.keys_as_set") do
-        return Set(keys(columns_axis_group))
+        return Set{String}(keys(columns_axis_group))
     end
 end
 

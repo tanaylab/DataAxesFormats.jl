@@ -160,8 +160,8 @@ end
 # Names of children under `parent_key` (one path segment beyond `parent_key/`) — i.e. keys whose form is
 # `parent_key/<name>` with `<name>` containing no further `/`. Used to enumerate scalars / vectors under a single axis
 # / matrices under a single (rows, columns) pair from the consolidated metadata dict.
-function names_under(http::HttpDaf, parent_key::AbstractString)::Set{AbstractString}
-    names_set = Set{AbstractString}()
+function names_under(http::HttpDaf, parent_key::AbstractString)::Set{String}
+    names_set = Set{String}()
     prefix = "$(parent_key)/"
     prefix_len = length(prefix)
     for key in keys(http.metadata)
@@ -195,7 +195,7 @@ function Formats.format_get_scalar(http::HttpDaf, name::AbstractString)::Tuple{S
     return (descriptor_to_scalar(descriptor), Formats.MemoryData)
 end
 
-function Formats.format_scalars_set(http::HttpDaf)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(http::HttpDaf)::Set{String}
     @assert Formats.has_data_read_lock(http)
     return names_under(http, "scalars")
 end
@@ -205,7 +205,7 @@ function Formats.format_has_axis(http::HttpDaf, axis::AbstractString; for_change
     return axis in Formats.get_axes_set_through_cache(http)
 end
 
-function Formats.format_axes_set(http::HttpDaf)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(http::HttpDaf)::Set{String}
     @assert Formats.has_data_read_lock(http)
     return names_under(http, "axes")
 end
@@ -229,7 +229,7 @@ function Formats.format_has_vector(http::HttpDaf, axis::AbstractString, name::Ab
     return haskey(http.metadata, "vectors/$(axis)/$(name)")
 end
 
-function Formats.format_vectors_set(http::HttpDaf, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(http::HttpDaf, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(http)
     return names_under(http, "vectors/$(axis)")
 end
@@ -378,7 +378,7 @@ function Formats.format_matrices_set(
     http::HttpDaf,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     @assert Formats.has_data_read_lock(http)
     return names_under(http, "matrices/$(rows_axis)/$(columns_axis)")
 end

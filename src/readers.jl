@@ -121,7 +121,7 @@ function has_scalar(daf::DafReader, name::AbstractString)::Bool
 end
 
 """
-    scalars_set(daf::DafReader)::AbstractSet{<:AbstractString}
+    scalars_set(daf::DafReader)::Set{String}
 
 The names of the scalar properties in `daf`.
 
@@ -139,7 +139,7 @@ String.(scalars_set(example_cells_daf()))
  "reference"
 ```
 """
-function scalars_set(daf::DafReader)::AbstractSet{<:AbstractString}
+function scalars_set(daf::DafReader)::Set{String}
     return Formats.with_data_read_lock(daf, "scalars_set") do
         # Formats.assert_valid_cache(daf)
         cached_names = Formats.get_scalars_set_through_cache(daf)
@@ -307,7 +307,7 @@ function axis_version_counter(daf::DafReader, axis::AbstractString)::UInt32
 end
 
 """
-    axes_set(daf::DafReader)::AbstractSet{<:AbstractString}
+    axes_set(daf::DafReader)::Set{String}
 
 The names of the axes of `daf`.
 
@@ -327,7 +327,7 @@ sort!(String.(axes_set(example_cells_daf())))
  "gene"
 ```
 """
-function axes_set(daf::DafReader)::AbstractSet{<:AbstractString}
+function axes_set(daf::DafReader)::Set{String}
     return Formats.with_data_read_lock(daf, "axes_set") do
         # Formats.assert_valid_cache(daf)
         result = Formats.get_axes_set_through_cache(daf)
@@ -639,7 +639,7 @@ function vector_version_counter(daf::DafReader, axis::AbstractString, name::Abst
 end
 
 """
-    vectors_set(daf::DafReader, axis::AbstractString)::AbstractSet{<:AbstractString}
+    vectors_set(daf::DafReader, axis::AbstractString)::Set{String}
 
 The names of the vector properties for the `axis` in `daf`, **not** including the special `name` property.
 
@@ -659,7 +659,7 @@ sort!(String.(vectors_set(example_cells_daf(), "cell")))
  "experiment"
 ```
 """
-function vectors_set(daf::DafReader, axis::AbstractString)::AbstractSet{<:AbstractString}
+function vectors_set(daf::DafReader, axis::AbstractString)::Set{String}
     return Formats.with_data_read_lock(daf, "vectors_set of:", axis) do
         # Formats.assert_valid_cache(daf)
         require_axis(daf, "for: vectors_set", axis)
@@ -874,7 +874,7 @@ end
         rows_axis::AbstractString,
         columns_axis::AbstractString;
         [relayout::Bool = true]
-    )::AbstractSet{<:AbstractString}
+    )::Set{String}
 
 The names of the matrix properties for the `rows_axis` and `columns_axis` in `daf`.
 
@@ -907,7 +907,7 @@ function matrices_set(
     columns_axis::AbstractString;
     tensors::Bool = true,
     relayout::Bool = true,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     relayout = relayout && rows_axis != columns_axis
     return Formats.with_data_read_lock(daf, "matrices_set of:", rows_axis, "and:", columns_axis) do
         # Formats.assert_valid_cache(daf)
@@ -926,9 +926,9 @@ function matrices_set(
                 AbstractString,
                 Dict{Tuple{AbstractString, AbstractString}, Dict{AbstractString, Set{AbstractString}}},
             }()
-            all_tensor_matrices = Set{AbstractString}()
+            all_tensor_matrices = Set{String}()
             collect_tensors(daf, rows_axis, columns_axis; matrices_per_tensor_per_axes_per_axis, all_tensor_matrices)
-            names = Set{AbstractString}(names)
+            names = Set{String}(names)
             filter!(names) do name
                 return !(name in all_tensor_matrices)
             end
@@ -1726,7 +1726,7 @@ function collect_tensors(
         AbstractString,
         Dict{Tuple{AbstractString, AbstractString}, Dict{AbstractString, Set{AbstractString}}},
     },
-    all_tensor_matrices::Maybe{AbstractSet{<:AbstractString}} = nothing,
+    all_tensor_matrices::Maybe{Set{String}} = nothing,
 )::Nothing
     @assert Formats.has_data_read_lock(daf)
 

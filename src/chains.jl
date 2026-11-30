@@ -645,12 +645,12 @@ function Formats.format_get_scalar(
     @assert false
 end
 
-function Formats.format_scalars_set(chain::AnyChain)::AbstractSet{<:AbstractString}
+function Formats.format_scalars_set(chain::AnyChain)::Set{String}
     @assert Formats.has_data_read_lock(chain)
     return reduce(
         union,
-        AbstractSet{<:AbstractString}[Formats.get_scalars_set_through_cache(daf) for daf in chain.dafs];
-        init = Set{AbstractString}(),
+        Set{String}[Formats.get_scalars_set_through_cache(daf) for daf in chain.dafs];
+        init = Set{String}(),
     )
 end
 
@@ -691,12 +691,12 @@ function Formats.format_delete_axis!(chain::WriteChain, axis::AbstractString)::N
     return nothing
 end
 
-function Formats.format_axes_set(chain::AnyChain)::AbstractSet{<:AbstractString}
+function Formats.format_axes_set(chain::AnyChain)::Set{String}
     @assert Formats.has_data_read_lock(chain)
     return reduce(
         union,
-        AbstractSet{<:AbstractString}[Formats.get_axes_set_through_cache(daf) for daf in chain.dafs];
-        init = Set{AbstractString}(),
+        Set{String}[Formats.get_axes_set_through_cache(daf) for daf in chain.dafs];
+        init = Set{String}(),
     )
 end
 
@@ -826,15 +826,15 @@ function Formats.format_delete_vector!(
     return nothing
 end
 
-function Formats.format_vectors_set(chain::AnyChain, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.format_vectors_set(chain::AnyChain, axis::AbstractString)::Set{String}
     @assert Formats.has_data_read_lock(chain)
     return reduce(
         union,
-        AbstractSet{<:AbstractString}[
+        Set{String}[
             Formats.get_vectors_set_through_cache(daf, axis) for
             daf in chain.dafs if Formats.format_has_axis(daf, axis; for_change = false)
         ];
-        init = Set{AbstractString}(),
+        init = Set{String}(),
     )
 end
 
@@ -1086,16 +1086,16 @@ function Formats.format_matrices_set(
     chain::AnyChain,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     @assert Formats.has_data_read_lock(chain)
     names = reduce(
         union,
-        AbstractSet{<:AbstractString}[
+        Set{String}[
             Formats.get_matrices_set_through_cache(daf, rows_axis, columns_axis) for
             daf in chain.dafs if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
                 Formats.format_has_axis(daf, columns_axis; for_change = false)
         ];
-        init = Set{AbstractString}(),
+        init = Set{String}(),
     )
     return filter!(name -> Formats.format_has_matrix(chain, rows_axis, columns_axis, name), names)
 end
@@ -1188,15 +1188,15 @@ end
 # changed directly rather than through the chain. So the names are collected from the dafs on each access, and data
 # written through the chain is cached in the daf it is written to.
 
-function Formats.get_scalars_set_through_cache(chain::AnyChain)::AbstractSet{<:AbstractString}
+function Formats.get_scalars_set_through_cache(chain::AnyChain)::Set{String}
     return Formats.format_scalars_set(chain)
 end
 
-function Formats.get_axes_set_through_cache(chain::AnyChain)::AbstractSet{<:AbstractString}
+function Formats.get_axes_set_through_cache(chain::AnyChain)::Set{String}
     return Formats.format_axes_set(chain)
 end
 
-function Formats.get_vectors_set_through_cache(chain::AnyChain, axis::AbstractString)::AbstractSet{<:AbstractString}
+function Formats.get_vectors_set_through_cache(chain::AnyChain, axis::AbstractString)::Set{String}
     return Formats.format_vectors_set(chain, axis)
 end
 
@@ -1204,7 +1204,7 @@ function Formats.get_matrices_set_through_cache(
     chain::AnyChain,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     return Formats.format_matrices_set(chain, rows_axis, columns_axis)
 end
 
@@ -1212,7 +1212,7 @@ function Formats.get_relayout_matrices_set_through_cache(
     chain::AnyChain,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{<:AbstractString}
+)::Set{String}
     return union(
         Formats.format_matrices_set(chain, rows_axis, columns_axis),
         Formats.format_matrices_set(chain, columns_axis, rows_axis),
