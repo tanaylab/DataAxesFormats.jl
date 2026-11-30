@@ -489,7 +489,7 @@ function flatten_dafs(dafs::AbstractVector, name::AbstractString)::Vector{DafRea
     # data, so a view is never dropped. Neither is a repository which is not persistent, having no path to be
     # recognized by.
     flat_dafs = Vector{DafReader}()
-    whole_paths = Set{AbstractString}()
+    whole_paths = Set{String}()
     for daf in expanded_dafs
         path = daf isa DafView ? nothing : complete_path(daf)
         if path === nothing
@@ -504,7 +504,7 @@ function flatten_dafs(dafs::AbstractVector, name::AbstractString)::Vector{DafRea
 end
 
 function reader_internal_dafs(dafs::AbstractVector, name::AbstractString)::Vector{DafReader}
-    axes_entries = Dict{AbstractString, Tuple{AbstractString, AbstractVector{<:AbstractString}}}()
+    axes_entries = Dict{String, Tuple{String, AbstractVector{<:AbstractString}}}()
     internal_dafs = Vector{DafReader}()
     for daf in flatten_dafs(dafs, name)
         push!(internal_dafs, daf)
@@ -1318,7 +1318,7 @@ function Readers.complete_path(chain::AnyChain)::Maybe{AbstractString}
         return nothing
     end
 
-    daf_of_path = Dict{AbstractString, DafReader}()
+    daf_of_path = Dict{String, DafReader}()
     for daf in chain.dafs
         daf_path = complete_path(daf)
         if daf_path === nothing
@@ -1327,8 +1327,8 @@ function Readers.complete_path(chain::AnyChain)::Maybe{AbstractString}
         daf_of_path[daf_path] = daf
     end
 
-    reached = Set{AbstractString}()
-    unvisited = AbstractString[path]
+    reached = Set{String}()
+    unvisited = String[path]
     while !isempty(unvisited)
         daf_path = pop!(unvisited)
         push!(reached, daf_path)

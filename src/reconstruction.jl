@@ -148,8 +148,8 @@ to use for these values.
         unique_values = axis_values
     end
 
-    value_of_empties_of_properties = Dict{AbstractString, Maybe{StorageScalar}}()
-    vector_values_of_properties = Dict{AbstractString, StorageVector}()
+    value_of_empties_of_properties = Dict{String, Maybe{StorageScalar}}()
+    vector_values_of_properties = Dict{String, StorageVector}()
     for property in vectors_set(daf, existing_axis)
         if skipped_properties !== nothing && property in skipped_properties
             continue  # UNTESTED
@@ -490,7 +490,7 @@ is given an empty value.
     from_names_set = Set(axis_vector(daf, from_axis))
     to_names_set = Set(axis_vector(daf, to_axis))
 
-    to_name_per_from_name = Dict{AbstractString, AbstractString}()
+    to_name_per_from_name = Dict{String, String}()
     for (from_value, to_value) in zip(from_per_base, to_per_base)
         from_name = string(from_value)
         if isempty(from_name)
@@ -540,8 +540,7 @@ is given an empty value.
     end
 
     # Nothing is written until everything above has been verified, so rejected data is left as it was.
-    to_name_per_from =
-        AbstractString[get(to_name_per_from_name, from_name, "") for from_name in axis_vector(daf, from_axis)]
+    to_name_per_from = String[get(to_name_per_from_name, from_name, "") for from_name in axis_vector(daf, from_axis)]
     set_vector!(daf, from_axis, connect_property, to_name_per_from; overwrite)
 
     return nothing

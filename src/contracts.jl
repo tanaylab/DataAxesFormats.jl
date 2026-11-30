@@ -462,7 +462,7 @@ struct ContractDaf <: DafWriter
     internal::Formats.Internal
     computation::AbstractString
     is_relaxed::Bool
-    axes::Dict{AbstractString, Tracker}
+    axes::Dict{String, Tracker}
     data::Dict{DataKey, Tracker}
     daf::DafReader
     overwrite::Bool
@@ -525,8 +525,8 @@ function contractor(
     return nothing
 end
 
-function collect_axes(contract::Contract, name::AbstractString)::Dict{AbstractString, Tracker}
-    axes = Dict{AbstractString, Tracker}()
+function collect_axes(contract::Contract, name::AbstractString)::Dict{String, Tracker}
+    axes = Dict{String, Tracker}()
     if contract.axes !== nothing
         for (axis_name, axis_specification) in contract.axes
             @assert axis_name isa AxisKey "invalid AxisKey: $(axis_name)\nfor the daf data: $(name)"
@@ -543,7 +543,7 @@ function collect_data(
     computation::AbstractString,
     contract::Contract,
     name::AbstractString,
-    axes::Dict{AbstractString, Tracker},
+    axes::Dict{String, Tracker},
 )::Dict{DataKey, Tracker}
     data = Dict{DataKey, Tracker}()
     if contract.data !== nothing
@@ -635,7 +635,7 @@ end
 function ensure_axis(
     computation::AbstractString,
     name::AbstractString,
-    axes::Dict{AbstractString, Tracker},
+    axes::Dict{String, Tracker},
     axis::AbstractString,
     expectation::ContractExpectation,
     what_for::AbstractString,

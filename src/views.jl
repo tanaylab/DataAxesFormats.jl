@@ -68,7 +68,7 @@ struct DafView <: DafReadOnly
     is_pure_axes::Bool
     is_pure_vectors::Bool
     is_pure_matrices::Bool
-    path::Vector{AbstractString}
+    path::Vector{String}
     signature_per_cache_key::Dict{CacheKey, Any}
 end
 
@@ -362,7 +362,7 @@ function viewer(
         is_all_entries_identity(reversed_view_axes),
         is_all_entries_identity(reversed_view_vectors),
         is_all_entries_identity(reversed_view_matrices),
-        AbstractString[],
+        String[],
         Dict{CacheKey, Any}(),
     )
     @debug "Daf: $(brief(wrapper)) base: $(brief(daf))" _group = :daf_repos

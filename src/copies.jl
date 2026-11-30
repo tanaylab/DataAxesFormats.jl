@@ -1081,8 +1081,8 @@ function verify_axes(;
     destination::DafWriter,
     source::DafReader,
     what_for::Maybe{AbstractString},
-)::Dict{AbstractString, AxisRelation}
-    axis_relations = Dict{AbstractString, AxisRelation}()
+)::Dict{String, AxisRelation}
+    axis_relations = Dict{String, AxisRelation}()
     for axis in axes_set(source)
         axis_relations[axis] = verify_axis(;
             destination,
@@ -1228,7 +1228,7 @@ end
 function copy_vectors(;
     destination::DafWriter,
     source::DafReader,
-    axis_relations::Dict{AbstractString, AxisRelation},
+    axis_relations::Dict{String, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
     overwrite::Bool,
@@ -1266,7 +1266,7 @@ end
 function copy_matrices(;
     destination::DafWriter,
     source::DafReader,
-    axis_relations::Dict{AbstractString, AxisRelation},
+    axis_relations::Dict{String, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
     overwrite::Bool,
@@ -1304,7 +1304,7 @@ end
 function ensure_tensors(;
     destination::DafWriter,
     source::DafReader,
-    axis_relations::Dict{AbstractString, AxisRelation},
+    axis_relations::Dict{String, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
     overwrite::Bool,
