@@ -142,11 +142,11 @@ end
 """
     struct Token
         is_operator::Bool
-        value::AbstractString
+        value::String
         token_index::Int
         first_index::Int
         last_index::Int
-        encoded_string::AbstractString
+        encoded_string::String
     end
 
 A parsed token of an expression.
@@ -162,11 +162,11 @@ under the assumption they are "relatively simple". This allows us to simplify th
 """
 struct Token
     is_operator::Bool
-    value::AbstractString
+    value::String
     token_index::Int
     first_index::Int
     last_index::Int
-    encoded_string::AbstractString
+    encoded_string::String
 end
 
 """
