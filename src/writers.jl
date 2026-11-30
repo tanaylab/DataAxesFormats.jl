@@ -1441,12 +1441,9 @@ function update_before_set_matrix(
     columns_axis::AbstractString,
     name::AbstractString,
 )::Nothing
-    is_cached = Formats.format_has_cached_matrix(daf, rows_axis, columns_axis, name)
     Formats.invalidate_cached!(daf, Formats.matrix_cache_key(rows_axis, columns_axis, name))
-    if is_cached
-        if Formats.format_has_matrix(daf, rows_axis, columns_axis, name)
-            Formats.format_delete_matrix!(daf, rows_axis, columns_axis, name; for_set = true)
-        end
+    if Formats.format_has_matrix(daf, rows_axis, columns_axis, name)
+        Formats.format_delete_matrix!(daf, rows_axis, columns_axis, name; for_set = true)
     else
         Formats.invalidate_cached!(daf, Formats.matrices_set_cache_key(rows_axis, columns_axis; relayout = false))
         Formats.invalidate_cached!(daf, Formats.matrices_set_cache_key(rows_axis, columns_axis; relayout = true))
