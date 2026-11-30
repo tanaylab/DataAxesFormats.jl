@@ -3318,7 +3318,8 @@ function test_existing_relayout_matrix(daf::DafReader, depth::Int; append_only::
 
                                 nested_test("cached_relayout") do
                                     @test matrices_set(daf, "gene", "cell"; relayout = false) == Set{String}()
-                                    @test size(get_matrix(daf, "gene", "cell", "UMIs")) == (3, 2)
+                                    @test size(get_matrix(daf, "gene", "cell", "UMIs")) ==
+                                          (axis_length(daf, "gene"), axis_length(daf, "cell"))
                                     @test relayout_matrix!(daf, "cell", "gene", "UMIs"; overwrite = true) === nothing
                                     @test matrices_set(daf, "gene", "cell"; relayout = false) == Set(["UMIs"])
                                     test_existing_relayout_matrix(daf, depth + 1; append_only)

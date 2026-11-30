@@ -4,7 +4,6 @@
 const KNOWN_COMPILE_GAPS = Set{String}([
     "get_frame.memory",
     "get_vector.uint32.files_chain",
-    "get_vector.uint32.memory",
     "viewer.memory",
 ])
 

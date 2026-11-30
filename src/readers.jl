@@ -735,13 +735,6 @@ function get_vector(
         if Formats.format_has_vector(daf, axis, name)
             result_prefix = ""
             vector = Formats.get_vector_through_cache(daf, axis, name)
-            @assert length(vector) == Formats.format_axis_length(daf, axis) """
-                format_get_vector for daf format: $(nameof(typeof(daf)))
-                returned vector length: $(length(vector))
-                instead of axis: $(axis)
-                length: $(axis_length(daf, axis))
-                in the daf data: $(daf.name)
-                """
         else
             result_prefix = "default "
             if default === nothing
@@ -922,10 +915,8 @@ function matrices_set(
         end
 
         if tensors
-            matrices_per_tensor_per_axes_per_axis = Dict{
-                AbstractString,
-                Dict{Tuple{AbstractString, AbstractString}, Dict{AbstractString, Set{AbstractString}}},
-            }()
+            matrices_per_tensor_per_axes_per_axis =
+                Dict{String, Dict{Tuple{String, String}, Dict{String, Set{String}}}}()
             all_tensor_matrices = Set{String}()
             collect_tensors(daf, rows_axis, columns_axis; matrices_per_tensor_per_axes_per_axis, all_tensor_matrices)
             names = Set{String}(names)
@@ -1427,10 +1418,8 @@ function description(
         sort!(axes)
 
         if tensors
-            matrices_per_tensor_per_axes_per_axis = Dict{
-                AbstractString,
-                Dict{Tuple{AbstractString, AbstractString}, Dict{AbstractString, Set{AbstractString}}},
-            }()
+            matrices_per_tensor_per_axes_per_axis =
+                Dict{String, Dict{Tuple{String, String}, Dict{String, Set{String}}}}()
 
             for rows_axis in axes
                 for columns_axis in axes
@@ -1598,10 +1587,7 @@ function tensors_description(
     daf::DafReader,
     indent::AbstractString,
     lines::Vector{String},
-    matrices_per_tensor_per_axes_per_axis::Dict{
-        AbstractString,
-        Dict{Tuple{AbstractString, AbstractString}, Dict{AbstractString, Set{AbstractString}}},
-    },
+    matrices_per_tensor_per_axes_per_axis::Dict{String, Dict{Tuple{String, String}, Dict{String, Set{String}}}},
 )::Nothing
     tensor_axes = collect(keys(matrices_per_tensor_per_axes_per_axis))
     sort!(tensor_axes)
@@ -1722,10 +1708,7 @@ function collect_tensors(
     daf::DafReader,
     rows_axis::AbstractString,
     columns_axis::AbstractString;
-    matrices_per_tensor_per_axes_per_axis::Dict{
-        AbstractString,
-        Dict{Tuple{AbstractString, AbstractString}, Dict{AbstractString, Set{AbstractString}}},
-    },
+    matrices_per_tensor_per_axes_per_axis::Dict{String, Dict{Tuple{String, String}, Dict{String, Set{String}}}},
     all_tensor_matrices::Maybe{Set{String}} = nothing,
 )::Nothing
     @assert Formats.has_data_read_lock(daf)
@@ -1740,19 +1723,19 @@ function collect_tensors(
 
     for tensor_axis in all_axes
         tensor_axis_entries_set = keys(axis_dict(daf, tensor_axis))
-        matrices_per_tensor = Dict{AbstractString, Set{AbstractString}}()
+        matrices_per_tensor = Dict{String, Set{String}}()
 
         for matrix_name in all_matrices
             @assert matrix_name isa AbstractString
             separators_positions = findall("_", matrix_name)
             if separators_positions !== nothing
                 for position in separators_positions
-                    @views entry_name = matrix_name[1:(position[1] - 1)]
+                    entry_name = matrix_name[1:(position[1] - 1)]
                     if entry_name in tensor_axis_entries_set
-                        @views tensor_name = matrix_name[(position[1] + 1):end]
+                        tensor_name = matrix_name[(position[1] + 1):end]
                         matrices = get(matrices_per_tensor, tensor_name, nothing)
                         if matrices === nothing
-                            matrices = Set{AbstractString}()
+                            matrices = Set{String}()
                             matrices_per_tensor[tensor_name] = matrices
                         end
                         push!(matrices, matrix_name)
@@ -1767,8 +1750,7 @@ function collect_tensors(
         if !isempty(matrices_per_tensor) && matrices_per_tensor_per_axes_per_axis !== nothing
             matrices_per_tensor_per_axes = get(matrices_per_tensor_per_axes_per_axis, tensor_axis, nothing)
             if matrices_per_tensor_per_axes === nothing
-                matrices_per_tensor_per_axes =
-                    Dict{Tuple{AbstractString, AbstractString}, Dict{AbstractString, Set{AbstractString}}}()
+                matrices_per_tensor_per_axes = Dict{Tuple{String, String}, Dict{String, Set{String}}}()
                 matrices_per_tensor_per_axes_per_axis[tensor_axis] = matrices_per_tensor_per_axes
             end
             matrices_per_tensor_per_axes[(rows_axis, columns_axis)] = matrices_per_tensor

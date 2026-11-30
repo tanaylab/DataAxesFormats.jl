@@ -1426,7 +1426,8 @@ function cache_matrix!(
     return nothing
 end
 
-function as_named_vector(::FormatReader, axis::AbstractString, vector::NamedVector)::NamedArray
+function as_named_vector(format::FormatReader, axis::AbstractString, vector::NamedVector)::NamedArray
+    @assert Int(length(vector)) == format_axis_length(format, axis)
     if dimnames(vector) != axis
         vector = NamedArray(vector.array, vector.dicts, (axis,))
     end
@@ -1435,6 +1436,7 @@ end
 
 function as_named_vector(format::FormatReader, axis::AbstractString, vector::AbstractVector)::NamedArray
     axis_dict = get_axis_dict_through_cache(format, axis)
+    @assert Int(length(vector)) == length(axis_dict)
     return NamedArray(vector, (axis_dict,), (axis,))
 end
 
