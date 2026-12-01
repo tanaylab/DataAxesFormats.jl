@@ -784,7 +784,7 @@
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">format_scalars_set(format::FormatReader)::AbstractSet{&lt;:AbstractString}
+<code class="language-julia hljs">format_scalars_set(format::FormatReader)::Set{String}
 </code>
 </pre>
 <p>The names of the scalar properties in 
@@ -925,7 +925,7 @@
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">format_axes_set(format::FormatReader)::AbstractSet{&lt;:AbstractString}
+<code class="language-julia hljs">format_axes_set(format::FormatReader)::Set{String}
 </code>
 </pre>
 <p>The names of the axes of 
@@ -1064,7 +1064,7 @@
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">format_vectors_set(format::FormatReader, axis::AbstractString)::AbstractSet{&lt;:AbstractString}
+<code class="language-julia hljs">format_vectors_set(format::FormatReader, axis::AbstractString)::Set{String}
 </code>
 </pre>
 <p>Implement fetching the names of the vectors for the 
@@ -1245,7 +1245,7 @@
     format::FormatReader,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-)::AbstractSet{&lt;:AbstractString}
+)::Set{String}
 </code>
 </pre>
 <p>Implement fetching the names of the matrix properties for the 

@@ -121,6 +121,11 @@ its entries (either once for all the axes, or using a vector with a setting per 
 Vector and matrix properties for the `axis` will be concatenated. If some of the concatenated data sets do not contain
 some property, then an `empty` value must be specified for it, and will be used for the missing data.
 
+The element type of a concatenated property is the smallest type that holds the values of all the data sets, and its
+`empty` value. If any of these is a string, it is `String`. An integer and a float give a float that holds the integer
+exactly: `Float32` for integers of up to 16 bits, and `Float64` for wider ones (exact only up to 2^53). A `UInt64` and
+a signed integer have no common type, which is an error.
+
 A source matrix is concatenated whichever layout it is stored in. The concatenated matrix is stored only in the
 column-major layout where the concatenation axis is the column axis. If you also need the other layout, call
 [`relayout_matrix!`](@ref) on the result. There should not exist any matrices whose both axes are concatenated (e.g.,
@@ -503,7 +508,8 @@ function concatenate_axis_vector(
     overwrite::Bool,
 )::Nothing
     vectors = Maybe{NamedVector}[get_vector(source, axis, vector_property; default = nothing) for source in sources]
-    eltype = reduce(merge_dtypes, vectors; init = typeof(empty_value))
+    eltype =
+        merged_dtype(destination, "the vector: $(vector_property)\nof the axis: $(axis)", sources, vectors, empty_value)
 
     if eltype == String
         concatenate_axis_string_vectors(
@@ -693,7 +699,13 @@ function concatenate_axis_matrix(
     matrices = Maybe{NamedMatrix}[
         get_matrix(source, other_axis, axis, matrix_property; default = nothing) for source in sources
     ]
-    eltype = reduce(merge_dtypes, matrices; init = typeof(empty_value))
+    eltype = merged_dtype(
+        destination,
+        "the matrix: $(matrix_property)\nfor the rows axis: $(other_axis)\nand the columns axis: $(axis)",
+        sources,
+        matrices,
+        empty_value,
+    )
 
     nrows = axis_length(destination, other_axis)
     sparse_saves =
@@ -932,7 +944,7 @@ function concatenate_merge_scalar(
         end
 
         scalars = Maybe{StorageScalar}[get_scalar(source, scalar_property; default = nothing) for source in sources]
-        eltype = reduce(merge_dtypes, scalars; init = typeof(empty_value))
+        eltype = merged_dtype(destination, "the scalar: $(scalar_property)", sources, scalars, empty_value)
         scalars = converted_values(eltype, scalars)
         set_vector!(destination, dataset_axis, scalar_property, scalars; overwrite)
         return nothing
@@ -989,7 +1001,13 @@ function concatenate_merge_vector(
         end
         @assert size !== nothing
         sizes = repeat([size]; outer = length(vectors))
-        eltype = reduce(merge_dtypes, vectors; init = typeof(empty_value))
+        eltype = merged_dtype(
+            destination,
+            "the vector: $(vector_property)\nof the axis: $(axis)",
+            sources,
+            vectors,
+            empty_value,
+        )
 
         if eltype != String
             sparse_saves = sparse_vectors_storage_fraction(empty_value, eltype, sizes, vectors)  # NOJET
@@ -1234,14 +1252,38 @@ const FLOAT_TYPES = (Float32, Float64)
 const SIGNED_TYPES = (Int8, Int16, Int32, Int64)
 const UNSIGNED_TYPES = (UInt8, UInt16, UInt32, UInt64)
 
-function merge_dtypes(left_dtype::Type, right_dtype::Any)::Type
-    while right_dtype isa AbstractArray
-        right_dtype = eltype(right_dtype)
+# The exact common type of the `values` of the property in the `sources`, and of its `empty_value`. The `property` lines
+# describe the property, for the error raised if there is no such type.
+function merged_dtype(
+    destination::DafWriter,
+    property::AbstractString,
+    sources::AbstractVector{<:DafReader},
+    values::AbstractVector,
+    empty_value::Maybe{StorageScalar},
+)::Type
+    dtype = typeof(empty_value)
+    for (source, value) in zip(sources, values)
+        value_dtype = value isa AbstractArray ? eltype(value) : typeof(value)
+        merged = merge_dtypes(dtype, value_dtype)
+        if merged === nothing
+            error(chomp("""
+                        no exact common type for $(property)
+                        between the type: $(dtype)
+                        and the type: $(value_dtype)
+                        in the daf data: $(source.name)
+                        concatenated into the daf data: $(destination.name)
+                        convert one of them to a common type
+                        """))
+        end
+        dtype = merged
     end
-    if !(right_dtype isa Type)
-        right_dtype = typeof(right_dtype)
-    end
+    return dtype
+end
 
+# The exact common type of the `left_dtype` and the `right_dtype`, or `nothing` if there is none. A float holds the
+# integers of half its size exactly (`Float32` holds 16-bit integers). A `Float64` holds 64-bit integers only up to
+# 2^53.
+function merge_dtypes(left_dtype::Type, right_dtype::Type)::Maybe{Type}
     if left_dtype == Nothing
         return right_dtype
     elseif right_dtype == Nothing
@@ -1250,10 +1292,18 @@ function merge_dtypes(left_dtype::Type, right_dtype::Any)::Type
         return String
     elseif left_dtype == Bool && right_dtype == Bool
         return Bool
-    elseif left_dtype <: AbstractFloat || right_dtype <: AbstractFloat
+    elseif left_dtype <: AbstractFloat && right_dtype <: AbstractFloat
         return dtype_for_size(max(sizeof(left_dtype), sizeof(right_dtype)), FLOAT_TYPES)
+    elseif left_dtype <: AbstractFloat
+        return dtype_for_size(max(sizeof(left_dtype), 2 * sizeof(right_dtype)), FLOAT_TYPES)
+    elseif right_dtype <: AbstractFloat
+        return dtype_for_size(max(2 * sizeof(left_dtype), sizeof(right_dtype)), FLOAT_TYPES)
     elseif left_dtype <: Signed || right_dtype <: Signed
-        return dtype_for_size(max(signed_sizeof(left_dtype), signed_sizeof(right_dtype)), SIGNED_TYPES)
+        size = max(signed_sizeof(left_dtype), signed_sizeof(right_dtype))
+        if size > sizeof(Int64)
+            return nothing
+        end
+        return dtype_for_size(size, SIGNED_TYPES)
     else
         # Merged with other integers, a `Bool` is a one-byte unsigned value.
         @assert left_dtype <: Union{Bool, Unsigned} && right_dtype <: Union{Bool, Unsigned}

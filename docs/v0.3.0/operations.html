@@ -408,7 +408,7 @@
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">Clamp([; min::Maybe{StorageReal} = nothing, max::Maybe{StorageReal} = nothing])
+<code class="language-julia hljs">Clamp([; type::Maybe{Type} = nothing, min::Maybe{StorageReal} = nothing, max::Maybe{StorageReal} = nothing])
 </code>
 </pre>
 <p>Element-wise operation that converts every element to a value inside a range.
@@ -416,6 +416,10 @@
 <p>
 <strong>Parameters
 </strong>
+</p>
+<p>
+<code>type
+</code> - By default, the output data type is the input data type. For an integer input, the bounds must then be integers which don&#39;t move any value outside the input data type.
 </p>
 <p>
 <code>min
@@ -663,7 +667,11 @@
 <a href="operations.html#DataAxesFormats.Operations.sum_type_for">
 <code>sum_type_for
 </code>
-</a> the input data type.
+</a> the input data type. An integer sum is exact up to 64 bits, and a float sum is computed in 
+<code>Float64
+</code>. It is an error if the sum is not a value of the 
+<code>type
+</code>.
 </p>
 </div>
 </section>
@@ -1242,7 +1250,17 @@
 )::T where {T &lt;: StorageReal}
 </code>
 </pre>
-<p>Parse a numeric operation parameter.
+<p>Parse a numeric operation parameter. If the 
+<code>type
+</code> is 
+<code>StorageReal
+</code>, an integer is parsed exactly (as an 
+<code>Int64
+</code>, or as a 
+<code>UInt64
+</code> if it is too large for it), and anything else is parsed as a 
+<code>Float64
+</code>.
 </p>
 </div>
 </section>

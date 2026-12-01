@@ -1676,7 +1676,7 @@ cells[&quot;. ?&quot;]
 
 # output
 
-KeySet for a Dict{AbstractString, Union{Bool, Float32, Float64, Int16, Int32, Int64, Int8, UInt16, UInt32, UInt64, UInt8, AbstractString}} with 2 entries. Keys:
+Set{String} with 2 elements:
   &quot;organism&quot;
   &quot;reference&quot;
 </code>
@@ -1693,7 +1693,7 @@ cells[&quot;@ ?&quot;]
 
 # output
 
-KeySet for a Dict{AbstractString, AbstractVector{&lt;:AbstractString}} with 4 entries. Keys:
+Set{String} with 4 elements:
   &quot;gene&quot;
   &quot;experiment&quot;
   &quot;donor&quot;
@@ -1712,7 +1712,7 @@ cells[&quot;@ gene : ?&quot;]
 
 # output
 
-KeySet for a Dict{AbstractString, AbstractVector{T} where T&lt;:(Union{Bool, Float32, Float64, Int16, Int32, Int64, Int8, UInt16, UInt32, UInt64, UInt8, S} where S&lt;:AbstractString)} with 1 entry. Keys:
+Set{String} with 1 element:
   &quot;is_lateral&quot;
 </code>
 </pre>
@@ -1728,7 +1728,7 @@ cells[&quot;@ cell @ gene :: ?&quot;]
 
 # output
 
-Set{AbstractString} with 1 element:
+Set{String} with 1 element:
   &quot;UMIs&quot;
 </code>
 </pre>
@@ -10352,7 +10352,7 @@ MPP         │   0.00438723   0.000118797  …   0.000103007   0.000317991
     daf::DafReader,
     query::QueryString;
     [cache::Bool = true]
-)::Union{AbstractSet{&lt;:AbstractString}, StorageScalar, NamedVector, NamedMatrix}
+)::Union{Set{String}, StorageScalar, NamedVector, NamedMatrix}
 
 query |&gt; get_query(
     daf::DafReader;
@@ -10724,7 +10724,9 @@ query |&gt; get_query(
 </li>
 <li>Integers are assumed to be 
 <code>Int64
-</code>.
+</code>, or 
+<code>UInt64
+</code> if they are too large for it.
 </li>
 <li>Floating point numbers are assumed to be 
 <code>Float64

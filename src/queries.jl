@@ -74,6 +74,7 @@ import ..Formats.CacheKey
 import ..Formats.CachedQuery
 import ..Operations.compute_grouped_columns_reduction!
 import ..Operations.is_column_streamable
+import ..Operations.tryparse_integer
 import ..Readers.do_keys_match
 import ..Readers.require_axis
 import ..Readers.require_matrix
@@ -209,25 +210,25 @@ cells["@ experiment"]
 # output
 
 23-element Named SparseArrays.ReadOnly{SubString{StringViews.StringView{Vector{UInt8}}}, 1, Vector{SubString{StringViews.StringView{Vector{UInt8}}}}}
-experiment       │
-─────────────────┼───────────────────
-demux_01_02_21_1 │ "demux_01_02_21_1"
-demux_01_02_21_2 │ "demux_01_02_21_2"
-demux_01_03_21_1 │ "demux_01_03_21_1"
-demux_04_01_21_1 │ "demux_04_01_21_1"
-demux_04_01_21_2 │ "demux_04_01_21_2"
-demux_07_03_21_1 │ "demux_07_03_21_1"
-demux_07_03_21_2 │ "demux_07_03_21_2"
-demux_07_12_20_1 │ "demux_07_12_20_1"
-⋮                                   ⋮
-demux_21_02_21_1 │ "demux_21_02_21_1"
-demux_21_02_21_2 │ "demux_21_02_21_2"
-demux_21_12_20_1 │ "demux_21_12_20_1"
-demux_21_12_20_2 │ "demux_21_12_20_2"
-demux_22_02_21_1 │ "demux_22_02_21_1"
-demux_22_02_21_2 │ "demux_22_02_21_2"
-demux_28_12_20_1 │ "demux_28_12_20_1"
-demux_28_12_20_2 │ "demux_28_12_20_2"
+experiment       \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+demux_01_02_21_1 \u2502 "demux_01_02_21_1"
+demux_01_02_21_2 \u2502 "demux_01_02_21_2"
+demux_01_03_21_1 \u2502 "demux_01_03_21_1"
+demux_04_01_21_1 \u2502 "demux_04_01_21_1"
+demux_04_01_21_2 \u2502 "demux_04_01_21_2"
+demux_07_03_21_1 \u2502 "demux_07_03_21_1"
+demux_07_03_21_2 \u2502 "demux_07_03_21_2"
+demux_07_12_20_1 \u2502 "demux_07_12_20_1"
+\u22ee                                   \u22ee
+demux_21_02_21_1 \u2502 "demux_21_02_21_1"
+demux_21_02_21_2 \u2502 "demux_21_02_21_2"
+demux_21_12_20_1 \u2502 "demux_21_12_20_1"
+demux_21_12_20_2 \u2502 "demux_21_12_20_2"
+demux_22_02_21_1 \u2502 "demux_22_02_21_1"
+demux_22_02_21_2 \u2502 "demux_22_02_21_2"
+demux_28_12_20_1 \u2502 "demux_28_12_20_1"
+demux_28_12_20_2 \u2502 "demux_28_12_20_2"
 ```
 
   - Applying a mask to an axis (...axis... `[` ...mask... `]`) - see [`VECTOR_MASK`](@ref).
@@ -272,25 +273,25 @@ cells["@ gene [ ! is_lateral ]"]
 # output
 
 245-element Named Vector{SubString{StringViews.StringView{Vector{UInt8}}}}
-gene       │
-───────────┼────────────
-ENO1       │      "ENO1"
-PRDM2      │     "PRDM2"
-HP1BP3     │    "HP1BP3"
-HNRNPR     │    "HNRNPR"
-RSRP1      │     "RSRP1"
-KHDRBS1    │   "KHDRBS1"
-THRAP3     │    "THRAP3"
-SMAP2      │     "SMAP2"
-⋮                      ⋮
-MYADM      │     "MYADM"
-DDT        │       "DDT"
-UQCR10     │    "UQCR10"
-EIF3L      │     "EIF3L"
-TNRC6B     │    "TNRC6B"
-TNFRSF13C  │ "TNFRSF13C"
-SOD1       │      "SOD1"
-ATP5PO     │    "ATP5PO"
+gene       \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+ENO1       \u2502      "ENO1"
+PRDM2      \u2502     "PRDM2"
+HP1BP3     \u2502    "HP1BP3"
+HNRNPR     \u2502    "HNRNPR"
+RSRP1      \u2502     "RSRP1"
+KHDRBS1    \u2502   "KHDRBS1"
+THRAP3     \u2502    "THRAP3"
+SMAP2      \u2502     "SMAP2"
+\u22ee                      \u22ee
+MYADM      \u2502     "MYADM"
+DDT        \u2502       "DDT"
+UQCR10     \u2502    "UQCR10"
+EIF3L      \u2502     "EIF3L"
+TNRC6B     \u2502    "TNRC6B"
+TNFRSF13C  \u2502 "TNFRSF13C"
+SOD1       \u2502      "SOD1"
+ATP5PO     \u2502    "ATP5PO"
 ```
 
 [**Syntax diagram:**](assets/vector_mask_lookup.svg)
@@ -311,25 +312,25 @@ cells["@ donor [ age > 60 & sex = male ]"]
 # output
 
 29-element Named Vector{SubString{StringViews.StringView{Vector{UInt8}}}}
-donor  │
-───────┼───────
-N16    │  "N16"
-N17    │  "N17"
-N59    │  "N59"
-N86    │  "N86"
-N88    │  "N88"
-N91    │  "N91"
-N92    │  "N92"
-N95    │  "N95"
-⋮             ⋮
-N163   │ "N163"
-N164   │ "N164"
-N169   │ "N169"
-N172   │ "N172"
-N174   │ "N174"
-N175   │ "N175"
-N179   │ "N179"
-N181   │ "N181"
+donor  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+N16    \u2502  "N16"
+N17    \u2502  "N17"
+N59    \u2502  "N59"
+N86    \u2502  "N86"
+N88    \u2502  "N88"
+N91    \u2502  "N91"
+N92    \u2502  "N92"
+N95    \u2502  "N95"
+\u22ee             \u22ee
+N163   \u2502 "N163"
+N164   \u2502 "N164"
+N169   \u2502 "N169"
+N172   \u2502 "N172"
+N174   \u2502 "N174"
+N175   \u2502 "N175"
+N179   \u2502 "N179"
+N181   \u2502 "N181"
 ```
 
 [**Syntax diagram:**](assets/vector_mask_operation.svg)
@@ -350,15 +351,15 @@ metacells["@ metacell : type"]
 # output
 
 7-element Named SparseArrays.ReadOnly{String, 1, Vector{String}}
-metacell  │
-──────────┼───────────
-M1671.28  │      "MPP"
-M2357.20  │      "MPP"
-M2169.56  │ "MEBEMP-L"
-M2576.86  │ "MEBEMP-E"
-M1440.15  │      "MPP"
-M756.63   │ "MEBEMP-E"
-M412.08   │ "memory-B"
+metacell  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+M1671.28  \u2502      "MPP"
+M2357.20  \u2502      "MPP"
+M2169.56  \u2502 "MEBEMP-L"
+M2576.86  \u2502 "MEBEMP-E"
+M1440.15  \u2502      "MPP"
+M756.63   \u2502 "MEBEMP-E"
+M412.08   \u2502 "memory-B"
 ```
 
 This can be further embellished:
@@ -373,25 +374,25 @@ metacells["@ gene :: fraction @ metacell = M412.08"]
 # output
 
 683-element Named Vector{Float32}
-gene         │
-─────────────┼────────────
-RPL22        │  0.00373581
-PARK7        │  6.50531f-5
-ENO1         │  4.22228f-5
-PRDM2        │ 0.000151486
-HP1BP3       │  0.00012099
-CDC42        │ 0.000176377
-HNRNPR       │   6.7083f-5
-RPL11        │   0.0124251
-⋮                        ⋮
-NRIP1        │  2.79487f-5
-ATP5PF       │  8.22312f-5
-CCT8         │  4.13243f-5
-SOD1         │ 0.000103708
-SON          │  0.00032361
-ATP5PO       │  9.73498f-5
-TTC3         │ 0.000122469
-HMGN1        │ 0.000160654
+gene         \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+RPL22        \u2502  0.00373581
+PARK7        \u2502  6.50531f-5
+ENO1         \u2502  4.22228f-5
+PRDM2        \u2502 0.000151486
+HP1BP3       \u2502  0.00012099
+CDC42        \u2502 0.000176377
+HNRNPR       \u2502   6.7083f-5
+RPL11        \u2502   0.0124251
+\u22ee                        \u22ee
+NRIP1        \u2502  2.79487f-5
+ATP5PF       \u2502  8.22312f-5
+CCT8         \u2502  4.13243f-5
+SOD1         \u2502 0.000103708
+SON          \u2502  0.00032361
+ATP5PO       \u2502  9.73498f-5
+TTC3         \u2502 0.000122469
+HMGN1        \u2502 0.000160654
 ```
 
   - Looking up a square matrix property, and slicing a column based on an explicit entry of the (column) axis of the
@@ -405,15 +406,15 @@ metacells["@ metacell :: edge_weight @| M412.08"]
 # output
 
 7-element Named Vector{Float32}
-metacell  │
-──────────┼────
-M1671.28  │ 0.0
-M2357.20  │ 0.0
-M2169.56  │ 0.0
-M2576.86  │ 0.0
-M1440.15  │ 0.5
-M756.63   │ 0.1
-M412.08   │ 0.0
+metacell  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500
+M1671.28  \u2502 0.0
+M2357.20  \u2502 0.0
+M2169.56  \u2502 0.0
+M2576.86  \u2502 0.0
+M1440.15  \u2502 0.5
+M756.63   \u2502 0.1
+M412.08   \u2502 0.0
 ```
 
   - Looking up a square matrix property, and slicing a row based on an explicit entry of the (column) axis of the
@@ -427,15 +428,15 @@ metacells["@ metacell :: edge_weight @- M412.08"]
 # output
 
 7-element Named Vector{Float32}
-metacell  │
-──────────┼────
-M1671.28  │ 0.0
-M2357.20  │ 0.0
-M2169.56  │ 0.1
-M2576.86  │ 0.0
-M1440.15  │ 0.0
-M756.63   │ 0.9
-M412.08   │ 0.0
+metacell  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500
+M1671.28  \u2502 0.0
+M2357.20  \u2502 0.0
+M2169.56  \u2502 0.1
+M2576.86  \u2502 0.0
+M1440.15  \u2502 0.0
+M756.63   \u2502 0.9
+M412.08   \u2502 0.0
 ```
 
 In all of these, the lookup operation (`:`, `::`) can be followed by `|| default-value` to specify a value to use if the
@@ -471,15 +472,15 @@ metacells["@ metacell : type : color"]
 # output
 
 7-element Named Vector{String}
-metacell  │
-──────────┼────────────
-M1671.28  │      "gold"
-M2357.20  │      "gold"
-M2169.56  │      "plum"
-M2576.86  │   "#eebb6e"
-M1440.15  │      "gold"
-M756.63   │   "#eebb6e"
-M412.08   │ "steelblue"
+metacell  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+M1671.28  \u2502      "gold"
+M2357.20  \u2502      "gold"
+M2169.56  \u2502      "plum"
+M2576.86  \u2502   "#eebb6e"
+M1440.15  \u2502      "gold"
+M756.63   \u2502   "#eebb6e"
+M412.08   \u2502 "steelblue"
 ```
 
   - Applying some operation to a vector we looked up (...vector... `% Eltwise ...`).
@@ -491,25 +492,25 @@ cells["@ donor : age % Clamp min 40 max 60 type Int64"]
 # output
 
 95-element Named Vector{Int64}
-donor  │
-───────┼───
-N16    │ 60
-N17    │ 60
-N18    │ 60
-N59    │ 60
-N79    │ 60
-N83    │ 42
-N84    │ 60
-N85    │ 60
-⋮         ⋮
-N176   │ 60
-N177   │ 58
-N178   │ 40
-N179   │ 60
-N181   │ 60
-N182   │ 60
-N183   │ 60
-N184   │ 60
+donor  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500
+N16    \u2502 60
+N17    \u2502 60
+N18    \u2502 60
+N59    \u2502 60
+N79    \u2502 60
+N83    \u2502 42
+N84    \u2502 60
+N85    \u2502 60
+\u22ee         \u22ee
+N176   \u2502 60
+N177   \u2502 58
+N178   \u2502 40
+N179   \u2502 60
+N181   \u2502 60
+N182   \u2502 60
+N183   \u2502 60
+N184   \u2502 60
 ```
 
   - Comparing the values in the vector with some constant (...vector... `> value`).
@@ -521,25 +522,25 @@ cells["@ donor : age > 60"]
 # output
 
 95-element Named Vector{Bool}
-donor  │
-───────┼──────
-N16    │  true
-N17    │  true
-N18    │  true
-N59    │  true
-N79    │  true
-N83    │ false
-N84    │  true
-N85    │  true
-⋮            ⋮
-N176   │  true
-N177   │ false
-N178   │ false
-N179   │  true
-N181   │  true
-N182   │  true
-N183   │  true
-N184   │  true
+donor  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500
+N16    \u2502  true
+N17    \u2502  true
+N18    \u2502  true
+N59    \u2502  true
+N79    \u2502  true
+N83    \u2502 false
+N84    \u2502  true
+N85    \u2502  true
+\u22ee            \u22ee
+N176   \u2502  true
+N177   \u2502 false
+N178   \u2502 false
+N179   \u2502  true
+N181   \u2502  true
+N182   \u2502  true
+N183   \u2502  true
+N184   \u2502  true
 ```
 
   - Grouping the vector values by something and reducing each group to a single value
@@ -571,15 +572,15 @@ metacells["@ metacell : type =@ : color"]
 # output
 
 7-element Named Vector{String}
-metacell  │
-──────────┼────────────
-M1671.28  │      "gold"
-M2357.20  │      "gold"
-M2169.56  │      "plum"
-M2576.86  │   "#eebb6e"
-M1440.15  │      "gold"
-M756.63   │   "#eebb6e"
-M412.08   │ "steelblue"
+metacell  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+M1671.28  \u2502      "gold"
+M2357.20  \u2502      "gold"
+M2169.56  \u2502      "plum"
+M2576.86  \u2502   "#eebb6e"
+M1440.15  \u2502      "gold"
+M756.63   \u2502   "#eebb6e"
+M412.08   \u2502 "steelblue"
 ```
 
 ```jldoctest
@@ -589,15 +590,15 @@ metacells["@ metacell : type =@ type : color"]
 # output
 
 7-element Named Vector{String}
-metacell  │
-──────────┼────────────
-M1671.28  │      "gold"
-M2357.20  │      "gold"
-M2169.56  │      "plum"
-M2576.86  │   "#eebb6e"
-M1440.15  │      "gold"
-M756.63   │   "#eebb6e"
-M412.08   │ "steelblue"
+metacell  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+M1671.28  \u2502      "gold"
+M2357.20  \u2502      "gold"
+M2169.56  \u2502      "plum"
+M2576.86  \u2502   "#eebb6e"
+M1440.15  \u2502      "gold"
+M756.63   \u2502   "#eebb6e"
+M412.08   \u2502 "steelblue"
 ```
 
 [**Syntax diagram:**](assets/vector_as_axis.svg)
@@ -621,12 +622,12 @@ chain["@ cell : donor : age / metacell ?? : type >> Mean"]
 # output
 
 4-element Named Vector{Float32}
-A        │
-─────────┼────────
-MEBEMP-E │ 63.9767
-MEBEMP-L │ 63.9524
-MPP      │  64.238
-memory-B │ 62.3077
+A        \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+MEBEMP-E \u2502 63.9767
+MEBEMP-L \u2502 63.9524
+MPP      \u2502  64.238
+memory-B \u2502 62.3077
 ```
 
 By default the result vector is sorted by the group value (this is also used as the name in the result `NamedArray`).
@@ -643,12 +644,12 @@ chain["@ cell [ metacell ?? : type != memory-B ] : donor : age / metacell : type
 # output
 
 4-element Named Vector{Float32}
-type     │
-─────────┼────────
-memory-B │     0.0
-MEBEMP-E │ 63.9767
-MEBEMP-L │ 63.9524
-MPP      │  64.238
+type     \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+memory-B \u2502     0.0
+MEBEMP-E \u2502 63.9767
+MEBEMP-L \u2502 63.9524
+MPP      \u2502  64.238
 ```
 
 [**Syntax diagram:**](assets/vector_group.svg)
@@ -670,15 +671,15 @@ metacells["@ metacell @ gene :: fraction >| Max"]
 # output
 
 7-element Named Vector{Float32}
-metacell  │
-──────────┼──────────
-M1671.28  │  0.023321
-M2357.20  │ 0.0233425
-M2169.56  │ 0.0219235
-M2576.86  │ 0.0236719
-M1440.15  │ 0.0227677
-M756.63   │ 0.0249121
-M412.08   │ 0.0284936
+metacell  \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+M1671.28  \u2502  0.023321
+M2357.20  \u2502 0.0233425
+M2169.56  \u2502 0.0219235
+M2576.86  \u2502 0.0236719
+M1440.15  \u2502 0.0227677
+M756.63   \u2502 0.0249121
+M412.08   \u2502 0.0284936
 ```
 
   - Reduce each column into a single value, resulting in an entry for each row of the matrix
@@ -691,25 +692,25 @@ metacells["@ metacell @ gene :: fraction >- Max"]
 # output
 
 683-element Named Vector{Float32}
-gene         │
-─────────────┼────────────
-RPL22        │  0.00474096
-PARK7        │ 0.000154199
-ENO1         │ 0.000533887
-PRDM2        │ 0.000151486
-HP1BP3       │ 0.000248206
-CDC42        │ 0.000207847
-HNRNPR       │ 0.000129013
-RPL11        │   0.0124251
-⋮                        ⋮
-NRIP1        │ 0.000361428
-ATP5PF       │ 0.000170554
-CCT8         │ 0.000142851
-SOD1         │ 0.000177344
-SON          │  0.00032361
-ATP5PO       │  0.00018833
-TTC3         │ 0.000144736
-HMGN1        │ 0.000415481
+gene         \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+RPL22        \u2502  0.00474096
+PARK7        \u2502 0.000154199
+ENO1         \u2502 0.000533887
+PRDM2        \u2502 0.000151486
+HP1BP3       \u2502 0.000248206
+CDC42        \u2502 0.000207847
+HNRNPR       \u2502 0.000129013
+RPL11        \u2502   0.0124251
+\u22ee                        \u22ee
+NRIP1        \u2502 0.000361428
+ATP5PF       \u2502 0.000170554
+CCT8         \u2502 0.000142851
+SOD1         \u2502 0.000177344
+SON          \u2502  0.00032361
+ATP5PO       \u2502  0.00018833
+TTC3         \u2502 0.000144736
+HMGN1        \u2502 0.000415481
 ```
 
 [**Syntax diagram:**](assets/vector_from_matrix.svg)
@@ -731,26 +732,26 @@ cells["@ cell @ gene :: UMIs"]
 
 # output
 
-856×683 Named SparseArrays.ReadOnly{UInt8, 2, Matrix{UInt8}}
-                        cell ╲ gene │        RPL22  …         HMGN1
-────────────────────────────────────┼──────────────────────────────
-demux_07_12_20_1_AACAAGATCCATTTCA-1 │         0x0c  …          0x02
-demux_07_12_20_1_AACGAAAGTCCAATCA-1 │         0x08             0x01
-demux_07_12_20_1_AAGACAAAGTTCCGTA-1 │         0x03             0x03
-demux_07_12_20_1_AGACTCATCTATTGTC-1 │         0x08             0x01
-demux_07_12_20_1_AGATAGACATTCCTCG-1 │         0x08             0x00
-demux_07_12_20_1_ATCGTAGTCCAGTGCG-1 │         0x0e             0x02
-demux_07_12_20_1_CACAGGCGTCCTACAA-1 │         0x0b             0x03
-demux_07_12_20_1_CCTACGTAGCCAACCC-1 │         0x03             0x01
-⋮                                                ⋮  ⋱             ⋮
-demux_11_04_21_2_GGGTCACCACCACATA-1 │         0x05             0x03
-demux_11_04_21_2_TACAACGGTTACACAC-1 │         0x01             0x00
-demux_11_04_21_2_TAGAGTCAGAACGCGT-1 │         0x09             0x00
-demux_11_04_21_2_TGATGCAAGGCCTGCT-1 │         0x07             0x00
-demux_11_04_21_2_TGCCGAGAGTCGCGAA-1 │         0x01             0x00
-demux_11_04_21_2_TGCTGAAAGCCGCACT-1 │         0x01             0x03
-demux_11_04_21_2_TTCAGGACAGGAATAT-1 │         0x06             0x00
-demux_11_04_21_2_TTTAGTCGTCTAGTGT-1 │         0x06  …          0x00
+856\u00d7683 Named SparseArrays.ReadOnly{UInt8, 2, Matrix{UInt8}}
+                        cell \u2572 gene \u2502        RPL22  \u2026         HMGN1
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+demux_07_12_20_1_AACAAGATCCATTTCA-1 \u2502         0x0c  \u2026          0x02
+demux_07_12_20_1_AACGAAAGTCCAATCA-1 \u2502         0x08             0x01
+demux_07_12_20_1_AAGACAAAGTTCCGTA-1 \u2502         0x03             0x03
+demux_07_12_20_1_AGACTCATCTATTGTC-1 \u2502         0x08             0x01
+demux_07_12_20_1_AGATAGACATTCCTCG-1 \u2502         0x08             0x00
+demux_07_12_20_1_ATCGTAGTCCAGTGCG-1 \u2502         0x0e             0x02
+demux_07_12_20_1_CACAGGCGTCCTACAA-1 \u2502         0x0b             0x03
+demux_07_12_20_1_CCTACGTAGCCAACCC-1 \u2502         0x03             0x01
+\u22ee                                                \u22ee  \u22f1             \u22ee
+demux_11_04_21_2_GGGTCACCACCACATA-1 \u2502         0x05             0x03
+demux_11_04_21_2_TACAACGGTTACACAC-1 \u2502         0x01             0x00
+demux_11_04_21_2_TAGAGTCAGAACGCGT-1 \u2502         0x09             0x00
+demux_11_04_21_2_TGATGCAAGGCCTGCT-1 \u2502         0x07             0x00
+demux_11_04_21_2_TGCCGAGAGTCGCGAA-1 \u2502         0x01             0x00
+demux_11_04_21_2_TGCTGAAAGCCGCACT-1 \u2502         0x01             0x03
+demux_11_04_21_2_TTCAGGACAGGAATAT-1 \u2502         0x06             0x00
+demux_11_04_21_2_TTTAGTCGTCTAGTGT-1 \u2502         0x06  \u2026          0x00
 ```
 
   - Given a vector of values, lookup another vector of the same size and generate a matrix of the number of times each
@@ -776,26 +777,26 @@ cells["@ cell : experiment * donor : sex"]
 
 # output
 
-23×2 Named Matrix{UInt16}
-           A ╲ B │ female    male
-─────────────────┼───────────────
-demux_01_02_21_1 │ 0x0017  0x000e
-demux_01_02_21_2 │ 0x000a  0x001a
-demux_01_03_21_1 │ 0x0012  0x001b
-demux_04_01_21_1 │ 0x0013  0x0016
-demux_04_01_21_2 │ 0x0006  0x0012
-demux_07_03_21_1 │ 0x000a  0x0016
-demux_07_03_21_2 │ 0x000d  0x001b
-demux_07_12_20_1 │ 0x0006  0x0011
-⋮                       ⋮       ⋮
-demux_21_02_21_1 │ 0x0012  0x0005
-demux_21_02_21_2 │ 0x0009  0x002a
-demux_21_12_20_1 │ 0x001e  0x0005
-demux_21_12_20_2 │ 0x0000  0x0026
-demux_22_02_21_1 │ 0x0012  0x0009
-demux_22_02_21_2 │ 0x001c  0x0013
-demux_28_12_20_1 │ 0x0018  0x0022
-demux_28_12_20_2 │ 0x003f  0x0009
+23\u00d72 Named Matrix{UInt16}
+           A \u2572 B \u2502 female    male
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+demux_01_02_21_1 \u2502 0x0017  0x000e
+demux_01_02_21_2 \u2502 0x000a  0x001a
+demux_01_03_21_1 \u2502 0x0012  0x001b
+demux_04_01_21_1 \u2502 0x0013  0x0016
+demux_04_01_21_2 \u2502 0x0006  0x0012
+demux_07_03_21_1 \u2502 0x000a  0x0016
+demux_07_03_21_2 \u2502 0x000d  0x001b
+demux_07_12_20_1 \u2502 0x0006  0x0011
+\u22ee                       \u22ee       \u22ee
+demux_21_02_21_1 \u2502 0x0012  0x0005
+demux_21_02_21_2 \u2502 0x0009  0x002a
+demux_21_12_20_1 \u2502 0x001e  0x0005
+demux_21_12_20_2 \u2502 0x0000  0x0026
+demux_22_02_21_1 \u2502 0x0012  0x0009
+demux_22_02_21_2 \u2502 0x001c  0x0013
+demux_28_12_20_1 \u2502 0x0018  0x0022
+demux_28_12_20_2 \u2502 0x003f  0x0009
 ```
 
 By default, the matrix rows and columns are sorted by the unique values. Explicitly specifying [`VECTOR_AS_AXIS`](@ref)
@@ -808,26 +809,26 @@ cells["@ cell : experiment =@ * donor : sex"]
 
 # output
 
-23×2 Named Matrix{UInt16}
-  experiment ╲ B │ female    male
-─────────────────┼───────────────
-demux_01_02_21_1 │ 0x0017  0x000e
-demux_01_02_21_2 │ 0x000a  0x001a
-demux_01_03_21_1 │ 0x0012  0x001b
-demux_04_01_21_1 │ 0x0013  0x0016
-demux_04_01_21_2 │ 0x0006  0x0012
-demux_07_03_21_1 │ 0x000a  0x0016
-demux_07_03_21_2 │ 0x000d  0x001b
-demux_07_12_20_1 │ 0x0006  0x0011
-⋮                       ⋮       ⋮
-demux_21_02_21_1 │ 0x0012  0x0005
-demux_21_02_21_2 │ 0x0009  0x002a
-demux_21_12_20_1 │ 0x001e  0x0005
-demux_21_12_20_2 │ 0x0000  0x0026
-demux_22_02_21_1 │ 0x0012  0x0009
-demux_22_02_21_2 │ 0x001c  0x0013
-demux_28_12_20_1 │ 0x0018  0x0022
-demux_28_12_20_2 │ 0x003f  0x0009
+23\u00d72 Named Matrix{UInt16}
+  experiment \u2572 B \u2502 female    male
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+demux_01_02_21_1 \u2502 0x0017  0x000e
+demux_01_02_21_2 \u2502 0x000a  0x001a
+demux_01_03_21_1 \u2502 0x0012  0x001b
+demux_04_01_21_1 \u2502 0x0013  0x0016
+demux_04_01_21_2 \u2502 0x0006  0x0012
+demux_07_03_21_1 \u2502 0x000a  0x0016
+demux_07_03_21_2 \u2502 0x000d  0x001b
+demux_07_12_20_1 \u2502 0x0006  0x0011
+\u22ee                       \u22ee       \u22ee
+demux_21_02_21_1 \u2502 0x0012  0x0005
+demux_21_02_21_2 \u2502 0x0009  0x002a
+demux_21_12_20_1 \u2502 0x001e  0x0005
+demux_21_12_20_2 \u2502 0x0000  0x0026
+demux_22_02_21_1 \u2502 0x0012  0x0009
+demux_22_02_21_2 \u2502 0x001c  0x0013
+demux_28_12_20_1 \u2502 0x0018  0x0022
+demux_28_12_20_2 \u2502 0x003f  0x0009
 ```
 
 [**Syntax diagram:**](assets/matrix_count.svg)
@@ -852,16 +853,16 @@ metacells["@ metacell @ gene :: fraction % Log base 2 eps 1e-5"]
 
 # output
 
-7×683 Named Matrix{Float32}
-metacell ╲ gene │        RPL22         PARK7  …          TTC3         HMGN1
-────────────────┼──────────────────────────────────────────────────────────
-M1671.28        │     -7.80014      -13.3582  …      -13.0011      -11.4571
-M2357.20        │     -7.91664      -12.5723          -13.009      -11.7136
-M2169.56        │     -7.71757      -13.0192         -13.0406      -11.1986
-M2576.86        │      -7.8198      -12.8843         -12.6579      -11.5767
-M1440.15        │     -7.77472      -12.9433         -13.3506      -11.5629
-M756.63         │     -7.84368      -13.0487          -13.148      -11.8308
-M412.08         │     -8.06051      -13.7017  …      -12.8821      -12.5166
+7\u00d7683 Named Matrix{Float32}
+metacell \u2572 gene \u2502        RPL22         PARK7  \u2026          TTC3         HMGN1
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+M1671.28        \u2502     -7.80014      -13.3582  \u2026      -13.0011      -11.4571
+M2357.20        \u2502     -7.91664      -12.5723          -13.009      -11.7136
+M2169.56        \u2502     -7.71757      -13.0192         -13.0406      -11.1986
+M2576.86        \u2502      -7.8198      -12.8843         -12.6579      -11.5767
+M1440.15        \u2502     -7.77472      -12.9433         -13.3506      -11.5629
+M756.63         \u2502     -7.84368      -13.0487          -13.148      -11.8308
+M412.08         \u2502     -8.06051      -13.7017  \u2026      -12.8821      -12.5166
 ```
 
   - Grouping the matrix rows or columns by something and reducing each group to a single one
@@ -888,13 +889,13 @@ metacells["@ metacell @ gene :: fraction -/ type >- Mean"]
 
 # output
 
-4×683 Named Matrix{Float32}
-A ╲ gene │        RPL22         PARK7  …          TTC3         HMGN1
-─────────┼──────────────────────────────────────────────────────────
-MEBEMP-E │   0.00437961   0.000115139  …   0.000122451   0.000290955
-MEBEMP-L │   0.00474096   0.000110458      0.000108683   0.000415481
-MPP      │   0.00438723   0.000118797      0.000103007   0.000317991
-memory-B │   0.00373581    6.50531f-5  …   0.000122469   0.000160654
+4\u00d7683 Named Matrix{Float32}
+A \u2572 gene \u2502        RPL22         PARK7  \u2026          TTC3         HMGN1
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+MEBEMP-E \u2502   0.00437961   0.000115139  \u2026   0.000122451   0.000290955
+MEBEMP-L \u2502   0.00474096   0.000110458      0.000108683   0.000415481
+MPP      \u2502   0.00438723   0.000118797      0.000103007   0.000317991
+memory-B \u2502   0.00373581    6.50531f-5  \u2026   0.000122469   0.000160654
 ```
 
 By default groups are sorted by their unique values. Explicitly specifying [`VECTOR_AS_AXIS`](@ref) for the group
@@ -911,13 +912,13 @@ metacells["@ metacell @ gene :: fraction -/ type =@ >- Mean"]
 
 # output
 
-4×683 Named Matrix{Float32}
-type ╲ gene │        RPL22         PARK7  …          TTC3         HMGN1
-────────────┼──────────────────────────────────────────────────────────
-memory-B    │   0.00373581    6.50531f-5  …   0.000122469   0.000160654
-MEBEMP-E    │   0.00437961   0.000115139      0.000122451   0.000290955
-MEBEMP-L    │   0.00474096   0.000110458      0.000108683   0.000415481
-MPP         │   0.00438723   0.000118797  …   0.000103007   0.000317991
+4\u00d7683 Named Matrix{Float32}
+type \u2572 gene \u2502        RPL22         PARK7  \u2026          TTC3         HMGN1
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+memory-B    \u2502   0.00373581    6.50531f-5  \u2026   0.000122469   0.000160654
+MEBEMP-E    \u2502   0.00437961   0.000115139      0.000122451   0.000290955
+MEBEMP-L    \u2502   0.00474096   0.000110458      0.000108683   0.000415481
+MPP         \u2502   0.00438723   0.000118797  \u2026   0.000103007   0.000317991
 ```
 
 If some axis entries do not have any values associated with them, then the reduction will fail (e.g. "mean of an
@@ -990,49 +991,49 @@ This allows us to provide a list of operators with a coherent function for each:
 
 ## Query Operators
 
-| Operator | Implementation               | Description                                                                                     |
-|:-------- |:----------------------------:|:----------------------------------------------------------------------------------------------- |
-| `@`      | [`Axis`](@ref)               | Specify an axis, e.g. for looking up a vector or matrix property.                               |
-| `=@`     | [`AsAxis`](@ref)             | Specify that values are axis entries, e.g. for looking up another vector or matrix property.    |
-| `@❘`     | [`SquareColumnIs`](@ref)     | Specify which column to slice from a square matrix.                                             |
-| `@-`     | [`SquareRowIs`](@ref)        | Specify which row to slice from a square matrix.                                                |
-| `/`      | [`GroupBy`](@ref)            | Group elements of a vector by values of another vector of the same length.                      |
-| `❘/`     | [`GroupColumnsBy`](@ref)     | Group columns of a matrix by values of a vector with one value per row.                         |
-| `-/`     | [`GroupRowsBy`](@ref)        | Group rows of a matrix by values of a vector with one value per row.                            |
-| `%`      | [`EltwiseOperation`](@ref)   | Specify an element-wise operation to apply to scalar, vector or matrix data.                    |
-| `>>`     | [`ReductionOperation`](@ref) | Specify a reduction operation to convert vector or matrix data to a single scalar value.        |
-| `>❘`     | [`ReduceToColumn`](@ref)     | Specify a reduction operation to convert matrix data to a single column.                        |
-| `>-`     | [`ReduceToRow`](@ref)        | Specify a reduction operation to convert matrix data to a single row.                           |
-| `❘❘`     | [`IfMissing`](@ref)          | Specify a default value to use when looking up a property that doesn't exist,                   |
-|          |                              | or when reducing an empty vector or matrix into a single scalar value.                          |
-| `*`      | [`CountBy`](@ref)            | Count in a matrix the number of times each combination of values from two vectors coincide.     |
-| `?`      | [`Names`](@ref)              | Ask for a set of names of axes or properties that can be used to look up data.                  |
-| `??`     | [`IfNot`](@ref)              | Specify a final value to use when performing chained lookup operations based on an empty value. |
-| `.`      | [`LookupScalar`](@ref)       | Lookup a scalar property.                                                                       |
-| `:`      | [`LookupVector`](@ref)       | Lookup a vector property based on some axis.                                                    |
-| `::`     | [`LookupMatrix`](@ref)       | Lookup a matrix property based on a pair of axes (rows and columns).                            |
-| `<`      | [`IsLess`](@ref)             | Compare less than a value.                                                                      |
-| `<=`     | [`IsLess`](@ref)             | Compare less than or equal to a value.                                                          |
-| `=`      | [`IsEqual`](@ref)            | Compare equal to a value.                                                                       |
-| `!=`     | [`IsNotEqual`](@ref)         | Compare not equal to a value.                                                                   |
-| `>=`     | [`IsLess`](@ref)             | Compare greater than or equal to a value.                                                       |
-| `>`      | [`IsLess`](@ref)             | Compare greater than a value.                                                                   |
-| `~`      | [`IsMatch`](@ref)            | Compare by matching to a regular expression.                                                    |
-| `!~`     | [`IsNotMatch`](@ref)         | Compare by not matching to a regular expression.                                                |
-| `[`      | [`BeginMask`](@ref)          | Begin computing a mask on an axis.                                                              |
-| `[ !`    | [`BeginNegatedMask`](@ref)   | Begin computing a mask on an axis, negating it.                                                 |
-| `]`      | [`EndMask`](@ref)            | Complete computing a mask on an axis.                                                           |
-| `&`      | [`AndMask`](@ref)            | Merge masks by AND Boolean operation.                                                           |
-| `& !`    | [`AndNegatedMask`](@ref)     | Merge masks by AND NOT Boolean operation.                                                       |
-| `❘`      | [`OrMask`](@ref)             | Merge masks by OR Boolean operation.                                                            |
-| `❘ !`    | [`OrNegatedMask`](@ref)      | Merge masks by OR NOT Boolean operation.                                                        |
-| `^`      | [`XorMask`](@ref)            | Merge masks by XOR Boolean operation.                                                           |
-| `^ !`    | [`XorNegatedMask`](@ref)     | Merge masks by XOR NOT Boolean operation.                                                       |
+| Operator       | Implementation               | Description                                                                                     |
+|:-------------- |:----------------------------:|:----------------------------------------------------------------------------------------------- |
+| `@`            | [`Axis`](@ref)               | Specify an axis, e.g. for looking up a vector or matrix property.                               |
+| `=@`           | [`AsAxis`](@ref)             | Specify that values are axis entries, e.g. for looking up another vector or matrix property.    |
+| `@\u2758`      | [`SquareColumnIs`](@ref)     | Specify which column to slice from a square matrix.                                             |
+| `@-`           | [`SquareRowIs`](@ref)        | Specify which row to slice from a square matrix.                                                |
+| `/`            | [`GroupBy`](@ref)            | Group elements of a vector by values of another vector of the same length.                      |
+| `\u2758/`      | [`GroupColumnsBy`](@ref)     | Group columns of a matrix by values of a vector with one value per row.                         |
+| `-/`           | [`GroupRowsBy`](@ref)        | Group rows of a matrix by values of a vector with one value per row.                            |
+| `%`            | [`EltwiseOperation`](@ref)   | Specify an element-wise operation to apply to scalar, vector or matrix data.                    |
+| `>>`           | [`ReductionOperation`](@ref) | Specify a reduction operation to convert vector or matrix data to a single scalar value.        |
+| `>\u2758`      | [`ReduceToColumn`](@ref)     | Specify a reduction operation to convert matrix data to a single column.                        |
+| `>-`           | [`ReduceToRow`](@ref)        | Specify a reduction operation to convert matrix data to a single row.                           |
+| `\u2758\u2758` | [`IfMissing`](@ref)          | Specify a default value to use when looking up a property that doesn't exist,                   |
+|                |                              | or when reducing an empty vector or matrix into a single scalar value.                          |
+| `*`            | [`CountBy`](@ref)            | Count in a matrix the number of times each combination of values from two vectors coincide.     |
+| `?`            | [`Names`](@ref)              | Ask for a set of names of axes or properties that can be used to look up data.                  |
+| `??`           | [`IfNot`](@ref)              | Specify a final value to use when performing chained lookup operations based on an empty value. |
+| `.`            | [`LookupScalar`](@ref)       | Lookup a scalar property.                                                                       |
+| `:`            | [`LookupVector`](@ref)       | Lookup a vector property based on some axis.                                                    |
+| `::`           | [`LookupMatrix`](@ref)       | Lookup a matrix property based on a pair of axes (rows and columns).                            |
+| `<`            | [`IsLess`](@ref)             | Compare less than a value.                                                                      |
+| `<=`           | [`IsLess`](@ref)             | Compare less than or equal to a value.                                                          |
+| `=`            | [`IsEqual`](@ref)            | Compare equal to a value.                                                                       |
+| `!=`           | [`IsNotEqual`](@ref)         | Compare not equal to a value.                                                                   |
+| `>=`           | [`IsLess`](@ref)             | Compare greater than or equal to a value.                                                       |
+| `>`            | [`IsLess`](@ref)             | Compare greater than a value.                                                                   |
+| `~`            | [`IsMatch`](@ref)            | Compare by matching to a regular expression.                                                    |
+| `!~`           | [`IsNotMatch`](@ref)         | Compare by not matching to a regular expression.                                                |
+| `[`            | [`BeginMask`](@ref)          | Begin computing a mask on an axis.                                                              |
+| `[ !`          | [`BeginNegatedMask`](@ref)   | Begin computing a mask on an axis, negating it.                                                 |
+| `]`            | [`EndMask`](@ref)            | Complete computing a mask on an axis.                                                           |
+| `&`            | [`AndMask`](@ref)            | Merge masks by AND Boolean operation.                                                           |
+| `& !`          | [`AndNegatedMask`](@ref)     | Merge masks by AND NOT Boolean operation.                                                       |
+| `\u2758`       | [`OrMask`](@ref)             | Merge masks by OR Boolean operation.                                                            |
+| `\u2758 !`     | [`OrNegatedMask`](@ref)      | Merge masks by OR NOT Boolean operation.                                                        |
+| `^`            | [`XorMask`](@ref)            | Merge masks by XOR Boolean operation.                                                           |
+| `^ !`          | [`XorNegatedMask`](@ref)     | Merge masks by XOR NOT Boolean operation.                                                       |
 
 !!! note
 
     Due to Julia's Documenter limitations, the ASCII `|` character (`&#124;`, vertical bar) is replaced by the Unicode
-    `❘` character (`&#x2758;`, light vertical bar) in the above table. Sigh.
+    `\u2758` character (`&#x2758;`, light vertical bar) in the above table. Sigh.
 
 ## Query Syntax
 
@@ -1630,7 +1631,7 @@ function error_at_state(query_state::QueryState, message::AbstractString)::Nothi
     @assert query_state_last_offset > query_state_first_offset
 
     indent = repeat(" ", max(0, query_state_first_offset))
-    marker = repeat("▲", max(1, query_state_last_offset - query_state_first_offset))
+    marker = repeat("\u25b2", max(1, query_state_last_offset - query_state_first_offset))
 
     message = chomp(message)
     message *= "\nin the query: $(query_state.query_sequence)\nat location:  $(indent)$(marker)"
@@ -1974,7 +1975,7 @@ end
 Given a string value, guess the typed value it represents:
 
   - `true` and `false` are assumed to be `Bool`.
-  - Integers are assumed to be `Int64`.
+  - Integers are assumed to be `Int64`, or `UInt64` if they are too large for it.
   - Floating point numbers are assumed to be `Float64`, as are `e` and `pi`.
   - Anything else is assumed to be a string.
 
@@ -1988,20 +1989,36 @@ function guess_typed_value(value::AbstractString)::StorageScalar
         end
     end
 
-    try
-        return parse(Int64, value)
-    catch
+    integer_value = tryparse_integer(value)
+    if integer_value !== nothing
+        return integer_value
     end
 
-    try
-        float_value = parse(Float64, value)
-        if isfinite(float_value)
-            return float_value
-        end
-    catch
+    float_value = tryparse(Float64, value)
+    if float_value !== nothing && isfinite(float_value)
+        return float_value
     end
 
     return string(value)
+end
+
+# The number the `text` spells, for comparing with values of the `values_eltype`. For float values, it is of their type,
+# unless it overflows it. Otherwise it is an integer (see `tryparse_integer`), or a `Float64`. Julia compares numbers of
+# different types exactly.
+function parse_comparison_value(text::AbstractString, values_eltype::Type)::StorageReal
+    if values_eltype <: AbstractFloat
+        float_value = tryparse(values_eltype, text)
+        if float_value !== nothing && isfinite(float_value)
+            return float_value
+        end
+    end
+
+    integer_value = tryparse_integer(text)
+    if integer_value !== nothing
+        return integer_value
+    end
+
+    return parse(Float64, text)
 end
 
 function show_computation_operation(
@@ -4321,7 +4338,7 @@ function comparison_value_for(
 
     elseif !is_string_values && is_string_value
         try
-            comparison_value = parse(Float64, comparison_value)  # NOJET
+            comparison_value = parse_comparison_value(comparison_value, eltype(values))  # NOJET
         catch exception
             error_at_state(
                 query_state,
@@ -5842,7 +5859,7 @@ function get_frame(
         columns = FrameColumn[column => LookupVector(column) for column in columns]
     end
 
-    data = Vector{Pair{AbstractString, StorageVector}}()
+    data = Vector{Pair{String, StorageVector}}()
     for frame_column in columns
         @assert frame_column isa FrameColumn "invalid FrameColumn: $(frame_column) :: $(typeof(frame_column))"
         if frame_column isa AbstractString
@@ -5863,7 +5880,7 @@ function get_frame(
                         of the daf data: $(daf.name)
                         """))
         end
-        push!(data, column_name => vector.array)
+        push!(data, String(column_name) => vector.array)
     end
 
     result = DataFrame(data)

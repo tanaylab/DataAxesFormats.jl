@@ -142,7 +142,7 @@ nested_test("queries") do
             @test_throws chomp("""
                                expected: operator
                                in: cell
-                               at: ▲▲▲▲
+                               at: \u25b2\u25b2\u25b2\u25b2
                                """) parse_query("cell")
             return nothing
         end
@@ -151,7 +151,7 @@ nested_test("queries") do
             @test_throws chomp("""
                                expected: value
                                in: >>
-                               at:   ▲
+                               at:   \u25b2
                                """) parse_query(">>")
             return nothing
         end
@@ -160,7 +160,7 @@ nested_test("queries") do
             @test_throws chomp("""
                                expected: value
                                in: >> .
-                               at:    ▲
+                               at:    \u25b2
                                """) parse_query(">> .")
             return nothing
         end
@@ -177,7 +177,7 @@ nested_test("queries") do
                 test_invalid(daf, q". score [ is_first ]", chomp("""
                                                                  invalid operation(s)
                                                                  in the query: . score [ is_first ]
-                                                                 at location:         ▲
+                                                                 at location:         \u25b2
                                                                  """))
                 return nothing
             end
@@ -187,7 +187,7 @@ nested_test("queries") do
             @test_throws chomp("""
                          unknown eltwise operation: Frobulate
                          in: . score % Frobulate
-                         at:           ▲▲▲▲▲▲▲▲▲
+                         at:           \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                          """) parse_query(". score % Frobulate")
         end
 
@@ -196,7 +196,7 @@ nested_test("queries") do
                          the parameter: phase
                          does not exist for the operation: Log
                          in: . score % Log phase 2
-                         at:               ▲▲▲▲▲
+                         at:               \u25b2\u25b2\u25b2\u25b2\u25b2
                          """) parse_query(". score % Log phase 2")
         end
 
@@ -205,7 +205,7 @@ nested_test("queries") do
                          repeated parameter: base
                          for the operation: Log
                          in: . score % Log base pi base e
-                         at:                       ▲▲▲▲
+                         at:                       \u25b2\u25b2\u25b2\u25b2
                          """) parse_query(". score % Log base pi base e")
         end
     end
@@ -315,7 +315,7 @@ nested_test("queries") do
             test_invalid(daf, q"? ?", chomp("""
                                             invalid operation(s)
                                             in the query: ? ?
-                                            at location:  ▲
+                                            at location:  \u25b2
                                             """))
             return nothing
         end
@@ -369,6 +369,11 @@ nested_test("queries") do
                     @test get_result(daf, ". version || 1.0 Float32") == 1.0
                 end
 
+                nested_test("integer") do
+                    @test get_result(daf, ". version || -5") === Int64(-5)
+                    @test get_result(daf, ". version || 18446744073709551615") === typemax(UInt64)
+                end
+
                 nested_test("const") do
                     nested_test("pi") do
                         @test get_result(daf, ". version || pi") == Float64(pi)
@@ -394,7 +399,7 @@ nested_test("queries") do
                                        for the parameter: value
                                        for the operation: ||
                                        in: . version || 1.0 Int32
-                                       at:              ▲▲▲
+                                       at:              \u25b2\u25b2\u25b2
                                        """) daf[". version || 1.0 Int32"]
                 end
             end
@@ -432,7 +437,7 @@ nested_test("queries") do
                     @test_throws chomp("""
                                        no IfMissing value specified for reducing an empty vector
                                        in the query: @ cell [ age < 0 ] : age >> Sum
-                                       at location:                           ▲▲▲▲▲▲
+                                       at location:                           \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                        for the daf data: memory!
                                        """) daf["@ cell [ age < 0 ] : age >> Sum"]
                 end
@@ -443,7 +448,7 @@ nested_test("queries") do
                                        unsupported input type: String
                                        for the reduction operation: Sum
                                        in the query: @ cell : donor >> Sum
-                                       at location:                 ▲▲▲▲▲▲
+                                       at location:                 \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                        for the daf data: memory!
                                        """) daf["@ cell : donor >> Sum"]
                 end
@@ -486,12 +491,14 @@ nested_test("queries") do
                 nested_test("!empty") do
                     set_matrix!(daf, "cell", "gene", "UMIs", [0 1; 2 3])
                     set_vector!(daf, "cell", "age", [1, 2])
-                    @test_throws chomp("""
-                                       no IfMissing value specified for reducing an empty matrix
-                                       in the query: @ cell [ age < 0 ] @ gene :: UMIs >> Sum
-                                       at location:                                    ▲▲▲▲▲▲
-                                       for the daf data: memory!
-                                       """) daf["@ cell [ age < 0 ] @ gene :: UMIs >> Sum"]
+                    @test_throws chomp(
+                        """
+                        no IfMissing value specified for reducing an empty matrix
+                        in the query: @ cell [ age < 0 ] @ gene :: UMIs >> Sum
+                        at location:                                    \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
+                        for the daf data: memory!
+                        """,
+                    ) daf["@ cell [ age < 0 ] @ gene :: UMIs >> Sum"]
                 end
 
                 nested_test("!string") do
@@ -500,7 +507,7 @@ nested_test("queries") do
                                        unsupported input type: String
                                        for the reduction operation: Sum
                                        in the query: @ cell @ gene :: kind >> Sum
-                                       at location:                        ▲▲▲▲▲▲
+                                       at location:                        \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                        for the daf data: memory!
                                        """) daf["@ cell @gene :: kind >> Sum"]
                 end
@@ -519,7 +526,7 @@ nested_test("queries") do
                                    unsupported input type: String
                                    for the eltwise operation: Abs
                                    in the query: . version % Abs
-                                   at location:            ▲▲▲▲▲
+                                   at location:            \u25b2\u25b2\u25b2\u25b2\u25b2
                                    """) daf[". version % Abs"]
             end
         end
@@ -732,14 +739,16 @@ nested_test("queries") do
 
                 nested_test("!missing") do
                     set_vector!(daf, "type", "phase", [0, 1])
-                    @test_throws chomp("""
-                                       error parsing final value: foo
-                                       as type: Int64
-                                       ArgumentError("invalid base 10 digit 'f' in \\"foo\\"")
-                                       in the query: @ metacell : type ?? foo : phase
-                                       at location:                    ▲▲▲▲▲▲▲▲▲▲▲▲▲▲
-                                       for the daf data: memory!
-                                       """) daf["@ metacell : type ?? foo : phase"]
+                    @test_throws chomp(
+                        """
+                        error parsing final value: foo
+                        as type: Int64
+                        ArgumentError("invalid base 10 digit 'f' in \\"foo\\"")
+                        in the query: @ metacell : type ?? foo : phase
+                        at location:                    \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
+                        for the daf data: memory!
+                        """,
+                    ) daf["@ metacell : type ?? foo : phase"]
                 end
             end
         end
@@ -774,7 +783,7 @@ nested_test("queries") do
                         values = rand(100_000, 2)
                         set_matrix!(large_daf, "cell", "gene", "value", values; relayout = false)
                         query = "@ cell @ gene :: value >| Sum"
-                        @test large_daf[query].array ≈ vec(sum(values; dims = 2))
+                        @test isapprox(large_daf[query].array, vec(sum(values; dims = 2)))
                         @test @allocated(large_daf[query]) < 5_000_000
                     end
 
@@ -788,16 +797,20 @@ nested_test("queries") do
                     end
 
                     nested_test("!empty") do
-                        @test_throws chomp("""
-                                           no IfMissing value specified for reducing an empty matrix
-                                           in the query: @ cell [ name = Q ] @ gene :: UMIs >| Sum
-                                           at location:                                     ▲▲▲▲▲▲
-                                           """) daf["@ cell [ name = Q ] @ gene :: UMIs >| Sum"]
-                        @test_throws chomp("""
-                                           no IfMissing value specified for reducing an empty matrix
-                                           in the query: @ cell @ gene [ name = Q ] :: UMIs >| Sum
-                                           at location:                                     ▲▲▲▲▲▲
-                                           """) daf["@ cell @ gene [ name = Q ] :: UMIs >| Sum"]
+                        @test_throws chomp(
+                            """
+                            no IfMissing value specified for reducing an empty matrix
+                            in the query: @ cell [ name = Q ] @ gene :: UMIs >| Sum
+                            at location:                                     \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
+                            """,
+                        ) daf["@ cell [ name = Q ] @ gene :: UMIs >| Sum"]
+                        @test_throws chomp(
+                            """
+                            no IfMissing value specified for reducing an empty matrix
+                            in the query: @ cell @ gene [ name = Q ] :: UMIs >| Sum
+                            at location:                                     \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
+                            """,
+                        ) daf["@ cell @ gene [ name = Q ] :: UMIs >| Sum"]
                     end
 
                     nested_test("!string") do
@@ -806,7 +819,7 @@ nested_test("queries") do
                                            unsupported input type: String
                                            for the reduction operation: Sum
                                            in the query: @ cell @ gene :: kind >| Sum
-                                           at location:                        ▲▲▲▲▲▲
+                                           at location:                        \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                            """) daf["@ cell @ gene :: kind >| Sum"]
                     end
                 end
@@ -827,16 +840,20 @@ nested_test("queries") do
                     end
 
                     nested_test("!empty") do
-                        @test_throws chomp("""
-                                           no IfMissing value specified for reducing an empty matrix
-                                           in the query: @ cell [ name = Q ] @ gene :: UMIs >- Sum
-                                           at location:                                     ▲▲▲▲▲▲
-                                           """) daf["@ cell [ name = Q ] @ gene :: UMIs >- Sum"]
-                        @test_throws chomp("""
-                                           no IfMissing value specified for reducing an empty matrix
-                                           in the query: @ cell @ gene [ name = Q ] :: UMIs >- Sum
-                                           at location:                                     ▲▲▲▲▲▲
-                                           """) daf["@ cell @ gene [ name = Q ] :: UMIs >- Sum"]
+                        @test_throws chomp(
+                            """
+                            no IfMissing value specified for reducing an empty matrix
+                            in the query: @ cell [ name = Q ] @ gene :: UMIs >- Sum
+                            at location:                                     \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
+                            """,
+                        ) daf["@ cell [ name = Q ] @ gene :: UMIs >- Sum"]
+                        @test_throws chomp(
+                            """
+                            no IfMissing value specified for reducing an empty matrix
+                            in the query: @ cell @ gene [ name = Q ] :: UMIs >- Sum
+                            at location:                                     \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
+                            """,
+                        ) daf["@ cell @ gene [ name = Q ] :: UMIs >- Sum"]
                     end
 
                     nested_test("!string") do
@@ -845,7 +862,7 @@ nested_test("queries") do
                                            unsupported input type: String
                                            for the reduction operation: Sum
                                            in the query: @ cell @ gene :: kind >- Sum
-                                           at location:                        ▲▲▲▲▲▲
+                                           at location:                        \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                            """) daf["@ cell @ gene :: kind >- Sum"]
                     end
                 end
@@ -879,7 +896,7 @@ nested_test("queries") do
                                    unsupported input type: String
                                    for the eltwise operation: Abs
                                    in the query: @ cell : type % Abs
-                                   at location:                ▲▲▲▲▲
+                                   at location:                \u25b2\u25b2\u25b2\u25b2\u25b2
                                    """) daf["@ cell : type % Abs"]
             end
         end
@@ -894,7 +911,7 @@ nested_test("queries") do
                                    unsupported vector element type: Float64
                                    for the comparison operation: IsMatch
                                    in the query: @ cell : score ~ \\[UV\\]
-                                   at location:                 ▲▲▲▲▲▲▲▲
+                                   at location:                 \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                    for the daf data: memory!
                                    """) daf[q"@ cell : score ~ \[UV\]"]
             end
@@ -906,7 +923,7 @@ nested_test("queries") do
                     for the comparison operation: IsMatch
                     ErrorException("PCRE compilation error: missing terminating ] for character class at offset 3")
                     in the query: @ cell : type ~ \\[UV
-                    at location:                ▲▲▲▲▲▲
+                    at location:                \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                     for the daf data: memory!
                     """,
                 ) daf[q"@ cell : type ~ \[UV"]
@@ -918,7 +935,7 @@ nested_test("queries") do
                                    for comparison with a vector of type: Float64
                                    ArgumentError("cannot parse \\"U\\" as Float64")
                                    in the query: @ cell : score = U
-                                   at location:                 ▲▲▲
+                                   at location:                 \u25b2\u25b2\u25b2
                                    for the daf data: memory!
                                    """) daf["@ cell : score = U"]
             end
@@ -960,6 +977,33 @@ nested_test("queries") do
             nested_test("!~") do
                 @test get_result(daf, q"@ cell [ type !~ \^\[A-U\] ] : type") == ("cell", ["Y" => "V"])
             end
+
+            nested_test("integer") do
+                set_vector!(daf, "cell", "count", Int64[9_007_199_254_740_992, 9_007_199_254_740_993])
+                @test get_result(daf, "@ cell [ count = 9007199254740993 ] : count") ==
+                      ("cell", ["Y" => 9_007_199_254_740_993])
+                @test get_result(daf, "@ cell [ count < 9007199254740993 ] : count") ==
+                      ("cell", ["X" => 9_007_199_254_740_992])
+            end
+
+            nested_test("unsigned") do
+                set_vector!(daf, "cell", "count", UInt64[typemax(UInt64) - 1, typemax(UInt64)])
+                @test get_result(daf, "@ cell [ count = 18446744073709551615 ] : count") ==
+                      ("cell", ["Y" => typemax(UInt64)])
+            end
+
+            nested_test("fraction") do
+                set_vector!(daf, "cell", "count", Int64[2, 3])
+                @test get_result(daf, "@ cell [ count < 2.5 ] : count") == ("cell", ["X" => 2])
+            end
+
+            nested_test("float32") do
+                set_vector!(daf, "cell", "level", Float32[0.1, 0.2])
+                @test get_result(daf, "@ cell [ level = 0.1 ] : level") == ("cell", ["X" => Float32(0.1)])
+                @test get_result(daf, "@ cell [ level > 0.1 ] : level") == ("cell", ["Y" => Float32(0.2)])
+                @test get_result(daf, "@ cell [ level < 1e40 ] : level") ==
+                      ("cell", ["X" => Float32(0.1), "Y" => Float32(0.2)])
+            end
         end
 
         nested_test("group") do
@@ -983,7 +1027,7 @@ nested_test("queries") do
                                        unsupported input type: String
                                        for the reduction operation: Sum
                                        in the query: @ cell : type / score >> Sum
-                                       at location:                        ▲▲▲▲▲▲
+                                       at location:                        \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                        for the daf data: memory
                                        """) daf["@ cell : type / score >> Sum"]
                 end
@@ -1023,7 +1067,7 @@ nested_test("queries") do
                                        no IfMissing value specified for the unused entry: W
                                        of the axis: type
                                        in the query: @ cell : score / type =@ >> Sum
-                                       at location:                           ▲▲▲▲▲▲
+                                       at location:                           \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                        for the daf data: memory!
                                        """) daf["@ cell : score / type =@ >> Sum"]
                 end
@@ -1199,12 +1243,14 @@ nested_test("queries") do
                     end
 
                     nested_test("!value") do
-                        @test_throws chomp("""
-                                     no IfNot value specified for a matrix lookup
-                                     in the query: @ cell @ gene :: tag ?? : color
-                                     at location:                       ▲▲▲▲▲▲▲▲▲▲
-                                     for the daf data: memory!
-                                     """) daf["@ cell @ gene :: tag ?? : color"]
+                        @test_throws chomp(
+                            """
+                      no IfNot value specified for a matrix lookup
+                      in the query: @ cell @ gene :: tag ?? : color
+                      at location:                       \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
+                      for the daf data: memory!
+                      """,
+                        ) daf["@ cell @ gene :: tag ?? : color"]
                     end
                 end
             end
@@ -1343,7 +1389,7 @@ nested_test("queries") do
                                    unsupported input type: String
                                    for the eltwise operation: Abs
                                    in the query: @ cell @ gene :: level % Abs
-                                   at location:                         ▲▲▲▲▲
+                                   at location:                         \u25b2\u25b2\u25b2\u25b2\u25b2
                                    """) daf["@ cell @gene :: level % Abs"]
             end
         end
@@ -1359,7 +1405,7 @@ nested_test("queries") do
                                    unsupported matrix element type: Int64
                                    for the comparison operation: IsMatch
                                    in the query: @ cell @ gene :: UMIs ~ \\[UV\\]
-                                   at location:                        ▲▲▲▲▲▲▲▲
+                                   at location:                        \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                    for the daf data: memory!
                                    """) daf[q"@ cell @ gene :: UMIs ~ \[UV\]"]
             end
@@ -1371,7 +1417,7 @@ nested_test("queries") do
                     for the comparison operation: IsMatch
                     ErrorException("PCRE compilation error: missing terminating ] for character class at offset 3")
                     in the query: @ cell @ gene :: text ~ \\[UV
-                    at location:                        ▲▲▲▲▲▲
+                    at location:                        \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                     for the daf data: memory!
                     """,
                 ) daf[q"@ cell @ gene :: text ~ \[UV"]
@@ -1383,7 +1429,7 @@ nested_test("queries") do
                                    for comparison with a matrix of type: Int64
                                    ArgumentError("cannot parse \\"U\\" as Float64")
                                    in the query: @ cell @ gene :: UMIs = U
-                                   at location:                        ▲▲▲
+                                   at location:                        \u25b2\u25b2\u25b2
                                    for the daf data: memory!
                                    """) daf["@ cell @ gene :: UMIs = U"]
             end
@@ -1505,7 +1551,7 @@ nested_test("queries") do
                                        unsupported input type: String
                                        for the reduction operation: Sum
                                        in the query: @ gene @ cell :: kind |/ type >| Sum
-                                       at location:                                ▲▲▲▲▲▲
+                                       at location:                                \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                        for the daf data: memory!
                                        """) daf["@ gene @ cell :: kind |/ type >| Sum"]
                 end
@@ -1534,7 +1580,7 @@ nested_test("queries") do
                                                      to type: Int64
                                                      InexactError(:Int64, (Int64, 0.5))
                                                      in the query: @ gene @ cell :: UMIs |/ type =@ >| Sum || 0.5
-                                                     at location:                                   ▲▲▲▲▲▲▲▲▲▲▲▲▲
+                                                     at location:                                   $("\u25b2" ^ 13)
                                                      for the daf data: memory!
                                                  """)) daf["@ gene @ cell :: UMIs |/ type =@ >| Sum || 0.5"]
                     end
@@ -1548,7 +1594,7 @@ nested_test("queries") do
                                   nested task error: no IfMissing value specified for the unused entry: W
                                   of the axis: type
                                   in the query: @ gene @ cell :: UMIs |/ type =@ >| Sum
-                                  at location:                                   ▲▲▲▲▲▲
+                                  at location:                                   \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                               """),
                     ) daf["@ gene @ cell :: UMIs |/ type =@ >| Sum"]
                 end
@@ -1622,7 +1668,7 @@ nested_test("queries") do
                                      to type: Int64
                                      InexactError(:Int64, (Int64, 0.5))
                                      in the query: @ cell @ gene :: UMIs -/ type =@ >- Sum || 0.5
-                                     at location:                                   ▲▲▲▲▲▲▲▲▲▲▲▲▲
+                                     at location:                                   $("\u25b2" ^ 13)
                                      for the daf data: memory!
                                      """) daf["@ cell @ gene :: UMIs -/ type =@ >- Sum || 0.5"]
                     end
@@ -1633,19 +1679,21 @@ nested_test("queries") do
                                        unsupported input type: String
                                        for the reduction operation: Sum
                                        in the query: @ cell @ gene :: kind -/ type >- Sum
-                                       at location:                                ▲▲▲▲▲▲
+                                       at location:                                \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                        for the daf data: memory!
                                        """) daf["@ cell @ gene :: kind -/ type >- Sum"]
                 end
 
                 nested_test("missing") do
-                    @test_throws chomp("""
-                                       no IfMissing value specified for the unused entry: W
-                                       of the axis: type
-                                       in the query: @ cell @ gene :: UMIs -/ type =@ >- Sum
-                                       at location:                                   ▲▲▲▲▲▲
-                                       for the daf data: memory!
-                                       """) daf["@ cell @ gene :: UMIs -/ type =@ >- Sum"]
+                    @test_throws chomp(
+                        """
+                        no IfMissing value specified for the unused entry: W
+                        of the axis: type
+                        in the query: @ cell @ gene :: UMIs -/ type =@ >- Sum
+                        at location:                                   \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
+                        for the daf data: memory!
+                        """,
+                    ) daf["@ cell @ gene :: UMIs -/ type =@ >- Sum"]
                 end
             end
         end
@@ -1704,25 +1752,29 @@ nested_test("queries") do
 
             nested_test("axis") do
                 nested_test("name") do
-                    @test "$(get_frame(daf, "cell"))" == chomp("""
-                        2×3 DataFrame
-                         Row │ name    age    is_doublet
-                             │ String  Int64  Bool
-                        ─────┼───────────────────────────
-                           1 │ A           0        true
-                           2 │ B           1       false
-                        """)
+                    @test "$(get_frame(daf, "cell"))" == chomp(
+                        """
+2\u00d73 DataFrame
+ Row \u2502 name    age    is_doublet
+     \u2502 String  Int64  Bool
+\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+   1 \u2502 A           0        true
+   2 \u2502 B           1       false
+""",
+                    )
                 end
 
                 nested_test("query") do
-                    @test "$(get_frame(daf, Axis("cell")))" == chomp("""
-                        2×3 DataFrame
-                         Row │ name    age    is_doublet
-                             │ String  Int64  Bool
-                        ─────┼───────────────────────────
-                           1 │ A           0        true
-                           2 │ B           1       false
-                        """)
+                    @test "$(get_frame(daf, Axis("cell")))" == chomp(
+                        """
+2\u00d73 DataFrame
+ Row \u2502 name    age    is_doublet
+     \u2502 String  Int64  Bool
+\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+   1 \u2502 A           0        true
+   2 \u2502 B           1       false
+""",
+                    )
                 end
 
                 nested_test("!query") do
@@ -1730,47 +1782,51 @@ nested_test("queries") do
                 end
 
                 nested_test("mask") do
-                    @test "$(get_frame(daf, q"@ cell [ is_doublet ]"))" == chomp("""
-                        1×3 DataFrame
-                         Row │ name    age    is_doublet
-                             │ String  Int64  Bool
-                        ─────┼───────────────────────────
-                           1 │ A           0        true
-                        """)
+                    @test "$(get_frame(daf, q"@ cell [ is_doublet ]"))" == chomp(
+                        """
+1\u00d73 DataFrame
+ Row \u2502 name    age    is_doublet
+     \u2502 String  Int64  Bool
+\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+   1 \u2502 A           0        true
+""",
+                    )
                 end
             end
 
             nested_test("columns") do
                 nested_test("names") do
-                    @test "$(get_frame(daf, "cell", ["age", "is_doublet"]))" == chomp("""
-                        2×2 DataFrame
-                         Row │ age    is_doublet
-                             │ Int64  Bool
-                        ─────┼───────────────────
-                           1 │     0        true
-                           2 │     1       false
-                        """)
+                    @test "$(get_frame(daf, "cell", ["age", "is_doublet"]))" == chomp(
+                        """
+2\u00d72 DataFrame
+ Row \u2502 age    is_doublet
+     \u2502 Int64  Bool
+\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+   1 \u2502     0        true
+   2 \u2502     1       false
+""",
+                    )
                 end
 
                 nested_test("queries") do
                     @test "$(get_frame(daf, "cell", ["age" => ": age", "doublet" => ": is_doublet"]))" == chomp("""
-                        2×2 DataFrame
-                         Row │ age    doublet
-                             │ Int64  Bool
-                        ─────┼────────────────
-                           1 │     0     true
-                           2 │     1    false
+                        2\u00d72 DataFrame
+                         Row \u2502 age    doublet
+                             \u2502 Int64  Bool
+                        \u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+                           1 \u2502     0     true
+                           2 \u2502     1    false
                         """)
                 end
 
                 nested_test("shorthands") do
                     @test "$(get_frame(daf, "cell", FrameColumn["age", "doublet" => "is_doublet"]))" == chomp("""
-                        2×2 DataFrame
-                         Row │ age    doublet
-                             │ Int64  Bool
-                        ─────┼────────────────
-                           1 │     0     true
-                           2 │     1    false
+                        2\u00d72 DataFrame
+                         Row \u2502 age    doublet
+                             \u2502 Int64  Bool
+                        \u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+                           1 \u2502     0     true
+                           2 \u2502     1    false
                         """)
                 end
 
@@ -1797,12 +1853,12 @@ nested_test("queries") do
 
             nested_test("axis") do
                 @test "$(get_frame(daf, "metacell", ["mean_age" => "@ cell : age / metacell >> Mean"]))" == chomp("""
-                    2×1 DataFrame
-                     Row │ mean_age
-                         │ Float64
-                    ─────┼──────────
-                       1 │      0.5
-                       2 │      2.5
+                    2\u00d71 DataFrame
+                     Row \u2502 mean_age
+                         \u2502 Float64
+                    \u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+                       1 \u2502      0.5
+                       2 \u2502      2.5
                     """)
             end
 
@@ -1812,13 +1868,15 @@ nested_test("queries") do
                     "@ metacell [ type = U ]",
                     ["mean_age" => "@ cell [ metacell : type = U ] : age / metacell >> Mean"],
                 )
-                @test "$(frame)" == chomp("""
-                                          1×1 DataFrame
-                                           Row │ mean_age
-                                               │ Float64
-                                          ─────┼──────────
-                                             1 │      0.5
-                                          """)
+                @test "$(frame)" == chomp(
+                    """
+                    1\u00d71 DataFrame
+                     Row \u2502 mean_age
+                         \u2502 Float64
+                    \u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+                       1 \u2502      0.5
+                    """,
+                )
             end
 
             nested_test("!masked") do

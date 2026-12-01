@@ -709,6 +709,86 @@ compute_reduction(operation::ReductionOperation, input::Union{StorageVector, Sto
 </article>
 <article>
 <details class="docstring" open="true">
+<summary id="DataAxesFormats.Registry.empty_entry_reduction_state">
+<a class="docstring-binding" href="#DataAxesFormats.Registry.empty_entry_reduction_state">
+<code>DataAxesFormats.Registry.empty_entry_reduction_state
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">empty_entry_reduction_state(operation::ReductionOperation, eltype::Type)::Any
+</code>
+</pre>
+<p>The state of the reduction 
+<code>operation
+</code> before seeing any value of the specified 
+<code>eltype
+</code>, for each entry of a vector of states (a state per group, or per row). It may be smaller than the 
+<a href="registry.html#DataAxesFormats.Registry.empty_reduction_state">
+<code>empty_reduction_state
+</code>
+</a>. Then its updates may overflow, which 
+<a href="registry.html#DataAxesFormats.Registry.is_reduction_state_overflow">
+<code>is_reduction_state_overflow
+</code>
+</a> detects. By default this is the 
+<a href="registry.html#DataAxesFormats.Registry.empty_reduction_state">
+<code>empty_reduction_state
+</code>
+</a>. Only needed if 
+<a href="registry.html#DataAxesFormats.Registry.supports_grouped_reduction">
+<code>supports_grouped_reduction
+</code>
+</a>.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Registry.is_reduction_state_overflow">
+<a class="docstring-binding" href="#DataAxesFormats.Registry.is_reduction_state_overflow">
+<code>DataAxesFormats.Registry.is_reduction_state_overflow
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">is_reduction_state_overflow(operation::ReductionOperation, state::Any, new_state::Any)::Bool
+</code>
+</pre>
+<p>Whether updating or merging an entry 
+<code>state
+</code> of the reduction 
+<code>operation
+</code> (see 
+<a href="registry.html#DataAxesFormats.Registry.empty_entry_reduction_state">
+<code>empty_entry_reduction_state
+</code>
+</a>) into the 
+<code>new_state
+</code> overflowed the type of the state. An overflow raises an error when the reduction is done. By default this is 
+<code>false
+</code>. Only needed if 
+<a href="registry.html#DataAxesFormats.Registry.supports_grouped_reduction">
+<code>supports_grouped_reduction
+</code>
+</a>.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
 <summary id="DataAxesFormats.Registry.update_reduction_state">
 <a class="docstring-binding" href="#DataAxesFormats.Registry.update_reduction_state">
 <code>DataAxesFormats.Registry.update_reduction_state
@@ -1092,6 +1172,12 @@ end
 </a>
 </li>
 <li>
+<a href="registry.html#DataAxesFormats.Registry.empty_entry_reduction_state">
+<code>DataAxesFormats.Registry.empty_entry_reduction_state
+</code>
+</a>
+</li>
+<li>
 <a href="registry.html#DataAxesFormats.Registry.empty_reduction_state">
 <code>DataAxesFormats.Registry.empty_reduction_state
 </code>
@@ -1100,6 +1186,12 @@ end
 <li>
 <a href="registry.html#DataAxesFormats.Registry.final_reduction_value">
 <code>DataAxesFormats.Registry.final_reduction_value
+</code>
+</a>
+</li>
+<li>
+<a href="registry.html#DataAxesFormats.Registry.is_reduction_state_overflow">
+<code>DataAxesFormats.Registry.is_reduction_state_overflow
 </code>
 </a>
 </li>

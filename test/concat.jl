@@ -110,6 +110,64 @@ nested_test("concat") do
                 end
             end
 
+            nested_test("types") do
+                nested_test("float_int16") do
+                    set_vector!(sources[1], "cell", "level", Float32[0.5, 1.5])
+                    set_vector!(sources[2], "cell", "level", Int16[32_767, -32_768, 3])
+                    concatenate!(destination, "cell", sources)
+                    @test get_vector(destination, "cell", "level") == [0.5, 1.5, 32_767, -32_768, 3]
+                    @test eltype(get_vector(destination, "cell", "level")) == Float32
+                end
+
+                nested_test("int16_float") do
+                    set_vector!(sources[1], "cell", "level", Int16[32_767, -32_768])
+                    set_vector!(sources[2], "cell", "level", Float32[0.5, 1.5, 3])
+                    concatenate!(destination, "cell", sources)
+                    @test get_vector(destination, "cell", "level") == [32_767, -32_768, 0.5, 1.5, 3]
+                    @test eltype(get_vector(destination, "cell", "level")) == Float32
+                end
+
+                nested_test("float_int32") do
+                    set_vector!(sources[1], "cell", "level", Float32[0.5, 1.5])
+                    set_vector!(sources[2], "cell", "level", Int32[16_777_217, -16_777_217, 3])
+                    concatenate!(destination, "cell", sources)
+                    @test get_vector(destination, "cell", "level") == [0.5, 1.5, 16_777_217, -16_777_217, 3]
+                    @test eltype(get_vector(destination, "cell", "level")) == Float64
+                end
+
+                nested_test("float_uint32") do
+                    set_vector!(sources[1], "cell", "level", Float32[0.5, 1.5])
+                    set_vector!(sources[2], "cell", "level", UInt32[4_000_000_001, 1, 2])
+                    concatenate!(destination, "cell", sources)
+                    @test get_vector(destination, "cell", "level") == [0.5, 1.5, 4_000_000_001, 1, 2]
+                    @test eltype(get_vector(destination, "cell", "level")) == Float64
+                end
+
+                nested_test("unsigned_signed") do
+                    set_vector!(sources[1], "cell", "count", Int8[1, -1])
+                    set_vector!(sources[2], "cell", "count", UInt32[4_000_000_001, 1, 2])
+                    concatenate!(destination, "cell", sources)
+                    @test get_vector(destination, "cell", "count") == [1, -1, 4_000_000_001, 1, 2]
+                    @test eltype(get_vector(destination, "cell", "count")) == Int64
+                end
+
+                nested_test("!uint64_signed") do
+                    set_vector!(sources[1], "cell", "count", Int8[1, -1])
+                    set_vector!(sources[2], "cell", "count", UInt64[typemax(UInt64), 1, 2])
+                    @test_throws chomp("""
+                                 no exact common type for the vector: count
+                                 of the axis: cell
+                                 between the type: Int8
+                                 and the type: UInt64
+                                 in the daf data: source.2!
+                                 concatenated into the daf data: destination!
+                                 convert one of them to a common type
+                                 """) with_unwrapping_exceptions() do
+                        return concatenate!(destination, "cell", sources)
+                    end
+                end
+            end
+
             nested_test("string") do
                 set_vector!(sources[1], "cell", "color", ["red", "green"])
                 set_vector!(sources[2], "cell", "color", ["blue", "red", "yellow"])
@@ -160,6 +218,25 @@ nested_test("concat") do
             concatenate!(destination, "cell", sources)
             @test get_matrix(destination, "cell", "gene", "level") == [1 0; 0 1; 5 -6; 7 8; 9 10]
             @test eltype(get_matrix(destination, "cell", "gene", "level")) == Int8
+        end
+
+        nested_test("!mixed_matrix") do
+            add_axis!(sources[1], "gene", ["X", "Y"])
+            add_axis!(sources[2], "gene", ["X", "Y"])
+            set_matrix!(sources[1], "cell", "gene", "level", Int8[1 -2; 3 4])
+            set_matrix!(sources[2], "cell", "gene", "level", UInt64[5 6; 7 8; 9 typemax(UInt64)])
+            @test_throws chomp("""
+                         no exact common type for the matrix: level
+                         for the rows axis: gene
+                         and the columns axis: cell
+                         between the type: Int8
+                         and the type: UInt64
+                         in the daf data: source.2!
+                         concatenated into the daf data: destination!
+                         convert one of them to a common type
+                         """) with_unwrapping_exceptions() do
+                return concatenate!(destination, "cell", sources)
+            end
         end
     end
 
@@ -402,6 +479,20 @@ nested_test("concat") do
                 @test get_vector(destination, "dataset", "version") == [1, 2]
             end
 
+            nested_test("!types") do
+                set_scalar!(sources[2], "version", typemax(UInt64); overwrite = true)
+                @test_throws chomp("""
+                             no exact common type for the scalar: version
+                             between the type: Int64
+                             and the type: UInt64
+                             in the daf data: source.2!
+                             concatenated into the daf data: destination!
+                             convert one of them to a common type
+                             """) with_unwrapping_exceptions() do
+                    return concatenate!(destination, "cell", sources; merge = [ALL_SCALARS => CollectAxis])
+                end
+            end
+
             nested_test("!collect") do
                 @test_throws chomp("""
                              can't collect axis for the scalar: version
@@ -443,6 +534,22 @@ nested_test("concat") do
                         @test !has_vector(destination, "gene", "weight")
                         @test get_matrix(destination, "dataset", "gene", "weight") == [1 2; 3 4]
                         @test eltype(get_matrix(destination, "dataset", "gene", "weight")) == UInt16
+                    end
+
+                    nested_test("!types") do
+                        set_vector!(sources[1], "gene", "weight", Int8[1, -2]; overwrite = true)
+                        set_vector!(sources[2], "gene", "weight", UInt64[3, typemax(UInt64)]; overwrite = true)
+                        @test_throws chomp("""
+                                     no exact common type for the vector: weight
+                                     of the axis: gene
+                                     between the type: Int8
+                                     and the type: UInt64
+                                     in the daf data: source.2!
+                                     concatenated into the daf data: destination!
+                                     convert one of them to a common type
+                                     """) with_unwrapping_exceptions() do
+                            return concatenate!(destination, "cell", sources; merge = [ALL_VECTORS => CollectAxis])
+                        end
                     end
 
                     nested_test("empty") do

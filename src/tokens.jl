@@ -265,7 +265,7 @@ function tokenize(string::AbstractString, operators::Regex)::Vector{Token}
         error(chomp("""
                 unexpected character: \'$(escape_string(rest_of_string[1:1]))\'
                 in: $(decode_expression(encoded_string))
-                at: $(indent)▲
+                at: $(indent)\u25b2
                 """))
     end
 
@@ -275,11 +275,11 @@ end
 function error_at_token(token::Token, message::AbstractString; at_end::Bool = false)::Union{}
     if at_end
         indent = repeat(" ", decode_index(token.encoded_string, token.last_index))
-        marker = "▲"
+        marker = "\u25b2"
     else
         first_decoded_index = decode_index(token.encoded_string, token.first_index - 1)
         indent = repeat(" ", first_decoded_index)
-        marker = repeat("▲", decode_index(token.encoded_string, token.last_index) - first_decoded_index)
+        marker = repeat("\u25b2", decode_index(token.encoded_string, token.last_index) - first_decoded_index)
     end
     return error(chomp(message) * "\n" * """
                                          in: $(decode_expression(token.encoded_string))

@@ -137,6 +137,18 @@ nested_test("operations") do
                 @test with_type(daf["@ cell @ gene :: value % Abs"]) == ([0 1 2; 3 4 5], UInt64)
                 @test with_type(daf["@ cell @ gene :: value % Abs type Int8"]) == ([0 1 2; 3 4 5], Int8)
             end
+
+            nested_test("signed_minimum") do
+                set_scalar!(daf, "value", Int8(-128))
+                @test with_type(daf[LookupScalar("value") |> Abs()]) == (128, UInt8)
+                @test with_type(daf[LookupScalar("value") |> Abs(; type = Int64)]) == (128, Int64)
+                set_vector!(daf, "cell", "value", Int8[-128, 127])
+                @test with_type(daf["@ cell : value % Abs"]) == ([128, 127], UInt8)
+                @test with_type(daf["@ cell : value % Abs type Int64"]) == ([128, 127], Int64)
+                set_matrix!(daf, "cell", "gene", "value", Int8[-128 1 2; 3 4 -5])
+                @test with_type(daf["@ cell @ gene :: value % Abs"]) == ([128 1 2; 3 4 5], UInt8)
+                @test with_type(daf["@ cell @ gene :: value % Abs type Int64"]) == ([128 1 2; 3 4 5], Int64)
+            end
         end
 
         nested_test("round") do
@@ -214,7 +226,7 @@ nested_test("operations") do
             nested_test("!max") do
                 @test_throws chomp("""
                              invalid value: "0"
-                             value must be: larger than min (1.0)
+                             value must be: larger than min (1)
                              for the parameter: max
                              for the operation: Clamp
                              in: . value % Clamp min 1 max 0
@@ -244,8 +256,55 @@ nested_test("operations") do
 
                 nested_test("mix") do
                     set_vector!(daf, "cell", "value", [-1, 2])
-                    @test with_type(daf["@ cell : value % Clamp max 0.5"]) == ([-1.0, 0.5], Float64)
-                    @test with_type(daf["@ cell : value % Clamp min 0.5"]) == ([0.5, 2.0], Float64)
+                    @test_throws chomp("""
+                                 the Clamp max: 0.5
+                                 is not an integer, for the integer input type: Int64
+                                 specify a type for the Clamp
+                                 """) daf["@ cell : value % Clamp max 0.5"]
+                    @test_throws chomp("""
+                                 the Clamp min: 0.5
+                                 is not an integer, for the integer input type: Int64
+                                 specify a type for the Clamp
+                                 """) daf["@ cell : value % Clamp min 0.5"]
+                    @test with_type(daf["@ cell : value % Clamp type Float64 max 0.5"]) == ([-1.0, 0.5], Float64)
+                    @test with_type(daf["@ cell : value % Clamp type Float64 min 0.5"]) == ([0.5, 2.0], Float64)
+                end
+
+                nested_test("int64") do
+                    set_vector!(daf, "cell", "value", [2^53 + 1, typemax(Int64)])
+                    @test with_type(daf["@ cell : value % Clamp min 0"]) == ([2^53 + 1, typemax(Int64)], Int64)
+                    @test with_type(daf["@ cell : value % Clamp max 0"]) == ([0, 0], Int64)
+                    @test with_type(daf["@ cell : value % Clamp min 9007199254740993"]) ==
+                          ([2^53 + 1, typemax(Int64)], Int64)
+                    @test with_type(daf["@ cell : value % Clamp max 9007199254740993"]) == ([2^53 + 1, 2^53 + 1], Int64)
+                    set_scalar!(daf, "value", 2^53 + 1)
+                    @test with_type(daf[LookupScalar("value") |> Clamp(; min = 0)]) == (2^53 + 1, Int64)
+                    @test with_type(daf[LookupScalar("value") |> Clamp(; max = 2 ^ 53 + 1)]) == (2^53 + 1, Int64)
+                    @test with_type(daf[LookupScalar("value") |> Clamp(; max = 2 ^ 53)]) == (2^53, Int64)
+                end
+
+                nested_test("uint64") do
+                    set_vector!(daf, "cell", "value", UInt64[1, typemax(UInt64) - 1])
+                    @test with_type(daf["@ cell : value % Clamp min 18446744073709551615"]) ==
+                          ([typemax(UInt64), typemax(UInt64)], UInt64)
+                end
+
+                nested_test("outside_type") do
+                    set_vector!(daf, "cell", "value", UInt8[1, 2])
+                    @test with_type(daf["@ cell : value % Clamp max 300"]) == ([1, 2], UInt8)
+                    @test with_type(daf["@ cell : value % Clamp min -5"]) == ([1, 2], UInt8)
+                    @test_throws chomp("""
+                                 the Clamp min: 300
+                                 is above the input type: UInt8
+                                 specify a type for the Clamp
+                                 """) daf["@ cell : value % Clamp min 300"]
+                    @test_throws chomp("""
+                                 the Clamp max: -5
+                                 is below the input type: UInt8
+                                 specify a type for the Clamp
+                                 """) daf["@ cell : value % Clamp max -5"]
+                    @test with_type(daf["@ cell : value % Clamp type UInt16 min 300"]) == ([300, 300], UInt16)
+                    @test with_type(daf["@ cell : value % Clamp type Int16 max -5"]) == ([-5, -5], Int16)
                 end
 
                 nested_test("type") do
@@ -1004,6 +1063,112 @@ nested_test("operations") do
             nested_test("matrix") do
                 set_matrix!(daf, "cell", "gene", "value", [1.0 2.0 2.0; -3.0 1.0 6.0])
                 @test with_type(daf["@ cell @ gene :: value >- Sum"]) == ([-2.0, 3.0, 8.0], Float64)
+            end
+
+            nested_test("narrow_overflow") do
+                nested_test("vector") do
+                    set_vector!(daf, "cell", "value", UInt32[4_000_000_000, 4_000_000_001])
+                    @test with_type(daf["@ cell : value >> Sum"]) == (8_000_000_001, UInt64)
+                    @test_throws chomp("""
+                                 the reduction operation: Sum
+                                 gives the value: 8000000001
+                                 which is not a value of the type: UInt32
+                                 """) daf["@ cell : value >> Sum type UInt32"]
+                end
+
+                nested_test("matrix") do
+                    set_matrix!(daf, "cell", "gene", "value", UInt32[4_000_000_000 4_000_000_000 1; 4_000_000_000 1 2])
+                    @test with_type(daf["@ cell @ gene :: value >> Sum"]) == (12_000_000_004, UInt64)
+                    @test with_type(daf["@ cell @ gene :: value >- Sum"]) == ([8_000_000_000, 4_000_000_001, 3], UInt64)
+                    @test with_type(daf["@ cell @ gene :: value >| Sum"]) == ([8_000_000_001, 4_000_000_003], UInt64)
+                    @test_throws chomp("""
+                                 the reduction operation: Sum
+                                 gives the value: 12000000004
+                                 which is not a value of the type: UInt32
+                                 """) daf["@ cell @ gene :: value >> Sum type UInt32"]
+                    @test_throws chomp("""
+                                 the reduction operation: Sum
+                                 overflows the state type: UInt32
+                                 """) daf["@ cell @ gene :: value >- Sum type UInt32"]
+                    @test_throws chomp("""
+                                 the reduction operation: Sum
+                                 overflows the state type: UInt32
+                                 """) daf["@ cell @ gene :: value >| Sum type UInt32"]
+                end
+
+                nested_test("grouped") do
+                    matrix = UInt32[4_000_000_000 4_000_000_000; 4_000_000_000 1; 1 2]
+                    @test compute_grouped_reduction(Sum(), matrix, [1, 1, 2], 2) ==
+                          UInt64[8_000_000_000 4_000_000_001; 1 2]
+                    @test_throws chomp("""
+                                 the reduction operation: Sum
+                                 overflows the state type: UInt32
+                                 """) compute_grouped_reduction(Sum(; type = UInt32), matrix, [1, 1, 2], 2)
+                    @test_throws chomp("""
+                                 the reduction operation: Sum
+                                 gives the value: 8000000000
+                                 which is not a value of the type: UInt32
+                                 """) compute_grouped_reduction(Sum(; type = UInt32), UInt64.(matrix), [1, 1, 2], 2)
+                end
+
+                nested_test("grouped_columns") do
+                    matrix = UInt32[4_000_000_000 4_000_000_000 1; 4_000_000_000 1 2]
+                    output = Matrix{UInt64}(undef, 2, 2)
+                    DataAxesFormats.Operations.compute_grouped_columns_reduction!(output, Sum(), matrix, [[1, 2], [3]])
+                    @test output == UInt64[8_000_000_000 1; 4_000_000_001 2]
+                    @test_throws chomp("""
+                                 the reduction operation: Sum
+                                 overflows the state type: UInt32
+                                 """) DataAxesFormats.Operations.compute_grouped_columns_reduction!(
+                        Matrix{UInt32}(undef, 2, 2),
+                        Sum(; type = UInt32),
+                        matrix,
+                        [[1, 2], [3]],
+                    )
+                end
+            end
+
+            nested_test("narrow_signed") do
+                set_vector!(daf, "gene", "value", Int8[100, 100, -100])
+                @test with_type(daf["@ gene : value >> Sum type Int8"]) == (100, Int8)
+                set_matrix!(daf, "cell", "gene", "value", Int8[100 100 -100; -100 100 100])
+                @test with_type(daf["@ cell @ gene :: value >| Sum type Int8"]) == ([100, 100], Int8)
+                set_matrix!(daf, "cell", "gene", "value", Int8[100 100 0; 0 0 0]; overwrite = true)
+                @test_throws chomp("""
+                             the reduction operation: Sum
+                             gives the value: 200
+                             which is not a value of the type: Int8
+                             """) daf["@ cell @ gene :: value >| Sum type Int8"]
+            end
+
+            nested_test("bool") do
+                set_vector!(daf, "cell", "value", [true, false])
+                @test with_type(daf["@ cell : value >> Sum type Bool"]) == (true, Bool)
+                set_vector!(daf, "cell", "value", [true, true]; overwrite = true)
+                @test_throws chomp("""
+                             the reduction operation: Sum
+                             gives the value: 2
+                             which is not a value of the type: Bool
+                             """) daf["@ cell : value >> Sum type Bool"]
+            end
+
+            nested_test("float_to_integer") do
+                set_vector!(daf, "cell", "value", [0.5, 0.5])
+                @test with_type(daf["@ cell : value >> Sum type Int64"]) == (1, Int64)
+                set_vector!(daf, "cell", "value", [0.5, 1.0]; overwrite = true)
+                @test_throws chomp("""
+                             the reduction operation: Sum
+                             gives the value: 1.5
+                             which is not a value of the type: Int64
+                             """) daf["@ cell : value >> Sum type Int64"]
+            end
+
+            nested_test("float32") do
+                set_vector!(daf, "gene", "value", Float32[16_777_216, 1, 1])
+                @test with_type(daf["@ gene : value >> Sum"]) == (16_777_218, Float32)
+                set_matrix!(daf, "cell", "gene", "value", Float32[16_777_216 1 1; 16_777_216 1 1])
+                @test with_type(daf["@ cell @ gene :: value >> Sum"]) == (33_554_436, Float32)
+                @test with_type(daf["@ cell @ gene :: value >| Sum"]) == ([16_777_218, 16_777_218], Float32)
             end
         end
 

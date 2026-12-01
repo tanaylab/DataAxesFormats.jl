@@ -16,8 +16,10 @@ export ReductionOperation
 export buffer_reduction_eltype
 export compute_eltwise
 export compute_reduction
+export empty_entry_reduction_state
 export empty_reduction_state
 export final_reduction_value
+export is_reduction_state_overflow
 export merge_reduction_states
 export reduce_buffer!
 export reduction_result_type
@@ -171,6 +173,29 @@ The state of the reduction `operation` before seeing any value of the specified 
 [`supports_grouped_reduction`](@ref).
 """
 function empty_reduction_state end
+
+"""
+    empty_entry_reduction_state(operation::ReductionOperation, eltype::Type)::Any
+
+The state of the reduction `operation` before seeing any value of the specified `eltype`, for each entry of a vector of
+states (a state per group, or per row). It may be smaller than the [`empty_reduction_state`](@ref). Then its updates may
+overflow, which [`is_reduction_state_overflow`](@ref) detects. By default this is the [`empty_reduction_state`](@ref).
+Only needed if [`supports_grouped_reduction`](@ref).
+"""
+function empty_entry_reduction_state(operation::ReductionOperation, eltype::Type)::Any
+    return empty_reduction_state(operation, eltype)
+end
+
+"""
+    is_reduction_state_overflow(operation::ReductionOperation, state::Any, new_state::Any)::Bool
+
+Whether updating or merging an entry `state` of the reduction `operation` (see [`empty_entry_reduction_state`](@ref))
+into the `new_state` overflowed the type of the state. An overflow raises an error when the reduction is done. By
+default this is `false`. Only needed if [`supports_grouped_reduction`](@ref).
+"""
+function is_reduction_state_overflow(::ReductionOperation, ::Any, ::Any)::Bool  # ONLY SEEMS UNTESTED
+    return false
+end
 
 """
     update_reduction_state(operation::ReductionOperation, state::Any, value::StorageReal)::Any

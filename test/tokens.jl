@@ -24,8 +24,8 @@ nested_test("tokens") do
         end
 
         nested_test("unicode") do
-            test_escape_value("א", "א")
-            test_escape_value("ת", "ת")
+            test_escape_value("\u05d0", "\u05d0")
+            test_escape_value("\u05ea", "\u05ea")
             return nothing
         end
 
@@ -64,8 +64,8 @@ nested_test("tokens") do
 
     nested_test("encode") do
         nested_test("unicode") do
-            test_encode_expression("א", "א")
-            return test_encode_expression("ת", "ת")
+            test_encode_expression("\u05d0", "\u05d0")
+            return test_encode_expression("\u05ea", "\u05ea")
         end
 
         nested_test("alpha") do
@@ -128,7 +128,7 @@ nested_test("tokens") do
         end
 
         nested_test("multiple") do
-            @test token_strings(" 10  foo  0א ") == String["10", "foo", "0א"]
+            @test token_strings(" 10  foo  0\u05d0 ") == String["10", "foo", "0\u05d0"]
         end
 
         nested_test("specials") do
@@ -138,9 +138,9 @@ nested_test("tokens") do
         nested_test("unexpected") do
             @test_throws chomp("""
                          unexpected character: ':'
-                         in: א : x
-                         at:   ▲
-                         """) token_strings("א : x")
+                         in: \u05d0 : x
+                         at:   \u25b2
+                         """) token_strings("\u05d0 : x")
         end
 
         nested_test("error_at_empty") do
@@ -149,7 +149,7 @@ nested_test("tokens") do
             @test_throws chomp("""
                          bad
                          in: x '' y
-                         at:   ▲▲
+                         at:   \u25b2\u25b2
                          """) DataAxesFormats.Tokens.error_at_token(tokens[2], "bad")
         end
     end

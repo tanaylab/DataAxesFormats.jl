@@ -20,6 +20,8 @@ DataAxesFormats.Registry.reduction_result_type
 DataAxesFormats.Registry.supports_strings
 DataAxesFormats.Registry.supports_grouped_reduction
 DataAxesFormats.Registry.empty_reduction_state
+DataAxesFormats.Registry.empty_entry_reduction_state
+DataAxesFormats.Registry.is_reduction_state_overflow
 DataAxesFormats.Registry.update_reduction_state
 DataAxesFormats.Registry.merge_reduction_states
 DataAxesFormats.Registry.supports_any_merge_order

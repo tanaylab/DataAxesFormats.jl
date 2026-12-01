@@ -612,7 +612,7 @@ false
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">scalars_set(daf::DafReader)::AbstractSet{&lt;:AbstractString}
+<code class="language-julia hljs">scalars_set(daf::DafReader)::Set{String}
 </code>
 </pre>
 <p>The names of the scalar properties in 
@@ -766,7 +766,7 @@ true
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">axes_set(daf::DafReader)::AbstractSet{&lt;:AbstractString}
+<code class="language-julia hljs">axes_set(daf::DafReader)::Set{String}
 </code>
 </pre>
 <p>The names of the axes of 
@@ -1115,7 +1115,7 @@ true
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">vectors_set(daf::DafReader, axis::AbstractString)::AbstractSet{&lt;:AbstractString}
+<code class="language-julia hljs">vectors_set(daf::DafReader, axis::AbstractString)::Set{String}
 </code>
 </pre>
 <p>The names of the vector properties for the 
@@ -1381,7 +1381,7 @@ true
     rows_axis::AbstractString,
     columns_axis::AbstractString;
     [relayout::Bool = true]
-)::AbstractSet{&lt;:AbstractString}
+)::Set{String}
 </code>
 </pre>
 <p>The names of the matrix properties for the 

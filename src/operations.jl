@@ -50,8 +50,10 @@ using TanayLabUtilities
 import ..Registry.buffer_reduction_eltype
 import ..Registry.compute_eltwise
 import ..Registry.compute_reduction
+import ..Registry.empty_entry_reduction_state
 import ..Registry.empty_reduction_state
 import ..Registry.final_reduction_value
+import ..Registry.is_reduction_state_overflow
 import ..Registry.merge_reduction_states
 import ..Registry.reduce_buffer!
 import ..Registry.reduction_result_type
@@ -64,6 +66,7 @@ import ..Tokens.error_at_token
 import ..Tokens.Token
 import Base.MathConstants.e
 import Base.MathConstants.pi
+import Base.uabs
 
 const FLOAT_DTYPE_FOR = Dict{Type, Type{<:AbstractFloat}}(
     Bool => Float32,
@@ -323,7 +326,8 @@ end
         type::Type{T},
     )::T where {T <: StorageReal}
 
-Parse a numeric operation parameter.
+Parse a numeric operation parameter. If the `type` is `StorageReal`, an integer is parsed exactly (as an `Int64`, or as
+a `UInt64` if it is too large for it), and anything else is parsed as a `Float64`.
 """
 function parse_number_value(
     operation_name::Token,
@@ -337,6 +341,14 @@ function parse_number_value(
         return Float64(pi)
     end
 
+    if type === StorageReal
+        integer_value = tryparse_integer(parameter_value.value)
+        if integer_value !== nothing
+            return integer_value
+        end
+        return parse_number_value(operation_name, parameter_name, parameter_value, Float64)
+    end
+
     value = try
         parse(type, parameter_value.value)
     catch
@@ -346,6 +358,15 @@ function parse_number_value(
         error_invalid_parameter_value(operation_name, parameter_name, parameter_value, "a finite $(type)")
     end
     return value
+end
+
+# The integer the `text` spells, as an `Int64`, or as a `UInt64` if it is too large for an `Int64`, or `nothing`.
+function tryparse_integer(text::AbstractString)::Maybe{Union{Int64, UInt64}}
+    integer_value = tryparse(Int64, text)
+    if integer_value === nothing
+        integer_value = tryparse(UInt64, text)
+    end
+    return integer_value
 end
 
 """
@@ -637,7 +658,7 @@ end
 function compute_eltwise(operation::Abs, input::StorageMatrix)::StorageMatrix
     type = unsigned_type_for(eltype(input), operation.type)
     return compute_blind_eltwise(input, type, "Abs") do output_values, input_values
-        output_values .= abs.(input_values)
+        output_values .= absolute_value.(input_values)
         return nothing
     end
 end
@@ -645,13 +666,23 @@ end
 function compute_eltwise(operation::Abs, input::StorageVector{<:StorageReal})::StorageVector{<:StorageReal}
     type = unsigned_type_for(eltype(input), operation.type)
     output = similar(input, type)
-    @. output = abs(input)
+    @. output = absolute_value(input)
     return output
 end
 
 function compute_eltwise(operation::Abs, input::StorageReal)::StorageReal
     type = unsigned_type_for(eltype(input), operation.type)
-    return type(abs(input))
+    return type(absolute_value(input))
+end
+
+# The absolute value of the `value`. For a signed integer, it is of the unsigned type of the same width, so the most
+# negative value doesn't overflow.
+function absolute_value(value::Integer)::Integer
+    return uabs(value)
+end
+
+function absolute_value(value::AbstractFloat)::AbstractFloat
+    return abs(value)
 end
 
 """
@@ -696,11 +727,14 @@ function compute_eltwise(operation::Round, input::StorageReal)::StorageReal
 end
 
 """
-    Clamp([; min::Maybe{StorageReal} = nothing, max::Maybe{StorageReal} = nothing])
+    Clamp([; type::Maybe{Type} = nothing, min::Maybe{StorageReal} = nothing, max::Maybe{StorageReal} = nothing])
 
 Element-wise operation that converts every element to a value inside a range.
 
 **Parameters**
+
+`type` - By default, the output data type is the input data type. For an integer input, the bounds must then be integers
+which don't move any value outside the input data type.
 
 `min` - If specified, values lower than this will be increased to this value.
 
@@ -712,8 +746,8 @@ Element-wise operation that converts every element to a value inside a range.
 """
 struct Clamp <: EltwiseOperation
     type::Maybe{Type}
-    min::Maybe{Float64}
-    max::Maybe{Float64}
+    min::Maybe{StorageReal}
+    max::Maybe{StorageReal}
 end
 @query_operation Clamp
 
@@ -724,7 +758,7 @@ function Clamp(;
 )::Clamp
     @assert min !== nothing || max !== nothing
     @assert min === nothing || max === nothing || min < max
-    return Clamp(type, min === nothing ? nothing : Float64(min), max === nothing ? nothing : Float64(max))
+    return Clamp(type, min, max)
 end
 
 function Clamp(operation_name::Token, parameters_values::Dict{String, Token})::Clamp
@@ -732,10 +766,10 @@ function Clamp(operation_name::Token, parameters_values::Dict{String, Token})::C
         return parse_number_type_value(operation_name, "type", parameter_value)
     end
     min = parse_parameter_value(operation_name, "eltwise", parameters_values, "min", nothing) do parameter_value
-        return parse_number_value(operation_name, "min", parameter_value, Float64)
+        return parse_number_value(operation_name, "min", parameter_value, StorageReal)
     end
     max = parse_parameter_value(operation_name, "eltwise", parameters_values, "max", nothing) do parameter_value
-        value = parse_number_value(operation_name, "max", parameter_value, Float64)
+        value = parse_number_value(operation_name, "max", parameter_value, StorageReal)
         if min !== nothing && value <= min
             error_invalid_parameter_value(operation_name, "max", parameter_value, "larger than min ($(min))")
         end
@@ -753,21 +787,25 @@ function Clamp(operation_name::Token, parameters_values::Dict{String, Token})::C
     return Clamp(type, min, max)
 end
 
-function is_int(value::Maybe{Float64})::Bool
+# Whether the `value` is missing or an integer.
+function is_int(value::Maybe{StorageReal})::Bool
     return value === nothing || isinteger(value)
 end
 
-# Clamp each of the `input_values` into the `output_values`, to whichever of the bounds are given.
+# Clamp each of the `input_values` into the `output_values`, to whichever of the bounds are given. Integer values with
+# integer bounds are clamped as integers, so they keep their precision.
 function clamp_values!(
     output_values::AbstractArray,
     input_values::AbstractArray,
-    clamp_min::Maybe{Float64},
-    clamp_max::Maybe{Float64},
+    clamp_min::Maybe{StorageReal},
+    clamp_max::Maybe{StorageReal},
 )::Nothing
-    if clamp_min !== nothing && clamp_max !== nothing
+    if eltype(input_values) <: Integer && is_int(clamp_min) && is_int(clamp_max)
+        clamp_integer_values!(output_values, input_values, clamp_min, clamp_max)
+    elseif clamp_min !== nothing && clamp_max !== nothing
         output_values .= clamp.(input_values, clamp_min, clamp_max)
     elseif clamp_min !== nothing
-        output_values .= max.(input_values, clamp_min)
+        output_values .= max.(input_values, clamp_min)  # NOJET
     elseif clamp_max !== nothing
         output_values .= min.(input_values, clamp_max)
     else
@@ -776,14 +814,65 @@ function clamp_values!(
     return nothing
 end
 
+# Clamp each of the integer `input_values` into the `output_values`, to whichever of the integer bounds are given. A
+# bound outside the input type either binds none of the values, or all of them.
+function clamp_integer_values!(
+    output_values::AbstractArray,
+    input_values::AbstractArray{<:Integer},
+    clamp_min::Maybe{StorageReal},
+    clamp_max::Maybe{StorageReal},
+)::Nothing
+    input_type = eltype(input_values)
+    if clamp_min !== nothing && clamp_min > typemax(input_type)
+        fill!(output_values, clamp_min)
+    elseif clamp_max !== nothing && clamp_max < typemin(input_type)
+        fill!(output_values, clamp_max)
+    else
+        low = typemin(input_type)
+        if clamp_min !== nothing && clamp_min > low
+            low = input_type(clamp_min)
+        end
+        high = typemax(input_type)
+        if clamp_max !== nothing && clamp_max < high
+            high = input_type(clamp_max)
+        end
+        output_values .= clamp.(input_values, low, high)
+    end
+    return nothing
+end
+
+# The output type of a `Clamp` of values of the `input_type`. Without an explicit type, this is the input type, so the
+# bounds of an integer input must be integers which don't move any value outside it.
 function type_for_clamp(operation::Clamp, input_type::Type)::Type
     if operation.type !== nothing
         return operation.type
-    elseif input_type <: Integer && is_int(operation.min) && is_int(operation.max)
-        return int_type_for(input_type, nothing)
-    else
-        return float_type_for(input_type, nothing)
     end
+    if input_type <: Integer
+        for (bound_name, bound) in (("min", operation.min), ("max", operation.max))
+            if bound !== nothing && !isinteger(bound)
+                error(
+                    "the Clamp $(bound_name): $(bound)\n" *
+                    "is not an integer, for the integer input type: $(input_type)\n" *
+                    "specify a type for the Clamp",
+                )
+            end
+        end
+        if operation.min !== nothing && operation.min > typemax(input_type)
+            error(
+                "the Clamp min: $(operation.min)\n" *
+                "is above the input type: $(input_type)\n" *
+                "specify a type for the Clamp",
+            )
+        end
+        if operation.max !== nothing && operation.max < typemin(input_type)
+            error(
+                "the Clamp max: $(operation.max)\n" *
+                "is below the input type: $(input_type)\n" *
+                "specify a type for the Clamp",
+            )
+        end
+    end
+    return input_type
 end
 
 function compute_eltwise(operation::Clamp, input::StorageMatrix)::StorageMatrix
@@ -805,14 +894,9 @@ end
 
 function compute_eltwise(operation::Clamp, input::StorageReal)::StorageReal
     type = type_for_clamp(operation, typeof(input))
-    output = Float64(input)
-    if operation.min !== nothing
-        output = max(output, operation.min)
-    end
-    if operation.max !== nothing
-        output = min(output, operation.max)
-    end
-    return type(output)
+    output_values = Vector{type}(undef, 1)
+    clamp_values!(output_values, [input], operation.min, operation.max)
+    return output_values[1]
 end
 
 """
@@ -1335,7 +1419,8 @@ Reduction operation that sums elements.
 
 **Parameters**
 
-`type` - By default, uses the [`sum_type_for`](@ref) the input data type.
+`type` - By default, uses the [`sum_type_for`](@ref) the input data type. An integer sum is exact up to 64 bits, and a
+float sum is computed in `Float64`. It is an error if the sum is not a value of the `type`.
 """
 struct Sum <: ReductionOperation
     type::Maybe{Type}
@@ -1362,7 +1447,24 @@ function supports_grouped_reduction(::Sum)::Bool
 end
 
 function empty_reduction_state(operation::Sum, eltype::Type)::StorageReal
-    return zero(reduction_result_type(operation, eltype))
+    result_type = reduction_result_type(operation, eltype)
+    if eltype <: AbstractFloat || result_type <: AbstractFloat
+        return Float64(0)
+    elseif result_type <: Signed
+        return Int64(0)
+    else
+        return UInt64(0)
+    end
+end
+
+# An unsigned sum of unsigned values only grows, so it overflows exactly when the total doesn't fit, in any order.
+function empty_entry_reduction_state(operation::Sum, eltype::Type)::StorageReal
+    result_type = reduction_result_type(operation, eltype)
+    if result_type <: Unsigned && eltype <: Unsigned && sizeof(eltype) <= sizeof(result_type)
+        return zero(result_type)
+    else
+        return empty_reduction_state(operation, eltype)
+    end
 end
 
 function update_reduction_state(::Sum, sum::StorageReal, value::StorageReal)::StorageReal
@@ -1373,8 +1475,12 @@ function merge_reduction_states(::Sum, sum::StorageReal, other_sum::StorageReal)
     return oftype(sum, sum + other_sum)
 end
 
+function is_reduction_state_overflow(::Sum, sum::T, new_sum::T)::Bool where {T <: Union{UInt8, UInt16, UInt32}}
+    return new_sum < sum
+end
+
 function supports_any_merge_order(operation::Sum, eltype::Type)::Bool
-    return reduction_result_type(operation, eltype) <: Integer
+    return empty_reduction_state(operation, eltype) isa Integer
 end
 
 function final_reduction_value(::Sum, sum::StorageReal, ::Integer, ::Integer)::StorageReal
@@ -1982,14 +2088,17 @@ function compute_reduction(operation::ReductionOperation, input::Union{StorageVe
     if input isa StorageMatrix && major_axis(input) == Rows
         return compute_reduction(operation, flip(input))
     end
-    if input isa StorageVector
-        value = compute_vector_reduction(operation, plain_array(input))
-    elseif supports_grouped_reduction(operation)
-        value = compute_streamed_matrix_reduction(operation, input)
-    else
-        value = compute_buffered_matrix_reduction(operation, input)
+    result_type = reduction_result_type(operation, eltype(input))
+    return with_result_type_check(operation, result_type) do
+        if input isa StorageVector
+            value = compute_vector_reduction(operation, plain_array(input))
+        elseif supports_grouped_reduction(operation)
+            value = compute_streamed_matrix_reduction(operation, input)
+        else
+            value = compute_buffered_matrix_reduction(operation, input)
+        end
+        return convert(result_type, value)
     end
-    return convert(reduction_result_type(operation, eltype(input)), value)
 end
 
 function require_reduction_protocol(operation::ReductionOperation)::Nothing
@@ -2000,6 +2109,39 @@ function require_reduction_protocol(operation::ReductionOperation)::Nothing
         )
     end
     return nothing
+end
+
+# Run `reduce`, which computes the reduction `operation` into values of the `result_type`. If a value isn't one of the
+# `result_type`, raise an error that names the operation and the value.
+function with_result_type_check(reduce::Function, operation::ReductionOperation, result_type::Type)::Any
+    try
+        return reduce()
+    catch exception
+        cause = root_exception(exception)
+        if cause isa InexactError && length(cause.args) == 2 && cause.args[1] === result_type
+            error(
+                "the reduction operation: $(typeof(operation))\n" *
+                "gives the value: $(cause.args[2])\n" *
+                "which is not a value of the type: $(result_type)",
+            )
+        end
+        rethrow()
+    end
+end
+
+# The exception that caused the `exception`, under the wrappers of failed parallel tasks.
+function root_exception(exception::Any)::Any
+    while true
+        if exception isa CompositeException && !isempty(exception.exceptions)
+            exception = exception.exceptions[1]
+        elseif exception isa TaskFailedException
+            exception = exception.task.exception
+        elseif exception isa CapturedException
+            exception = exception.ex  # UNTESTED
+        else
+            return exception
+        end
+    end
 end
 
 # Reduce the values of a plain vector: the stored values of a sparse vector, or all of them. The implicit zeros of a
@@ -2092,10 +2234,13 @@ function compute_grouped_reduction!(
     end
     @assert all(n_rows_per_group .> 0)
 
-    if supports_grouped_reduction(operation)
-        compute_streamed_grouped_reduction!(output, operation, matrix, group_index_per_row, n_rows_per_group)
-    else
-        compute_buffered_grouped_reduction!(output, operation, matrix, group_index_per_row, n_rows_per_group)
+    with_result_type_check(operation, eltype(output)) do
+        if supports_grouped_reduction(operation)
+            compute_streamed_grouped_reduction!(output, operation, matrix, group_index_per_row, n_rows_per_group)
+        else
+            compute_buffered_grouped_reduction!(output, operation, matrix, group_index_per_row, n_rows_per_group)
+        end
+        return nothing
     end
     return nothing
 end
@@ -2112,9 +2257,10 @@ function compute_streamed_grouped_reduction!(
     n_groups = length(n_rows_per_group)
     n_columns = size(matrix, 2)
     n_workers = max_worker_id(n_columns)
-    empty_state = empty_reduction_state(operation, eltype(matrix))
+    empty_state = empty_entry_reduction_state(operation, eltype(matrix))
     state_per_group_per_worker = undef_vectors_per_worker(typeof(empty_state), n_groups, n_workers)
     n_seen_per_group_per_worker = Vector{Int}[Vector{Int}(undef, n_groups) for _ in 1:n_workers]
+    did_overflow = Atomic{Bool}(false)
 
     parallel_foreach_column_wo_rng(
         matrix;
@@ -2134,6 +2280,7 @@ function compute_streamed_grouped_reduction!(
             row_index_per_stored,
             value_per_stored,
             group_index_per_row,
+            did_overflow,
         )
         for group_index in 1:n_groups
             output[group_index, column_index] = final_reduction_value(
@@ -2146,6 +2293,7 @@ function compute_streamed_grouped_reduction!(
         return nothing
     end
 
+    require_no_overflow(operation, did_overflow, typeof(empty_state))
     return nothing
 end
 
@@ -2279,7 +2427,7 @@ function place_stored_per_group!(
     return nothing
 end
 
-# Update the state of each group with the stored values of one column.
+# Update the state of each group with the stored values of one column. If any state overflows, set `did_overflow`.
 function reduce_column_per_group!(
     operation::ReductionOperation,
     state_per_group::AbstractVector,
@@ -2287,13 +2435,29 @@ function reduce_column_per_group!(
     row_index_per_stored::AbstractVector{<:Integer},
     value_per_stored::AbstractVector,
     group_index_per_row::AbstractVector{<:Integer},
+    did_overflow::Atomic{Bool},
 )::Nothing
+    did_column_overflow = false
     @inbounds for (row_index, value) in zip(row_index_per_stored, value_per_stored)
         group_index = group_index_per_row[row_index]
         if group_index > 0
-            state_per_group[group_index] = update_reduction_state(operation, state_per_group[group_index], value)
+            state = state_per_group[group_index]
+            new_state = update_reduction_state(operation, state, value)
+            did_column_overflow |= is_reduction_state_overflow(operation, state, new_state)
+            state_per_group[group_index] = new_state
             n_seen_per_group[group_index] += 1
         end
+    end
+    if did_column_overflow
+        did_overflow[] = true
+    end
+    return nothing
+end
+
+# Raise an error if `did_overflow` says a state of the reduction `operation` overflowed its `state_type`.
+function require_no_overflow(operation::ReductionOperation, did_overflow::Atomic{Bool}, state_type::Type)::Nothing
+    if did_overflow[]
+        error("the reduction operation: $(typeof(operation))\noverflows the state type: $(state_type)")
     end
     return nothing
 end
@@ -2323,24 +2487,27 @@ function compute_grouped_columns_reduction!(
 
     weight_per_group = n_values_per_group_of_columns(matrix, column_indices_per_group)
     column_reader_per_worker = new_column_reader_per_worker(matrix; n_positions = length(column_indices_per_group))
-    if supports_grouped_reduction(operation)
-        compute_streamed_grouped_columns_reduction!(
-            output,
-            operation,
-            eltype(matrix),
-            column_reader_per_worker,
-            column_indices_per_group,
-            weight_per_group,
-        )
-    else
-        compute_buffered_grouped_columns_reduction!(
-            output,
-            operation,
-            buffer_reduction_eltype(operation, eltype(matrix)),
-            column_reader_per_worker,
-            column_indices_per_group,
-            weight_per_group,
-        )
+    with_result_type_check(operation, eltype(output)) do
+        if supports_grouped_reduction(operation)
+            compute_streamed_grouped_columns_reduction!(
+                output,
+                operation,
+                eltype(matrix),
+                column_reader_per_worker,
+                column_indices_per_group,
+                weight_per_group,
+            )
+        else
+            compute_buffered_grouped_columns_reduction!(
+                output,
+                operation,
+                buffer_reduction_eltype(operation, eltype(matrix)),
+                column_reader_per_worker,
+                column_indices_per_group,
+                weight_per_group,
+            )
+        end
+        return nothing
     end
     return nothing
 end
@@ -2375,10 +2542,11 @@ function compute_streamed_grouped_columns_reduction!(
 )::Nothing where {T}
     n_rows = size(output, 1)
     n_groups = length(column_indices_per_group)
-    empty_state = empty_reduction_state(operation, input_eltype)
+    empty_state = empty_entry_reduction_state(operation, input_eltype)
     n_workers = max_worker_id(n_groups)
     state_per_row_per_worker = undef_vectors_per_worker(typeof(empty_state), n_rows, n_workers)
     n_seen_per_row_per_worker = Vector{Int}[Vector{Int}(undef, n_rows) for _ in 1:n_workers]
+    did_overflow = Atomic{Bool}(false)
 
     parallel_loop_wo_rng(
         1:n_groups;
@@ -2402,6 +2570,7 @@ function compute_streamed_grouped_columns_reduction!(
                 row_index_per_stored,
                 value_per_stored,
                 1:n_rows,
+                did_overflow,
             )
         end
         for row_index in 1:n_rows
@@ -2415,6 +2584,7 @@ function compute_streamed_grouped_columns_reduction!(
         return nothing
     end
 
+    require_no_overflow(operation, did_overflow, typeof(empty_state))
     return nothing
 end
 
@@ -2492,17 +2662,20 @@ function compute_columns_reduction(operation::ReductionOperation, matrix::Storag
     @assert size(matrix, 2) > 0
 
     output = Vector{reduction_result_type(operation, eltype(matrix))}(undef, size(matrix, 1))
-    if supports_grouped_reduction(operation) && supports_any_merge_order(operation, eltype(matrix))
-        compute_unordered_columns_reduction!(output, operation, matrix, eltype(matrix))
-    elseif supports_grouped_reduction(operation)
-        compute_streamed_columns_reduction!(output, operation, matrix, eltype(matrix))
-    else
-        compute_buffered_columns_reduction!(
-            output,
-            operation,
-            matrix,
-            buffer_reduction_eltype(operation, eltype(matrix)),
-        )
+    with_result_type_check(operation, eltype(output)) do
+        if supports_grouped_reduction(operation) && supports_any_merge_order(operation, eltype(matrix))
+            compute_unordered_columns_reduction!(output, operation, matrix, eltype(matrix))
+        elseif supports_grouped_reduction(operation)
+            compute_streamed_columns_reduction!(output, operation, matrix, eltype(matrix))
+        else
+            compute_buffered_columns_reduction!(
+                output,
+                operation,
+                matrix,
+                buffer_reduction_eltype(operation, eltype(matrix)),
+            )
+        end
+        return nothing
     end
     return output
 end
@@ -2516,11 +2689,12 @@ function compute_streamed_columns_reduction!(
     input_eltype::Type{T},
 )::Nothing where {T}
     n_rows, n_columns = size(matrix)
-    empty_state = empty_reduction_state(operation, input_eltype)
+    empty_state = empty_entry_reduction_state(operation, input_eltype)
+    did_overflow = Atomic{Bool}(false)
 
     state_per_row, n_seen_per_row = parallel_reduce_columns(
         (row_states, other_row_states, row_indices) ->
-            merged_row_states!(operation, row_states, other_row_states, row_indices),
+            merged_row_states!(operation, row_states, other_row_states, row_indices, did_overflow),
         matrix;
         new_state = () -> (fill(empty_state, n_rows), zeros(Int, n_rows)),
         reset_state = row_states -> (fill!(row_states[1], empty_state), fill!(row_states[2], 0)),
@@ -2537,9 +2711,11 @@ function compute_streamed_columns_reduction!(
             row_index_per_stored,
             value_per_stored,
             1:n_rows,
+            did_overflow,
         )
         return row_states
     end
+    require_no_overflow(operation, did_overflow, typeof(empty_state))
 
     parallel_foreach_block(n_rows, "compute_columns_reduction") do row_indices
         for row_index in row_indices
@@ -2553,19 +2729,26 @@ function compute_streamed_columns_reduction!(
 end
 
 # Merge the `row_indices` of the `other_row_states` into the `row_states` (the state and the number of seen values of
-# each row), and return them.
+# each row), and return them. If any state overflows, set `did_overflow`.
 function merged_row_states!(
     operation::ReductionOperation,
     row_states::Tuple{AbstractVector, AbstractVector{Int}},
     other_row_states::Tuple{AbstractVector, AbstractVector{Int}},
     row_indices::AbstractRange{<:Integer},
+    did_overflow::Atomic{Bool},
 )::Tuple{AbstractVector, AbstractVector{Int}}
     state_per_row, n_seen_per_row = row_states
     other_state_per_row, other_n_seen_per_row = other_row_states
+    did_rows_overflow = false
     for row_index in row_indices
-        state_per_row[row_index] =
-            merge_reduction_states(operation, state_per_row[row_index], other_state_per_row[row_index])
+        state = state_per_row[row_index]
+        new_state = merge_reduction_states(operation, state, other_state_per_row[row_index])
+        did_rows_overflow |= is_reduction_state_overflow(operation, state, new_state)
+        state_per_row[row_index] = new_state
         n_seen_per_row[row_index] += other_n_seen_per_row[row_index]
+    end
+    if did_rows_overflow
+        did_overflow[] = true  # UNTESTED
     end
     return row_states
 end
@@ -2584,12 +2767,13 @@ function compute_unordered_columns_reduction!(
     input_eltype::Type{T},
 )::Nothing where {T}
     n_rows, n_columns = size(matrix)
-    empty_state = empty_reduction_state(operation, input_eltype)
+    empty_state = empty_entry_reduction_state(operation, input_eltype)
     n_workers = max(1, max_worker_id(n_columns))
     n_line_rows = n_rows_per_cache_line(typeof(empty_state))
     n_padded_rows = cld(n_rows, n_line_rows) * n_line_rows
     state_per_row_per_worker = filled_vectors_per_worker(empty_state, n_padded_rows, n_workers)
     n_seen_per_row_per_worker = filled_vectors_per_worker(0, n_padded_rows, n_workers)
+    did_overflow = Atomic{Bool}(false)
 
     parallel_foreach_column_wo_rng(
         matrix;
@@ -2605,23 +2789,31 @@ function compute_unordered_columns_reduction!(
             row_index_per_stored,
             value_per_stored,
             1:n_rows,
+            did_overflow,
         )
         return nothing
     end
 
     parallel_foreach_block(n_rows, "compute_columns_reduction"; block_multiple = n_line_rows) do row_indices
+        did_rows_overflow = false
         for row_index in row_indices
             state = state_per_row_per_worker[1][row_index]
             n_seen = n_seen_per_row_per_worker[1][row_index]
             for worker_id in 2:n_workers
-                state = merge_reduction_states(operation, state, state_per_row_per_worker[worker_id][row_index])
+                new_state = merge_reduction_states(operation, state, state_per_row_per_worker[worker_id][row_index])
+                did_rows_overflow |= is_reduction_state_overflow(operation, state, new_state)
+                state = new_state
                 n_seen += n_seen_per_row_per_worker[worker_id][row_index]
             end
             output[row_index] = final_reduction_value(operation, state, n_seen, n_columns)
         end
+        if did_rows_overflow
+            did_overflow[] = true
+        end
         return nothing
     end
 
+    require_no_overflow(operation, did_overflow, typeof(empty_state))
     return nothing
 end
 
@@ -2753,10 +2945,20 @@ function compute_streamed_matrix_reduction(
     matrix::StorageMatrix,
     input_eltype::Type{T},
 )::StorageReal where {T}
-    n_columns = size(matrix, 2)
-    empty_state = empty_reduction_state(operation, input_eltype)
+    state, n_seen = reduced_matrix_state(operation, matrix, empty_reduction_state(operation, input_eltype))
+    return final_reduction_value(operation, state, n_seen, length(matrix))
+end
 
-    state, n_seen = parallel_reduce_columns(
+# The state of the reduction `operation` of all the values of the `matrix`, starting from the `empty_state`, and the
+# number of stored values it saw. Taking the `empty_state` as an argument gives the states of the parallel reduction its
+# concrete type.
+function reduced_matrix_state(
+    operation::ReductionOperation,
+    matrix::StorageMatrix,
+    empty_state::S,
+)::Tuple{Any, Int} where {S}
+    n_columns = size(matrix, 2)
+    return parallel_reduce_columns(  # NOJET
         ((leaf_state, leaf_n_seen), (other_state, other_n_seen), _) ->
             (merge_reduction_states(operation, leaf_state, other_state), leaf_n_seen + other_n_seen),
         matrix;
@@ -2770,8 +2972,6 @@ function compute_streamed_matrix_reduction(
             leaf_n_seen + length(value_per_stored),
         )
     end
-
-    return final_reduction_value(operation, state, n_seen, length(matrix))
 end
 
 # Reduce all the values of a column-major `matrix` into one value. Each column is read once, and its stored values are

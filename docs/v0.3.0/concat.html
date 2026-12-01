@@ -428,6 +428,18 @@
 <code>empty
 </code> value must be specified for it, and will be used for the missing data.
 </p>
+<p>The element type of a concatenated property is the smallest type that holds the values of all the data sets, and its 
+<code>empty
+</code> value. If any of these is a string, it is 
+<code>String
+</code>. An integer and a float give a float that holds the integer exactly: 
+<code>Float32
+</code> for integers of up to 16 bits, and 
+<code>Float64
+</code> for wider ones (exact only up to 2^53). A 
+<code>UInt64
+</code> and a signed integer have no common type, which is an error.
+</p>
 <p>A source matrix is concatenated whichever layout it is stored in. The concatenated matrix is stored only in the column-major layout where the concatenation axis is the column axis. If you also need the other layout, call 
 <a href="writers.html#DataAxesFormats.Writers.relayout_matrix!">
 <code>relayout_matrix!
