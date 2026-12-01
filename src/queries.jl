@@ -1771,10 +1771,13 @@ function get_query_result(
         @assert vector_state.vector_values !== nothing
         finalize_vector_values!(query_state, vector_state)
         entries_dict = dict_of_entries(daf, vector_state)
-        if vector_state.entries_axis_name === nothing
-            named_vector = NamedArray(vector_state.vector_values, (entries_dict,))  # NOJET
+        vector_values = vector_state.vector_values
+        @assert vector_values !== nothing
+        entries_axis_name = vector_state.entries_axis_name
+        if entries_axis_name === nothing
+            named_vector = Formats.named_vector(vector_values, entries_dict, :A)
         else
-            named_vector = NamedArray(vector_state.vector_values, (entries_dict,), (vector_state.entries_axis_name,))  # NOJET
+            named_vector = Formats.named_vector(vector_values, entries_dict, entries_axis_name)
         end
         return (named_vector, dependency_keys)
     end
@@ -1791,23 +1794,31 @@ function get_query_result(
         @assert matrix_state.matrix_values !== nothing
         finalize_matrix_values!(query_state, matrix_state)
 
-        if matrix_state.matrix_values !== nothing
-            if matrix_state.rows_state.entries_axis_name === nothing
+        matrix_values = matrix_state.matrix_values
+        rows_state = matrix_state.rows_state
+        columns_state = matrix_state.columns_state
+        if matrix_values !== nothing
+            @assert rows_state !== nothing
+            @assert columns_state !== nothing
+
+            if rows_state.entries_axis_name === nothing
                 row_axis_name = :A
             else
-                row_axis_name = matrix_state.rows_state.entries_axis_name
+                row_axis_name = rows_state.entries_axis_name
             end
 
-            if matrix_state.columns_state.entries_axis_name === nothing
+            if columns_state.entries_axis_name === nothing
                 column_axis_name = :B
             else
-                column_axis_name = matrix_state.columns_state.entries_axis_name
+                column_axis_name = columns_state.entries_axis_name
             end
 
-            named_matrix = NamedArray(  # NOJET
-                matrix_state.matrix_values,
-                (dict_of_entries(daf, matrix_state.rows_state), dict_of_entries(daf, matrix_state.columns_state)),
-                (row_axis_name, column_axis_name),
+            named_matrix = Formats.named_matrix(
+                matrix_values,
+                dict_of_entries(daf, rows_state),
+                dict_of_entries(daf, columns_state),
+                row_axis_name,
+                column_axis_name,
             )
 
             return (named_matrix, dependency_keys)
