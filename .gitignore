@@ -6,7 +6,7 @@
 .DS_Store
 TAGS
 deps/.did.*
-deps/build.log
+deps/*.log
 junk*
 tags
 tracefile.info

@@ -1,7 +1,71 @@
 #!/bin/bash
 set -e -o pipefail
-rm -rf tracefile.info src/*.cov src/*/*.cov test/*.cov test/actual/*
+rm -rf deps/.did.test src/*.cov src/*/*.cov test/*.cov test/actual/*
 # `make precompile` compiled everything the tests load, so neither Pkg nor the test process may compile anything.
-JULIA_DEBUG="" JULIA_NUM_THREADS=4 JULIA_PKG_PRECOMPILE_AUTO=0 \
-julia --compiled-modules=strict --color=no --code-coverage=tracefile.info deps/test.jl "$@" \
-|| (deps/clean.sh && false)
+export JULIA_DEBUG="" JULIA_PKG_PRECOMPILE_AUTO=0
+# `TEST_THREADS` is the number of threads of each test process (by default 4).
+TEST_THREADS=${TEST_THREADS:-4}
+if ! [[ "$TEST_THREADS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "TEST_THREADS is not a positive number: $TEST_THREADS" >&2
+    exit 1
+fi
+export JULIA_NUM_THREADS=$TEST_THREADS
+# `TEST_RUNNERS` is the number of test processes. By default, it is the number of CPUs this process may use (`nproc`
+# counts only those of its `taskset`) divided by `TEST_THREADS`. One process runs the tests serially. Several share one
+# NestedTests run, in a new directory under `.nested_tests`, with their claims on the local disk.
+DEFAULT_RUNNERS=$((`nproc` / TEST_THREADS))
+TEST_RUNNERS=${TEST_RUNNERS:-$((DEFAULT_RUNNERS > 0 ? DEFAULT_RUNNERS : 1))}
+if ! [[ "$TEST_RUNNERS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "TEST_RUNNERS is not a positive number: $TEST_RUNNERS" >&2
+    exit 1
+fi
+# Pkg runs the tests in `test/`, so a `--continue` directory is made absolute here.
+ARGUMENTS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -c|--continue)
+            [ $# -ge 2 ] || { echo "$1 needs a directory" >&2; exit 1; }
+            ARGUMENTS+=("$1" "`realpath -m "$2"`")
+            shift 2;;
+        --continue=*)
+            ARGUMENTS+=("--continue=`realpath -m "${1#--continue=}"`")
+            shift;;
+        --)
+            ARGUMENTS+=("$@")
+            break;;
+        *)
+            ARGUMENTS+=("$1")
+            shift;;
+    esac
+done
+if [ "$TEST_RUNNERS" = 1 ]; then
+    julia --compiled-modules=strict --color=no deps/test.jl "${ARGUMENTS[@]}" || (deps/clean.sh && false)
+    exit 0
+fi
+RUN_DIRECTORY="$PWD/.nested_tests/`date +%Y-%m-%d.%H-%M-%S`.`hostname -s`"
+# All the runners run on this machine, so their claims go to a new directory on its local disk, which takes their many
+# file operations much faster than a network file system. Their compile traces go there too, unless the caller chose
+# where with `METACELLS_TRACE_COMPILE`. The run deletes the directory once it passes. Each runner starts at its own
+# fraction of each list of sibling tests.
+CLAIMS_PARENT="/tmp/${USER:-`id -un`}/nested_tests"
+mkdir -p "$CLAIMS_PARENT"
+RUN_NAME=`basename "$RUN_DIRECTORY"`
+CLAIMS_DIRECTORY=`mktemp -d "$CLAIMS_PARENT/$RUN_NAME-XXXXXX"`
+export METACELLS_TRACE_COMPILE=${METACELLS_TRACE_COMPILE:-$CLAIMS_DIRECTORY}
+RUNNER_PIDS=()
+for RUNNER in `seq $TEST_RUNNERS`; do
+    SPREAD=`awk "BEGIN { print ($RUNNER - 1) / $TEST_RUNNERS }"`
+    julia --compiled-modules=strict --color=no deps/test.jl -r "$RUN_DIRECTORY" --spread "$SPREAD" \
+        --claims "$CLAIMS_DIRECTORY" "${ARGUMENTS[@]}" &
+    RUNNER_PIDS+=($!)
+done
+DID_ANY_FAIL=""
+for RUNNER_PID in "${RUNNER_PIDS[@]}"; do
+    wait $RUNNER_PID || DID_ANY_FAIL=1
+done
+# If no runner created the run, nothing will ever use or delete its claims directory.
+[ -d "$RUN_DIRECTORY" ] || rm -rf "$CLAIMS_DIRECTORY"
+if [ -n "$DID_ANY_FAIL" ]; then
+    deps/clean.sh
+    exit 1
+fi

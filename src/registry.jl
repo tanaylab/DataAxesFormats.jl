@@ -193,7 +193,7 @@ Whether updating or merging an entry `state` of the reduction `operation` (see [
 into the `new_state` overflowed the type of the state. An overflow raises an error when the reduction is done. By
 default this is `false`. Only needed if [`supports_grouped_reduction`](@ref).
 """
-function is_reduction_state_overflow(::ReductionOperation, ::Any, ::Any)::Bool  # ONLY SEEMS UNTESTED
+function is_reduction_state_overflow(::ReductionOperation, ::Any, ::Any)::Bool
     return false
 end
 

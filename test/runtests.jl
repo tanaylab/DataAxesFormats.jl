@@ -92,3 +92,5 @@ include("mmap_zip_stores.jl")
 include("memory_mappings.jl")
 include("example_data.jl")
 include("workloads.jl")
+
+run_nested_tests()
