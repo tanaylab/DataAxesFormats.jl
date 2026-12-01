@@ -200,4 +200,116 @@ nested_test("cache_groups") do
         @test get_matrix(view, "cell", "gene", "UMIs") == [1 2; 3 4; 5 6]
         @test isempty(view.internal.cache)
     end
+
+    # A cached result is never served after a write changes what it would be.
+    nested_test("stale") do
+        daf = MemoryDaf(; name = "memory!")
+        add_axis!(daf, "cell", ["A", "B"])
+        add_axis!(daf, "gene", ["X", "Y", "Z"])
+
+        nested_test("new_scalar") do
+            @test get_query(daf, ". version || 1") == 1
+            set_scalar!(daf, "version", 2)
+            @test get_query(daf, ". version || 1") == 2
+        end
+
+        nested_test("matrix_in_other_layout") do
+            @test get_query(daf, "@ cell @ gene :: m || 0").array == [0 0 0; 0 0 0]
+            set_matrix!(daf, "gene", "cell", "m", [1 2; 3 4; 5 6]; relayout = false)
+            @test get_query(daf, "@ cell @ gene :: m || 0").array == [1 3 5; 2 4 6]
+        end
+
+        nested_test("relayout_after_empty_cache") do
+            set_matrix!(daf, "gene", "cell", "m", [1 2; 3 4; 5 6]; relayout = false)
+            @test get_query(daf, "@ cell @ gene :: m").array == [1 3 5; 2 4 6]
+            empty_cache!(daf; clear = MemoryData)
+            set_matrix!(daf, "gene", "cell", "m", [7 8; 9 10; 11 12]; relayout = false, overwrite = true)
+            @test get_query(daf, "@ cell @ gene :: m").array == [7 9 11; 8 10 12]
+        end
+
+        nested_test("cached_relayout_after_overwrite") do
+            set_matrix!(daf, "cell", "gene", "m", [1 2 3; 4 5 6]; relayout = false)
+            @test get_matrix(daf, "gene", "cell", "m").array == [1 4; 2 5; 3 6]
+            set_matrix!(daf, "cell", "gene", "m", [7 8 9; 10 11 12]; relayout = false, overwrite = true)
+            @test get_matrix(daf, "gene", "cell", "m").array == [7 10; 8 11; 9 12]
+        end
+
+        nested_test("other_axis_order") do
+            daf = MemoryDaf(; name = "memory!")
+            add_axis!(daf, "cell", ["A", "B", "C", "D"])
+            add_axis!(daf, "metacell", ["M1", "M2", "M3"])
+            set_vector!(daf, "cell", "metacell", ["M1", "M3", "M2", "M1"])
+            @test get_query(daf, "@ cell : metacell : index").array == [1, 3, 2, 1]
+            @test get_query(daf, "@ cell : metacell : index > 1").array == [false, true, true, false]
+            @test get_query(daf, "@ cell : metacell / metacell =@ >> Count").array == [2, 1, 1]
+
+            nested_test("reordered") do
+                reorder_axes!(daf, Dict("metacell" => [3, 1, 2]))
+                @test get_query(daf, "@ cell : metacell : index").array == [2, 1, 3, 2]
+                @test get_query(daf, "@ cell : metacell : index > 1").array == [true, false, true, true]
+                @test get_query(daf, "@ cell : metacell / metacell =@ >> Count").array == [1, 2, 1]
+            end
+
+            nested_test("replaced") do
+                delete_axis!(daf, "metacell")
+                add_axis!(daf, "metacell", ["M2", "M3", "M1"])
+                @test get_query(daf, "@ cell : metacell : index").array == [3, 2, 1, 3]
+                @test get_query(daf, "@ cell : metacell : index > 1").array == [true, true, false, true]
+                @test get_query(daf, "@ cell : metacell / metacell =@ >> Count").array == [1, 1, 2]
+            end
+        end
+
+        nested_test("contract_over_chain") do
+            base = MemoryDaf(; name = "base!")
+            add_axis!(base, "cell", ["A", "B"])
+            add_axis!(base, "gene", ["X", "Y", "Z"])
+            set_matrix!(base, "gene", "cell", "m", [1 2; 3 4; 5 6]; relayout = false)
+            contract = Contract(;
+                is_relaxed = true,
+                axes = ["gene" => (OptionalInput, "genes"), "cell" => (OptionalInput, "cells")],
+            )
+            wrapped = contractor("computation", contract, chain_writer([base, MemoryDaf(; name = "top!")]))
+
+            nested_test("names_set") do
+                @test matrices_set(wrapped, "gene", "cell") == Set(["m"])
+                set_matrix!(base, "gene", "cell", "n", [1 2; 3 4; 5 6]; relayout = false)
+                @test matrices_set(wrapped, "gene", "cell") == Set(["m", "n"])
+            end
+
+            nested_test("relayout") do
+                @test get_matrix(wrapped, "cell", "gene", "m").array == [1 3 5; 2 4 6]
+                set_matrix!(base, "gene", "cell", "m", [7 8; 9 10; 11 12]; relayout = false, overwrite = true)
+                @test get_matrix(wrapped, "cell", "gene", "m").array == [7 9 11; 8 10 12]
+            end
+
+            nested_test("axis_dict") do
+                @test axis_dict(wrapped, "gene") === axis_dict(base, "gene")
+            end
+        end
+
+        nested_test("default_type") do
+            @test eltype(get_query(daf, "@ cell : x || 1 UInt8").array) == UInt8
+            @test eltype(get_query(daf, "@ cell : x || 1").array) == Int64
+        end
+
+        nested_test("view_under_empty_cache") do
+            set_vector!(daf, "cell", "v", Float32[0, 0])
+            view = viewer(daf; axes = [VIEW_ALL_AXES], data = VIEW_ALL_DATA)
+            is_done = Threads.Atomic{Bool}(false)
+            emptier = Threads.@spawn begin
+                while !is_done[]
+                    empty_cache!(daf)
+                end
+            end
+            n_stale = 0
+            for round in 1:2_000
+                values = Float32[round, round + 1]
+                set_vector!(daf, "cell", "v", values; overwrite = true)
+                n_stale += get_query(view, "@ cell : v").array == values ? 0 : 1
+            end
+            is_done[] = true
+            wait(emptier)
+            @test n_stale == 0
+        end
+    end
 end

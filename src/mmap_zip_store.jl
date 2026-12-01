@@ -243,7 +243,7 @@ function MmapZipStore(
     if truncate
         @assert writable
         @assert create
-        rm(path; force = true)
+        rm(path; force = true)  # NOJET
     end
 
     if !isfile(path)

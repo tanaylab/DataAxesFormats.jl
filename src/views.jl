@@ -708,8 +708,14 @@ function view_signature(view::DafView, cache_key::CacheKey)::Any
     end
 end
 
+# Dependency versions which could not be read. No two of these are equal, so a signature holding one always differs from
+# the signature before it.
+mutable struct UnknownDependencyVersions end
+
 # The signature of a property: its base query, and the versions of the query dependencies. Computing the query records
-# them in the base daf, if they aren't there already.
+# them in the base daf, if they aren't there already. If the base's cache is emptied meanwhile, the versions are
+# unknown. The signature then differs from any other, so the property counts as changed, and what was derived from it is
+# computed again.
 function query_signature(view::DafView, query::Maybe{QueryOperation})::Any
     if query === nothing
         return nothing
@@ -718,6 +724,9 @@ function query_signature(view::DafView, query::Maybe{QueryOperation})::Any
     query_key = (CachedQuery, "$(as_query_sequence(query))", :value)
     dependency_versions = Formats.with_cache_read_lock(view.daf, "for version counter of:", query_key) do
         return get(view.daf.internal.dependency_versions_of_cache_keys, query_key, nothing)
+    end
+    if dependency_versions === nothing
+        return (query_key[2], UnknownDependencyVersions())
     end
     return (query_key[2], dependency_versions)
 end

@@ -1733,7 +1733,7 @@ function empty_cache!(daf::DafReader; clear::Maybe{CacheGroup} = nothing, keep::
     @assert clear === nothing || keep === nothing
     lock(daf.internal.pending_condition) do
         while daf.internal.pending_count[1] > 0
-            wait(daf.internal.pending_condition)  # UNTESTED
+            wait(daf.internal.pending_condition)  # FLAKY TESTED
         end
     end
     with_cache_write_lock(daf, "empty_cache!") do

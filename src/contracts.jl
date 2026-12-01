@@ -1612,12 +1612,61 @@ function Formats.get_axis_vector_through_cache(
     return invoke(Formats.get_axis_vector_through_cache, Tuple{FormatReader, AbstractString}, contract_daf, axis)
 end
 
+# A contract shares the `internal` of the daf it wraps. Whatever that daf derives in a way of its own (names sets, axis
+# dictionaries, relayouts) is derived the same way here. Otherwise it would be cached in the shared `internal`, where
+# that daf never invalidates it.
+
 function Formats.get_axis_dict_through_cache(
     contract_daf::ContractDaf,
     axis::AbstractString,
 )::AbstractDict{<:AbstractString, <:Integer}
-    # access_axis(contract_daf, axis; is_for_modify = false)
-    return invoke(Formats.get_axis_dict_through_cache, Tuple{FormatReader, AbstractString}, contract_daf, axis)
+    return Formats.get_axis_dict_through_cache(contract_daf.daf, axis)
+end
+
+function Formats.get_scalars_set_through_cache(contract_daf::ContractDaf)::Set{String}
+    return Formats.get_scalars_set_through_cache(contract_daf.daf)
+end
+
+function Formats.get_axes_set_through_cache(contract_daf::ContractDaf)::Set{String}
+    return Formats.get_axes_set_through_cache(contract_daf.daf)
+end
+
+function Formats.get_vectors_set_through_cache(contract_daf::ContractDaf, axis::AbstractString)::Set{String}
+    return Formats.get_vectors_set_through_cache(contract_daf.daf, axis)
+end
+
+function Formats.get_matrices_set_through_cache(
+    contract_daf::ContractDaf,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+)::Set{String}
+    return Formats.get_matrices_set_through_cache(contract_daf.daf, rows_axis, columns_axis)
+end
+
+function Formats.get_relayout_matrices_set_through_cache(
+    contract_daf::ContractDaf,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+)::Set{String}
+    return Formats.get_relayout_matrices_set_through_cache(contract_daf.daf, rows_axis, columns_axis)
+end
+
+function Formats.format_has_cached_matrix(
+    contract_daf::ContractDaf,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Bool
+    return Formats.format_has_cached_matrix(contract_daf.daf, rows_axis, columns_axis, name)
+end
+
+function Formats.format_matrix_cache_format(
+    contract_daf::ContractDaf,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Formats.FormatReader
+    return Formats.format_matrix_cache_format(contract_daf.daf, rows_axis, columns_axis, name)
 end
 
 function Formats.get_vector_through_cache(

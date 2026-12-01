@@ -804,6 +804,14 @@ false
 <code>relayout!
 </code>. Square data is only ever stored in one layout, so this is ignored when the axes are the same.
 </p>
+<p>Without 
+<code>relayout
+</code>, a matrix already stored in the flipped layout is left as it is, even with 
+<code>overwrite
+</code>. The two layouts then hold different data until the caller stores the flipped layout too, or deletes it. This allows storing both layouts, when they are already at hand, with two calls which don&#39;t 
+<code>relayout!
+</code> anything.
+</p>
 <p>This first verifies the 
 <code>rows_axis
 </code> and 

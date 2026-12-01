@@ -91,6 +91,7 @@ function set_scalar!(daf::DafWriter, name::AbstractString, value::StorageScalar;
             delete_scalar!(daf, name; must_exist = false, _for_set = true)
         end
 
+        Formats.invalidate_cached!(daf, Formats.scalar_cache_key(name))
         Formats.invalidate_cached!(daf, Formats.scalars_set_cache_key())
         cache_group = Formats.format_set_scalar!(daf, name, value)
         Formats.cache_scalar!(daf, name, value, cache_group)
@@ -792,6 +793,10 @@ If the `matrix` specified is actually a [`StorageScalar`](@ref), the stored matr
 If `relayout` (the default), this will also automatically `relayout!` the matrix and store the result, so the
 data would also be stored in row-major layout (that is, with the axes flipped), similarly to calling
 `relayout!`. Square data is only ever stored in one layout, so this is ignored when the axes are the same.
+
+Without `relayout`, a matrix already stored in the flipped layout is left as it is, even with `overwrite`. The two
+layouts then hold different data until the caller stores the flipped layout too, or deletes it. This allows storing
+both layouts, when they are already at hand, with two calls which don't `relayout!` anything.
 
 This first verifies the `rows_axis` and `columns_axis` exist in `daf`, that the `matrix` is column-major of the
 appropriate size. If not `overwrite` (the default), this also verifies the `name` matrix does not exist for the

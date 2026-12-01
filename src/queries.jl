@@ -1374,7 +1374,7 @@ function get_query(
                 result = cached::Union{Set{String}, StorageScalar, NamedArray}
             end
         end
-        @debug (
+        @debug (  # NOJET
             "get_query daf: $(brief(daf)) query_sequence: $(query_sequence) cache: $(cache) result: $(brief(result))"
         ) _group = :daf_queries
         return result
@@ -2152,7 +2152,15 @@ end
 function Base.show(io::IO, if_missing::IfMissing)::Nothing
     string_default_value = string(if_missing.default_value)
     print(io, "|| $(escape_value(string_default_value))")
-    if if_missing.default_value != guess_typed_value(string_default_value)
+    # The text is also the cache key of the query, so it names the type whenever parsing the value alone would give
+    # another one, even an equal value (`UInt8(1) == 1`). Any string is printed as a `String`.
+    guessed_default_value = guess_typed_value(string_default_value)
+    is_guessed_type = if if_missing.default_value isa AbstractString
+        guessed_default_value isa AbstractString
+    else
+        typeof(if_missing.default_value) === typeof(guessed_default_value)
+    end
+    if !is_guessed_type || if_missing.default_value != guessed_default_value
         print(io, " $(typeof(if_missing.default_value))")
     end
     return nothing
@@ -3435,8 +3443,23 @@ function get_lookup_matrix(
     named_matrix =
         get_matrix(daf, rows_axis_name, columns_axis_name, name; default = default_value(if_missing), relayout = false)
     @assert named_matrix !== nothing
-    push!(query_state.dependency_keys, Formats.matrix_cache_key(rows_axis_name, columns_axis_name, name))  # NOJET
+    push_matrix_dependency_keys!(query_state, rows_axis_name, columns_axis_name, name)
     return (named_matrix, is_flipped)
+end
+
+# Depend on both layouts of a matrix. Which layout a read uses depends on which one is stored, and a read of one may
+# relayout the other, so a write to either one changes the result.
+function push_matrix_dependency_keys!(
+    query_state::QueryState,
+    rows_axis_name::AbstractString,
+    columns_axis_name::AbstractString,
+    name::AbstractString,
+)::Nothing
+    push!(query_state.dependency_keys, Formats.matrix_cache_key(rows_axis_name, columns_axis_name, name))  # NOJET
+    if rows_axis_name != columns_axis_name
+        push!(query_state.dependency_keys, Formats.matrix_cache_key(columns_axis_name, rows_axis_name, name))  # NOJET
+    end
+    return nothing
 end
 
 function fill_lookup_vector_values(
@@ -4403,6 +4426,11 @@ function vector_property_is_axis(
         axis_name = vector_state.property_name
     end
 
+    # The values are now read as entries of the axis, so the result depends on the axis's entries and their order.
+    if query_state.what_for == :compute
+        push!(query_state.dependency_keys, Formats.axis_vector_cache_key(axis_name))  # NOJET
+    end
+
     if query_state.what_for == :exists
         @assert query_state.daf !== nothing
         if !has_axis(query_state.daf, axis_name)  # NOJET
@@ -4476,7 +4504,7 @@ function matrix_lookup(
         rows_axis = rows_state.property_axis_name
         columns_axis = columns_state.property_axis_name
         name = lookup_matrix.property_name
-        push!(query_state.dependency_keys, Formats.matrix_cache_key(rows_axis, columns_axis, name))  # NOJET
+        push_matrix_dependency_keys!(query_state, rows_axis, columns_axis, name)  # NOJET
 
         # Some of the rows of a column-major matrix are some of the columns of its other layout. Reading them there
         # doesn't read the other rows.
@@ -4484,7 +4512,6 @@ function matrix_lookup(
            columns_state.is_complete_property_axis &&
            rows_axis != columns_axis &&
            has_matrix(query_state.daf, columns_axis, rows_axis, name; relayout = false)
-            push!(query_state.dependency_keys, Formats.matrix_cache_key(columns_axis, rows_axis, name))  # NOJET
             named_flipped_values = get_matrix(query_state.daf, columns_axis, rows_axis, name; relayout = false)  # NOJET
             row_entries = rows_state.vector_values
             @assert row_entries isa AbstractVector{<:AbstractString}
@@ -5386,6 +5413,11 @@ function matrix_property_is_axis(
 
     else
         axis_name = matrix_state.property_name
+    end
+
+    # The values are now read as entries of the axis, so the result depends on the axis's entries and their order.
+    if query_state.what_for == :compute
+        push!(query_state.dependency_keys, Formats.axis_vector_cache_key(axis_name))  # NOJET
     end
 
     if query_state.what_for == :exists
