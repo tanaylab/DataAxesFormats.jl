@@ -3898,18 +3898,20 @@ nested_test("data") do
         @test daf["@ cell : metacell : type : index"] == [1 + (1 + index % 300) % 3 for index in 1:100_000]
     end
 
-    # The dictionary of an axis maps its entries to indices of the smallest unsigned type that holds them.
+    # The dictionary of an axis maps its entries to `UInt32` indices, whatever the axis length.
     nested_test("axis_dict_type") do
         daf = MemoryDaf(; name = "memory!")
         add_axis!(daf, "cell", ["c$(index)" for index in 1:100_000])
         add_axis!(daf, "metacell", ["m$(index)" for index in 1:300])
+        add_axis!(daf, "type", ["t$(index)" for index in 1:3])
         set_vector!(daf, "cell", "metacell", ["m$(1 + index % 300)" for index in 1:100_000])
         @test valtype(axis_dict(daf, "cell")) == UInt32
-        @test valtype(axis_dict(daf, "metacell")) == UInt16
+        @test valtype(axis_dict(daf, "metacell")) == UInt32
+        @test valtype(axis_dict(daf, "type")) == UInt32
         @test valtype(get_vector(daf, "cell", "metacell").dicts[1]) == UInt32
         @test axis_indices(daf, "metacell", ["m7", "m300"]) == [7, 300]
-        @test eltype(axis_indices(daf, "metacell", ["m7", "m300"])) == UInt16
-        @test axis_indices(daf, "metacell", ["m7", ""]; allow_empty = true) isa Vector{UInt16}
+        @test eltype(axis_indices(daf, "metacell", ["m7", "m300"])) == UInt32
+        @test axis_indices(daf, "metacell", ["m7", ""]; allow_empty = true) isa Vector{UInt32}
         @test get_vector(daf, "cell", "metacell")["c299"] == "m300"
     end
 

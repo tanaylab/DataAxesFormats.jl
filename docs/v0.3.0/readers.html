@@ -992,16 +992,18 @@ true
 <code>entries
 </code> must exist in the 
 <code>axis
-</code>. The indices are of the smallest unsigned type that holds the axis length.
+</code>. The indices are 
+<code>UInt32
+</code>, whatever the axis length.
 </p>
 <pre>
 <code class="language-julia hljs">axis_indices(example_metacells_daf(), &quot;type&quot;, [&quot;MPP&quot;, &quot;&quot;]; allow_empty = true)
 
 # output
 
-2-element Vector{UInt8}:
- 0x04
- 0x00
+2-element Vector{UInt32}:
+ 0x00000004
+ 0x00000000
 </code>
 </pre>
 </div>
@@ -1024,18 +1026,20 @@ true
 <code class="language-julia hljs">axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{&lt;:AbstractString, &lt;:Integer}
 </code>
 </pre>
-<p>Return a dictionary converting axis entry names to their integer index. The indices are of the smallest unsigned type that holds the axis length.
+<p>Return a dictionary converting axis entry names to their integer index. The indices are 
+<code>UInt32
+</code>, whatever the axis length.
 </p>
 <pre>
 <code class="language-julia hljs">axis_dict(example_metacells_daf(), &quot;type&quot;)
 
 # output
 
-OrderedCollections.OrderedDict{AbstractString, UInt8} with 4 entries:
-  &quot;memory-B&quot; =&gt; 0x01
-  &quot;MEBEMP-E&quot; =&gt; 0x02
-  &quot;MEBEMP-L&quot; =&gt; 0x03
-  &quot;MPP&quot;      =&gt; 0x04
+OrderedCollections.OrderedDict{AbstractString, UInt32} with 4 entries:
+  &quot;memory-B&quot; =&gt; 0x00000001
+  &quot;MEBEMP-E&quot; =&gt; 0x00000002
+  &quot;MEBEMP-L&quot; =&gt; 0x00000003
+  &quot;MPP&quot;      =&gt; 0x00000004
 </code>
 </pre>
 </div>

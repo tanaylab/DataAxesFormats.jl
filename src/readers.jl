@@ -395,19 +395,19 @@ end
 """
     axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, <:Integer}
 
-Return a dictionary converting axis entry names to their integer index. The indices are of the smallest unsigned type
-that holds the axis length.
+Return a dictionary converting axis entry names to their integer index. The indices are `UInt32`, whatever the axis
+length.
 
 ```jldoctest
 axis_dict(example_metacells_daf(), "type")
 
 # output
 
-OrderedCollections.OrderedDict{AbstractString, UInt8} with 4 entries:
-  "memory-B" => 0x01
-  "MEBEMP-E" => 0x02
-  "MEBEMP-L" => 0x03
-  "MPP"      => 0x04
+OrderedCollections.OrderedDict{AbstractString, UInt32} with 4 entries:
+  "memory-B" => 0x00000001
+  "MEBEMP-E" => 0x00000002
+  "MEBEMP-L" => 0x00000003
+  "MPP"      => 0x00000004
 ```
 """
 function axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, <:Integer}
@@ -432,16 +432,16 @@ end
 
 Return a vector of the indices of the `entries` in the `axis`. If `allow_empty`, the empty string is converted to a zero
 index. If `allow_missing`, any non-empty strings that do not exist are likewise converted to a zero index. Otherwise,
-all `entries` must exist in the `axis`. The indices are of the smallest unsigned type that holds the axis length.
+all `entries` must exist in the `axis`. The indices are `UInt32`, whatever the axis length.
 
 ```jldoctest
 axis_indices(example_metacells_daf(), "type", ["MPP", ""]; allow_empty = true)
 
 # output
 
-2-element Vector{UInt8}:
- 0x04
- 0x00
+2-element Vector{UInt32}:
+ 0x00000004
+ 0x00000000
 ```
 """
 function axis_indices(
