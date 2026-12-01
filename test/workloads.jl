@@ -1,7 +1,7 @@
 # The compile cases which still compile, until the workload covers them; it shrinks to empty. A compile shows under the
 # first case which needs it, so covering one may move a gap to a later case. The test fails if a case here stops
 # compiling, so it must then be removed.
-const KNOWN_COMPILE_GAPS = Set{String}(["viewer.memory"])
+const KNOWN_COMPILE_GAPS = Set{String}()
 
 nested_test("workloads") do
     nested_test("run_workload") do
