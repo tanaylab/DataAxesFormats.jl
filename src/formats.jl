@@ -1436,7 +1436,16 @@ function as_named_vector(format::FormatReader, axis::AbstractString, vector::Nam
 end
 
 function as_named_vector(format::FormatReader, axis::AbstractString, vector::AbstractVector)::NamedArray
-    axis_dict = get_axis_dict_through_cache(format, axis)
+    return named_vector(vector, get_axis_dict_through_cache(format, axis), axis)
+end
+
+# The `vector` named by the `axis_dict` of the `axis`. A barrier: callers hold the dictionary under an abstract type,
+# and the length and the `NamedArray` constructor are compiled for its real type here.
+function named_vector(
+    vector::AbstractVector,
+    axis_dict::AbstractDict{<:AbstractString, <:Integer},
+    axis::Union{AbstractString, Symbol},
+)::NamedArray
     @assert Int(length(vector)) == length(axis_dict)
     return NamedArray(vector, (axis_dict,), (axis,))
 end
@@ -1459,10 +1468,32 @@ function as_named_matrix(
     columns_axis::AbstractString,
     matrix::AbstractMatrix,
 )::NamedArray
-    rows_axis_dict = get_axis_dict_through_cache(format, rows_axis)
-    columns_axis_dict = get_axis_dict_through_cache(format, columns_axis)
+    return named_matrix(
+        matrix,
+        get_axis_dict_through_cache(format, rows_axis),
+        get_axis_dict_through_cache(format, columns_axis),
+        rows_axis,
+        columns_axis,
+    )
+end
+
+# The `matrix` named by the `rows_axis_dict` of the `rows_axis` and the `columns_axis_dict` of the `columns_axis`. A
+# barrier, as `named_vector` is.
+function named_matrix(
+    matrix::AbstractMatrix,
+    rows_axis_dict::AbstractDict{<:AbstractString, <:Integer},
+    columns_axis_dict::AbstractDict{<:AbstractString, <:Integer},
+    rows_axis::Union{AbstractString, Symbol},
+    columns_axis::Union{AbstractString, Symbol},
+)::NamedArray
     @assert size(matrix) == (length(rows_axis_dict), length(columns_axis_dict))
     return NamedArray(matrix, (rows_axis_dict, columns_axis_dict), (rows_axis, columns_axis))
+end
+
+# The sparse vector of the `size` assembled from its `nzind` and `nzval`, as a format reads them. A barrier, as
+# `named_vector` is: the format reads its parts under abstract types.
+function assembled_sparse_vector(size::Integer, nzind::AbstractVector, nzval::AbstractVector)::SparseVector
+    return SparseVector(size, nzind, nzval)
 end
 
 function put_cached_dependency_key!(format::FormatReader, cache_key::CacheKey, dependency_key::CacheKey)::Nothing

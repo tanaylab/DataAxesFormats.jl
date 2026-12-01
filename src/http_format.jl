@@ -290,7 +290,7 @@ function Formats.format_get_vector(
         nzval_vector = read_sparse_component_materialized(http, "$(base_key).nzval", element_type, nzval_descriptor)
         @assert length(nzval_vector) == length(nzind_vector)
     end
-    return (SparseVector(size, nzind_vector, nzval_vector), Formats.MemoryData)
+    return (Formats.assembled_sparse_vector(size, nzind_vector, nzval_vector), Formats.MemoryData)
 end
 
 function Formats.format_vector_metadata(http::HttpDaf, axis::AbstractString, name::AbstractString)::PropertyMetadata

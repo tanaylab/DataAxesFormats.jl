@@ -775,7 +775,7 @@ function Formats.format_get_vector(
                 nzval_vector = fill(true, nnz)
                 cache_group = Formats.MemoryData
             end
-            vector = SparseVector(size, nzind_vector, nzval_vector)
+            vector = Formats.assembled_sparse_vector(size, nzind_vector, nzval_vector)
         end
     end
 

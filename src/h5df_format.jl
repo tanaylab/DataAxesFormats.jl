@@ -995,7 +995,7 @@ function property_vector(
                 nzval_vector, nzval_cache_group = dataset_as_materialized_vector(nzval_dataset)
             end
 
-            vector = SparseVector(nelements, nzind_vector, nzval_vector)
+            vector = Formats.assembled_sparse_vector(nelements, nzind_vector, nzval_vector)
             cache_group = if (nzind_cache_group == Formats.MappedData && nzval_cache_group == Formats.MappedData)
                 Formats.MappedData
             else

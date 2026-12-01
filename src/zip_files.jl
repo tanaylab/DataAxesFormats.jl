@@ -1059,12 +1059,12 @@ function Formats.format_get_vector(
     if nzval_present
         nzval_vector, _, nzval_cache_group =
             packed_format_open_sparse_component_eager(zip_daf, base_key, "nzval", eltype, json, nnz)
-        sparse_vector = SparseVector(n_elements, nzind_vector, nzval_vector)
+        sparse_vector = Formats.assembled_sparse_vector(n_elements, nzind_vector, nzval_vector)
         return (sparse_vector, combine_cache_groups(nzind_cache_group, nzval_cache_group))
     end
 
     nzval_vector = fill(true, nnz)
-    sparse_vector = SparseVector(n_elements, nzind_vector, nzval_vector)
+    sparse_vector = Formats.assembled_sparse_vector(n_elements, nzind_vector, nzval_vector)
     return (sparse_vector, Formats.MemoryData)
 end
 
