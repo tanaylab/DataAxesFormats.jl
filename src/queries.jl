@@ -1378,7 +1378,7 @@ function get_query(
                 result = cached::Union{Set{String}, StorageScalar, NamedArray}
             end
         end
-        @debug (  # NOJET
+        @debug (
             "get_query daf: $(brief(daf)) query_sequence: $(query_sequence) cache: $(cache) result: $(brief(result))"
         ) _group = :daf_queries
         return result
@@ -1403,7 +1403,7 @@ function print_query_stack_entry(query_operation::QueryOperation)::Nothing  # UN
 end
 
 function print_query_stack_entry(names_state::NamesState)::Nothing  # UNTESTED
-    println("   names_set: $(brief(names_state.names_set))")
+    println("   names_set: $(brief(names_state.names_set))")  # NOJET
     return nothing
 end
 
@@ -1455,13 +1455,16 @@ mutable struct VectorState
 end
 
 function assert_is_valid(vector_state::VectorState)::Nothing
-    if vector_state.vector_entries !== nothing
-        @assert vector_state.vector_values !== nothing
-        @assert vector_length(vector_state.vector_entries) == vector_length(vector_state.vector_values)
+    vector_entries = vector_state.vector_entries
+    vector_values = vector_state.vector_values
+    pending_final_values = vector_state.pending_final_values
+    if vector_entries !== nothing
+        @assert vector_values !== nothing
+        @assert vector_length(vector_entries) == vector_length(vector_values)
     end
-    if vector_state.pending_final_values !== nothing
-        @assert vector_state.vector_values !== nothing
-        @assert length(vector_state.pending_final_values.index_per_element) == vector_length(vector_state.vector_values)
+    if pending_final_values !== nothing
+        @assert vector_values !== nothing
+        @assert length(pending_final_values.index_per_element) == vector_length(vector_values)
     end
     if vector_state.is_complete_property_axis
         @assert vector_state.pending_final_values === nothing
@@ -1476,7 +1479,7 @@ end
 
 # The size of a `matrix`. A function barrier for its type.
 function matrix_size(matrix::AbstractMatrix)::Tuple{Int, Int}
-    return size(matrix)
+    return (size(matrix, 1), size(matrix, 2))
 end
 
 function VectorState()::VectorState
@@ -1534,19 +1537,22 @@ end
 function assert_is_valid(matrix_state::MatrixState)::Nothing
     assert_is_valid(matrix_state.rows_state)
     assert_is_valid(matrix_state.columns_state)
-    if matrix_state.pending_final_values !== nothing
-        @assert matrix_state.matrix_values !== nothing
-        @assert size(matrix_state.pending_final_values.index_per_element) == matrix_size(matrix_state.matrix_values)
+    matrix_values = matrix_state.matrix_values
+    pending_final_values = matrix_state.pending_final_values
+    if pending_final_values !== nothing
+        @assert matrix_values !== nothing
+        @assert size(pending_final_values.index_per_element) == matrix_size(matrix_values)
     end
-    if matrix_state.matrix_values !== nothing
-        @assert matrix_state.rows_state !== nothing
-        @assert matrix_state.rows_state.vector_values !== nothing
-        @assert matrix_state.columns_state !== nothing
-        @assert matrix_state.columns_state.vector_values !== nothing
-        @assert matrix_size(matrix_state.matrix_values) == (
-            vector_length(matrix_state.rows_state.vector_values),
-            vector_length(matrix_state.columns_state.vector_values),
-        )
+    if matrix_values !== nothing
+        rows_state = matrix_state.rows_state
+        columns_state = matrix_state.columns_state
+        @assert rows_state !== nothing
+        @assert columns_state !== nothing
+        rows_values = rows_state.vector_values
+        columns_values = columns_state.vector_values
+        @assert rows_values !== nothing
+        @assert columns_values !== nothing
+        @assert matrix_size(matrix_values) == (vector_length(rows_values), vector_length(columns_values))
     end
     return nothing
 end
@@ -1768,7 +1774,9 @@ function get_query_result(
     @assert dependency_keys !== nothing
 
     if is_all_stack(query_state, (NamesState,))
-        return (pop!(query_state.stack).names_set, dependency_keys)
+        names_set = (pop!(query_state.stack)::NamesState).names_set
+        @assert names_set !== nothing
+        return (names_set, dependency_keys)
     end
 
     if is_all_stack(query_state, (ScalarState,))
@@ -1928,10 +1936,13 @@ though it may still fail if applied to specific data due to invalid data values 
 """
 function is_axis_query(query_sequence::QueryString)::Bool
     query_state = get_query_final_state(nothing, as_query_sequence(query_sequence), :is_axis)
-    return is_all_stack(query_state, (VectorState,)) &&
-           query_state.stack[end].entries_axis_name !== nothing &&
-           query_state.stack[end].property_axis_name == query_state.stack[end].entries_axis_name &&
-           query_state.stack[end].property_name == "name"
+    if !is_all_stack(query_state, (VectorState,))
+        return false
+    end
+    vector_state = query_state.stack[end]::VectorState
+    return vector_state.entries_axis_name !== nothing &&
+           vector_state.property_axis_name == vector_state.entries_axis_name &&
+           vector_state.property_name == "name"
 end
 
 """
@@ -1944,10 +1955,12 @@ function query_axis_name(query_string::QueryString)::AbstractString
     query_sequence = as_query_sequence(query_string)
     query_state = get_query_final_state(nothing, as_query_sequence(query_sequence), :axis_name)
     @assert is_all_stack(query_state, (VectorState,))
-    @assert query_state.stack[end].entries_axis_name !== nothing
-    @assert query_state.stack[end].property_name == "name"
-    @assert query_state.stack[end].entries_axis_name == query_state.stack[end].property_axis_name
-    return query_state.stack[end].entries_axis_name
+    vector_state = query_state.stack[end]::VectorState
+    entries_axis_name = vector_state.entries_axis_name
+    @assert entries_axis_name !== nothing
+    @assert vector_state.property_name == "name"
+    @assert entries_axis_name == vector_state.property_axis_name
+    return entries_axis_name
 end
 
 """
@@ -2965,8 +2978,8 @@ function axis_without_name(query_operation::QueryOperation)::Bool
 end
 
 # Julia 1.12 keeps the precompiled code of a call only if the code has at least one edge (a call it depends on), or if
-# kept code calls it. `stack_has_top` calls this dynamically, and its body calls nothing, so `identity` gives it an edge.
-# Then a session doesn't compile it again.
+# kept code calls it. `stack_has_top` calls this dynamically, and its body calls nothing, so `identity` gives it an
+# edge. Then a session doesn't compile it again.
 function vector_axis(::QueryState, query_value::QueryStackElement)::Bool
     return identity(query_value isa VectorState && query_value.property_axis_name !== nothing)
 end
