@@ -1457,16 +1457,26 @@ end
 function assert_is_valid(vector_state::VectorState)::Nothing
     if vector_state.vector_entries !== nothing
         @assert vector_state.vector_values !== nothing
-        @assert length(vector_state.vector_entries) == length(vector_state.vector_values)
+        @assert vector_length(vector_state.vector_entries) == vector_length(vector_state.vector_values)
     end
     if vector_state.pending_final_values !== nothing
         @assert vector_state.vector_values !== nothing
-        @assert length(vector_state.pending_final_values.index_per_element) == length(vector_state.vector_values)
+        @assert length(vector_state.pending_final_values.index_per_element) == vector_length(vector_state.vector_values)
     end
     if vector_state.is_complete_property_axis
         @assert vector_state.pending_final_values === nothing
     end
     return nothing
+end
+
+# The length of a `vector` (as an `Int`, even if its indices are of another type). A function barrier for its type.
+function vector_length(vector::AbstractVector)::Int
+    return length(vector)
+end
+
+# The size of a `matrix`. A function barrier for its type.
+function matrix_size(matrix::AbstractMatrix)::Tuple{Int, Int}
+    return size(matrix)
 end
 
 function VectorState()::VectorState
@@ -1526,15 +1536,17 @@ function assert_is_valid(matrix_state::MatrixState)::Nothing
     assert_is_valid(matrix_state.columns_state)
     if matrix_state.pending_final_values !== nothing
         @assert matrix_state.matrix_values !== nothing
-        @assert size(matrix_state.pending_final_values.index_per_element) == size(matrix_state.matrix_values)
+        @assert size(matrix_state.pending_final_values.index_per_element) == matrix_size(matrix_state.matrix_values)
     end
     if matrix_state.matrix_values !== nothing
         @assert matrix_state.rows_state !== nothing
         @assert matrix_state.rows_state.vector_values !== nothing
         @assert matrix_state.columns_state !== nothing
         @assert matrix_state.columns_state.vector_values !== nothing
-        @assert size(matrix_state.matrix_values) ==
-                (length(matrix_state.rows_state.vector_values), length(matrix_state.columns_state.vector_values))
+        @assert matrix_size(matrix_state.matrix_values) == (
+            vector_length(matrix_state.rows_state.vector_values),
+            vector_length(matrix_state.columns_state.vector_values),
+        )
     end
     return nothing
 end
@@ -1655,25 +1667,25 @@ function error_invalid_operation(query_state::QueryState)::Nothing
 end
 
 function is_complete(query_state::QueryState)::Bool
-    return (  # NOJET
-        is_all_stack(query_state, (NamesState,)) ||
-        is_all_stack(query_state, (ScalarState,)) ||
-        (
-            is_all_stack(query_state, (VectorState,)) &&
-            query_state.stack[1].vector_entries !== nothing &&
-            query_state.stack[1].vector_values !== nothing
-        ) ||
-        (
-            is_all_stack(query_state, (MatrixState,)) &&
-            query_state.stack[1].rows_state !== nothing &&
-            query_state.stack[1].rows_state.vector_entries !== nothing &&
-            query_state.stack[1].rows_state.pending_final_values === nothing &&
-            query_state.stack[1].columns_state !== nothing &&
-            query_state.stack[1].columns_state.vector_entries !== nothing &&
-            query_state.stack[1].columns_state.pending_final_values === nothing &&
-            query_state.stack[1].matrix_values !== nothing
-        )
-    )
+    if is_all_stack(query_state, (NamesState,)) || is_all_stack(query_state, (ScalarState,))
+        return true
+    elseif is_all_stack(query_state, (VectorState,))
+        vector_state = query_state.stack[1]::VectorState
+        return vector_state.vector_entries !== nothing && vector_state.vector_values !== nothing
+    elseif is_all_stack(query_state, (MatrixState,))
+        matrix_state = query_state.stack[1]::MatrixState
+        rows_state = matrix_state.rows_state
+        columns_state = matrix_state.columns_state
+        return rows_state !== nothing &&
+               rows_state.vector_entries !== nothing &&
+               rows_state.pending_final_values === nothing &&
+               columns_state !== nothing &&
+               columns_state.vector_entries !== nothing &&
+               columns_state.pending_final_values === nothing &&
+               matrix_state.matrix_values !== nothing
+    else
+        return false
+    end
 end
 
 function is_all_stack(query_state::QueryState, expected::NTuple{N, Union{Type, Function}})::Bool where {N}
@@ -2952,8 +2964,11 @@ function axis_without_name(query_operation::QueryOperation)::Bool
     return query_operation isa Axis && query_operation.axis_name === nothing
 end
 
+# Julia 1.12 keeps the precompiled code of a call only if the code has at least one edge (a call it depends on), or if
+# kept code calls it. `stack_has_top` calls this dynamically, and its body calls nothing, so `identity` gives it an edge.
+# Then a session doesn't compile it again.
 function vector_axis(::QueryState, query_value::QueryStackElement)::Bool
-    return query_value isa VectorState && query_value.property_axis_name !== nothing
+    return identity(query_value isa VectorState && query_value.property_axis_name !== nothing)
 end
 
 function vector_maybe_axis(query_state::QueryState, query_value::QueryStackElement)::Bool
@@ -3616,7 +3631,7 @@ function add_final_values!(::VectorState, ::Nothing)::Nothing
 end
 
 function add_final_values!(vector_state::VectorState, if_not::IfNot)::Nothing
-    mask = convert(BitVector, as_booleans(vector_state.vector_values))  # NOJET
+    mask = as_bit_vector(vector_state.vector_values)  # NOJET
     pending_final_values = vector_state.pending_final_values
     if pending_final_values !== nothing
         mask .|= has_final_value_per_element(pending_final_values)
@@ -3814,9 +3829,19 @@ end
 
 # The mask of the entries of the `base_state`. It is true for the entries of the `mask_state` whose values are true.
 function mask_of_base_entries(base_state::VectorState, mask_state::VectorState)::Vector{Bool}
-    mask = zeros(Bool, length(base_state.vector_values))
-    mask[index_per_entry(base_state, mask_state)] .= as_booleans(mask_state.vector_values)  # NOJET
+    mask = zeros(Bool, vector_length(base_state.vector_values))  # NOJET
+    set_mask_entries!(mask, index_per_entry(base_state, mask_state), as_booleans(mask_state.vector_values))  # NOJET
     return mask
+end
+
+# Set the entries of the `mask` at the `indices` to the `values`. A function barrier for their types.
+function set_mask_entries!(
+    mask::Vector{Bool},
+    indices::AbstractVector{<:Integer},
+    values::Union{AbstractVector{Bool}, BitVector},
+)::Nothing
+    mask[indices] .= values
+    return nothing
 end
 
 function lookup_vector_other_mask(
@@ -5470,8 +5495,16 @@ function as_entries(values::AbstractVector)::AbstractVector{<:AbstractString}
     return string.(values)
 end
 
+# The values of a `vector` as a `BitVector` (see `as_booleans`). A function barrier for its type.
+function as_bit_vector(vector::AbstractVector)::BitVector
+    return convert(BitVector, as_booleans(vector))
+end
+
+# Julia 1.12 keeps the precompiled code of a call only if the code has at least one edge (a call it depends on), or if
+# kept code calls it. Masks call this dynamically, and its body calls nothing, so `identity` gives it an edge. Then a
+# session doesn't compile it again.
 function as_booleans(vector::Union{AbstractVector{Bool}, BitVector})::Union{AbstractVector{Bool}, BitVector}
-    return vector
+    return identity(vector)
 end
 
 function as_booleans(vector::AbstractVector{<:AbstractString})::Union{AbstractVector{Bool}, BitVector}
