@@ -1627,6 +1627,86 @@ nested_test("packed_format") do
         end
     end
 
+    # Indices of other integer types than `Int` read a lazy packed array, as they read an in-memory one.
+    nested_test("non_int_indices") do
+        mktempdir() do path
+            daf = FilesDaf("$(path)/packed", "w+"; name = "packed!")
+            add_axis!(daf, "cell", ["C$(index)" for index in 1:4096])
+            add_axis!(daf, "gene", ["A", "B", "C"])
+            values = Float32.(reshape(1:(4096 * 3), 4096, 3))
+            set_matrix!(daf, "cell", "gene", "values", values; relayout = false, packed = true)
+            set_vector!(daf, "cell", "score", Float32.(1:4096); packed = true)
+            set_vector!(daf, "gene", "is_kept", [true, false, true])
+            named_matrix = get_matrix(daf, "cell", "gene", "values"; relayout = false)
+            matrix = named_matrix.array
+            @test matrix isa DataAxesFormats.PackedFormat.ChunkedArray
+
+            nested_test("index_vectors") do
+                @test matrix[UInt32[1, 2, 4095], :] == values[[1, 2, 4095], :]
+                @test matrix[:, UInt32[1, 3]] == values[:, [1, 3]]
+                @test collect(view(matrix, :, UInt32[1, 3])) == values[:, [1, 3]]
+                return nothing
+            end
+
+            nested_test("ranges") do
+                @test matrix[UInt8(1):UInt8(3), :] == values[1:3, :]
+                @test matrix[1:3, UInt8(1):UInt8(2)] == values[1:3, 1:2]
+                @test matrix[:, UInt32(2)] == values[:, 2]
+                return nothing
+            end
+
+            nested_test("masks") do
+                is_odd = BitVector(isodd.(1:4096))
+                @test matrix[is_odd, :] == values[is_odd, :]
+                return nothing
+            end
+
+            nested_test("names") do
+                @test named_matrix[:, "B"] == values[:, 2]
+                @test named_matrix[["C1", "C7"], :] == values[[1, 7], :]
+                return nothing
+            end
+
+            nested_test("queries") do
+                @test daf["@ cell @ gene [ is_kept ] :: values"] == values[:, [1, 3]]
+                flipped_values = Matrix(transpose(values))
+                set_matrix!(daf, "gene", "cell", "flipped", flipped_values; relayout = false, packed = true)
+                @test daf["@ cell [ score < 10 ] @ gene :: flipped"] == values[1:9, :]
+                @test daf["@ cell [ score < 3 | score > 4094 ] @ gene :: flipped"] == values[[1, 2, 4095, 4096], :]
+                return nothing
+            end
+
+            # Some rows of a matrix stored in both layouts are read from the columns of the other layout.
+            nested_test("both_layouts") do
+                both_path = "$(path)/both"
+                both = FilesDaf(both_path, "w"; packed = true)
+                add_axis!(both, "row", ["R$(index)" for index in 1:300])
+                add_axis!(both, "column", ["C$(index)" for index in 1:400])
+                set_vector!(both, "row", "is_few", [index % 7 == 0 for index in 1:300])
+                dense = Float32.(reshape(1:(300 * 400), 300, 400))
+                # Small chunks, so the columns of both layouts are packed.
+                target_chunk_kb = DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB
+                DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = 1
+                try
+                    set_matrix!(both, "row", "column", "dense", dense; relayout = true)
+                finally
+                    DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = target_chunk_kb
+                end
+                reader = FilesDaf(both_path, "r")
+                @test get_matrix(reader, "column", "row", "dense"; relayout = false).array isa
+                      DataAxesFormats.PackedFormat.ChunkedArray
+                @test reader["@ row [ is_few ] @ column :: dense"] == dense[7:7:300, :]
+                return nothing
+            end
+
+            nested_test("reorder") do
+                reorder_axes!(daf, Dict("gene" => UInt32[3, 1, 2]))
+                @test get_matrix(daf, "cell", "gene", "values"; relayout = false) == values[:, [3, 1, 2]]
+                return nothing
+            end
+        end
+    end
+
     nested_test("format_zip_entry_name") do
         @test DataAxesFormats.PackedFormat.format_zip_entry_name(UInt8[0x61, 0x5c, 0x1f, 0x7e]) == "a\\x5c\\x1f~"
     end

@@ -1504,7 +1504,7 @@ function array_as_materialized_vector(daf::ZarrDaf, array::ZArray{T})::Tuple{Vec
     if mmapped !== nothing
         return mmapped
     else
-        return (array[:], Formats.MemoryData)
+        return (array[:], Formats.MemoryData)  # NOJET
     end
 end
 

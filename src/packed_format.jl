@@ -1312,6 +1312,13 @@ function TanayLabUtilities.MatrixLayouts.major_axis(::ChunkedArray{T, 2})::Maybe
     return TanayLabUtilities.MatrixLayouts.Columns
 end
 
+# A view of some of the rows and columns of a `ChunkedArray` (as made by DiskArrays) keeps its columns.
+function TanayLabUtilities.MatrixLayouts.major_axis(
+    ::DiskArrays.SubDiskArray{T, 2, <:ChunkedArray{T, 2}},
+)::Maybe{Int8} where {T}
+    return TanayLabUtilities.MatrixLayouts.Columns
+end
+
 function DiskArrays.readblock!(
     array::ChunkedArray{T, N},
     destination::AbstractArray{<:Any, N},
@@ -1323,8 +1330,35 @@ function DiskArrays.readblock!(
         destination .= view(materialization, ranges...)
         return nothing
     end
-    read_chunks!(array, destination, ranges, nothing)
+    read_chunks!(array, destination, map(int_index, ranges), nothing)
     return nothing
+end
+
+# DiskArrays finds the chunks of `Int` positions only, so indices of other integer types are converted first.
+Base.@propagate_inbounds function Base.getindex(array::ChunkedArray, indices...)
+    @boundscheck checkbounds(array, indices...)
+    return DiskArrays.getindex_disk(array, map(int_index, indices)...)
+end
+
+@inline function Base.view(array::ChunkedArray, indices::Union{Integer, AbstractArray, Colon}...)
+    return DiskArrays.view_disk(array, map(int_index, indices)...)
+end
+
+# The `index` with its integer positions as `Int`. A mask of `Bool` values stays as it is.
+function int_index(index::Any)::Any
+    return index
+end
+
+function int_index(index::Integer)::Integer
+    return index isa Bool ? index : Int(index)
+end
+
+function int_index(index::AbstractUnitRange{<:Integer})::AbstractUnitRange{<:Integer}
+    return UnitRange{Int}(index)
+end
+
+function int_index(index::AbstractVector{<:Integer})::AbstractVector{<:Integer}
+    return eltype(index) == Bool ? index : convert(AbstractVector{Int}, index)
 end
 
 # Read the chunks of the requested `ranges` into the `destination`. Without a `scratch`, chunks are looked up in the
@@ -3402,7 +3436,7 @@ function rewrite_zip_only_as_dual_format_shard(
         buffer_suffix_byte_fetcher(mmap_bytes);
         pool = LOCAL_CHUNK_POOL,
     )
-    decoded = source_array[ntuple(_ -> Colon(), Val(N))...]  # NOJET
+    decoded = source_array[ntuple(_ -> Colon(), Val(N))...]
     bytes_bytes_codecs = v3_bytes_codecs_for(codec, T)
     write(destination_path, encode_packed_dense_array(decoded, inner_chunk_shape, bytes_bytes_codecs))
     return nothing
