@@ -189,6 +189,12 @@ nested_test("operations") do
                 @test dense_log_result isa Vector{Float64}
                 @test isapprox(dense_log_result, log.([0.0, 1.0, 0.0, 3.0] .+ 0.5))
             end
+
+            # Fewer than 64 entries, with `UInt64` axes.
+            nested_test("read_only_uint64") do
+                values = SparseArrays.ReadOnly(SparseVector{Bool, UInt64}(60, UInt64[3, 10, 60], [true, true, true]))
+                @test DataAxesFormats.Registry.compute_eltwise(Round(), values) == values
+            end
         end
 
         nested_test("clamp") do
@@ -351,6 +357,12 @@ nested_test("operations") do
             nested_test("vector") do
                 set_vector!(daf, "cell", "value", [-1, 2])
                 @test with_type(daf["@ cell : value % Convert type Int8"]) == ([-1, 2], Int8)
+            end
+
+            # Fewer than 64 entries, with `UInt64` axes.
+            nested_test("read_only_uint64") do
+                values = SparseArrays.ReadOnly(SparseVector{Float32, UInt64}(60, UInt64[3, 10, 60], Float32[1, 1, 1]))
+                @test DataAxesFormats.Registry.compute_eltwise(Convert(; type = Bool), values) == values
             end
 
             nested_test("matrix") do

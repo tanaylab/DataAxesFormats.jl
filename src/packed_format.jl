@@ -795,7 +795,7 @@ function Base.copyto!(
     first_source_element::Integer,
     n_copied::Integer,
 )::PackedSparseComponent{T} where {T}
-    last_element = first_element + n_copied - 1
+    last_element = Int(first_element + n_copied - 1)
     @assert 1 <= first_element && last_element <= component.n_elements
     if component.all_true_chunks !== nothing &&
        (@atomic component.is_only_true[1]) &&
@@ -803,8 +803,9 @@ function Base.copyto!(
         stop_only_true!(component)
     end
 
-    element = first_element
-    source_element = first_source_element
+    # The chunks are found by `Int` positions only.
+    element = Int(first_element)
+    source_element = Int(first_source_element)
     while element <= last_element
         chunk_index = cld(element, component.chunk_length)
         chunk_first_element = (chunk_index - 1) * component.chunk_length + 1

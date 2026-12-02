@@ -1116,6 +1116,32 @@ nested_test("packed_format") do
                             return nothing
                         end
 
+                        # `copy_columns!` writes the packed components at `UInt64` positions.
+                        nested_test("uint64_indices") do
+                            n_stored_per_column = 1050
+                            colptr = UInt64[1, n_stored_per_column + 1, 2 * n_stored_per_column + 1]
+                            rowval = repeat(UInt64.(1:n_stored_per_column), 2)
+                            expected = SparseMatrixCSC(2000, 2, colptr, rowval, Float32.(1:(2 * n_stored_per_column)))
+                            daf = create_daf()
+                            add_axis!(daf, "row", ["r$(index)" for index in 1:2000])
+                            add_axis!(daf, "column", ["c1", "c2"])
+                            empty_sparse_matrix!(
+                                daf,
+                                "row",
+                                "column",
+                                "data",
+                                Float32,
+                                nnz(expected),
+                                UInt64;
+                                relayout = false,
+                            ) do filled_colptr, filled_rowval, filled_nzval
+                                copy_columns!(filled_colptr, filled_rowval, filled_nzval, expected)
+                                return nothing
+                            end
+                            @test get_matrix(daf, "row", "column", "data"; relayout = false) == expected
+                            return nothing
+                        end
+
                         # The first two chunks of 8,192 `Bool` values are all true, so they are only listed. The first
                         # `false` starts the writer, which then encodes the listed chunks.
                         nested_test("optimistic_bool") do

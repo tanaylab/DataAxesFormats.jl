@@ -719,7 +719,10 @@ function compute_eltwise(operation::Round, input::StorageMatrix)::StorageMatrix
 end
 
 function compute_eltwise(operation::Round, input::StorageVector{<:StorageReal})::StorageVector{<:StorageReal}
-    return round.(int_type_for(eltype(input), operation.type), input)
+    type = int_type_for(eltype(input), operation.type)
+    # Not `round.(type, input)`: in Julia 1.12, broadcasting into a `BitVector` over `OneTo{UInt64}` axes with fewer
+    # than 64 entries indexes out of bounds (e.g. a read-only sparse vector with `UInt64` indices).
+    return map(value -> round(type, value), input)
 end
 
 function compute_eltwise(operation::Round, input::StorageReal)::StorageReal
@@ -932,7 +935,8 @@ function compute_eltwise(operation::Convert, input::StorageMatrix)::StorageMatri
 end
 
 function compute_eltwise(operation::Convert, input::StorageVector{<:StorageReal})::StorageVector{<:StorageReal}
-    return operation.type.(input)
+    # Not `operation.type.(input)`, for the same reason as in `Round`.
+    return map(operation.type, input)
 end
 
 function compute_eltwise(operation::Convert, input::StorageReal)::StorageReal
