@@ -4208,6 +4208,21 @@ nested_test("data") do
             end
         end
 
+        # A `BitArray` is stored one byte per element, so it reads back the same.
+        nested_test("bits") do
+            mktempdir() do path
+                daf = FilesDaf(path * "/bits", "w+"; name = "bits!")
+                add_axis!(daf, "cell", CELL_NAMES)
+                add_axis!(daf, "gene", GENE_NAMES)
+                set_vector!(daf, "cell", "is_good", BitVector([true, false, true]))
+                set_matrix!(daf, "cell", "gene", "is_high", BitMatrix(MASKS_BY_DEPTH[1]); relayout = false)
+                reopened = FilesDaf(path * "/bits", "r"; name = "reopened!")
+                @test get_vector(reopened, "cell", "is_good") == [true, false, true]
+                @test get_matrix(reopened, "cell", "gene", "is_high"; relayout = false) == MASKS_BY_DEPTH[1]
+                return nothing
+            end
+        end
+
         nested_test("root") do
             mktempdir() do path
                 path = path * "/test"

@@ -551,6 +551,13 @@ nested_test("queries") do
                 @test get_result(daf, "@ gene [ ! is_lateral ]"; axis_name = "gene") == ("gene", ["B" => "B"])
             end
 
+            # A sparse vector with `UInt64` indices and fewer than 64 entries.
+            nested_test("sparse_uint64") do
+                add_axis!(daf, "gene", ["A", "B", "C"])
+                set_vector!(daf, "gene", "is_lateral", SparseVector{Int8, UInt64}(3, UInt64[2], Int8[1]))
+                @test get_result(daf, "@ gene [ is_lateral ]"; axis_name = "gene") == ("gene", ["B" => "B"])
+            end
+
             nested_test("matrix") do
                 add_axis!(daf, "cell", ["X", "Y"])
                 add_axis!(daf, "gene", ["A", "B"])

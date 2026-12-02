@@ -5479,7 +5479,9 @@ function as_booleans(vector::AbstractVector{<:AbstractString})::Union{AbstractVe
 end
 
 function as_booleans(vector::AbstractVector{<:Real})::Union{AbstractVector{Bool}, BitVector}
-    return vector .!= 0
+    # Not `vector .!= 0`: in Julia 1.12, broadcasting into a `BitVector` over `OneTo{UInt64}` axes with fewer than 64
+    # entries indexes out of bounds (e.g. a read-only sparse vector with `UInt64` indices).
+    return map(!iszero, vector)
 end
 
 function as_booleans(matrix::Union{AbstractMatrix{Bool}, BitMatrix})::Union{AbstractMatrix{Bool}, BitMatrix}  # UNTESTED
