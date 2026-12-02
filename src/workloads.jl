@@ -137,6 +137,7 @@ const READS = Pair{String, Function}[
     "query" => daf -> Core.invokelatest(getindex, daf, "@ cell : age"),
     "query.mask" => daf -> Core.invokelatest(getindex, daf, "@ gene [ is_marker ] : is_lateral"),
     "get_query.cache" => daf -> Core.invokelatest(get_query, daf, "@ cell : age"; cache = false),
+    "has_axis" => daf -> Core.invokelatest(has_axis, daf, "cell"),
     "has_vector" => daf -> Core.invokelatest(has_vector, daf, "cell", "age"),
     "get_frame" => daf -> Core.invokelatest(get_frame, daf, "cell"),
     "axis_vector" => daf -> Core.invokelatest(axis_vector, daf, "cell"),
