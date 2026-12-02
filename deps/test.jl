@@ -3,6 +3,25 @@ Pkg.activate(".")
 
 using Logging
 using LoggingExtras
+using TOML
+
+# Tests which use NestedTests need its version 0.5 or later. A worktree made by a plain `git worktree add` has no copy
+# of the workspace manifest, so `make precompile` resolves an older NestedTests from the registry.
+manifest_path = Base.project_file_manifest_path(Base.active_project())
+if manifest_path !== nothing
+    nested_tests_entries = get(TOML.parsefile(manifest_path)["deps"], "NestedTests", nothing)
+    if nested_tests_entries !== nothing
+        nested_tests_version = VersionNumber(nested_tests_entries[1]["version"])
+        if nested_tests_version < v"0.5.0-dev"
+            println(
+                stderr,
+                "The tests need NestedTests 0.5 or later, but the manifest has $(nested_tests_version) " *
+                "(create a worktree with `make worktree TAG=<tag>`)",
+            )
+            exit(1)
+        end
+    end
+end
 
 module CountWarnings
 seen_problems = 0
