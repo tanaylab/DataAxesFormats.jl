@@ -972,10 +972,22 @@ nested_test("queries") do
 
             nested_test("~") do
                 @test get_result(daf, q"@ cell [ type ~ \^\[A-U\] ] : type") == ("cell", ["X" => "U"])
+
+                nested_test("complete") do
+                    set_vector!(daf, "cell", "label", ["AB", "B"])
+                    @test get_result(daf, "@ cell [ label ~ B ] : label") == ("cell", ["Y" => "B"])
+                    @test get_result(daf, Axis("cell") |> LookupVector("label") |> IsMatch(r"B")) ==
+                          ("cell", ["X" => false, "Y" => true])
+                end
             end
 
             nested_test("!~") do
                 @test get_result(daf, q"@ cell [ type !~ \^\[A-U\] ] : type") == ("cell", ["Y" => "V"])
+
+                nested_test("complete") do
+                    set_vector!(daf, "cell", "label", ["AB", "B"])
+                    @test get_result(daf, "@ cell [ label !~ B ] : label") == ("cell", ["X" => "AB"])
+                end
             end
 
             nested_test("integer") do
@@ -1070,6 +1082,21 @@ nested_test("queries") do
                                        at location:                           \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                                        for the daf data: memory!
                                        """) daf["@ cell : score / type =@ >> Sum"]
+                end
+
+                nested_test("!entry") do
+                    set_vector!(daf, "cell", "type", ["U", "Q", "V", "V"]; overwrite = true)
+                    @test_throws chomp("""
+                                       missing entry: Q
+                                       for the axis: type
+                                       in the query: @ cell : score / type =@ >> Sum || 0.0
+                                       """) daf["@ cell : score / type =@ >> Sum || 0.0"]
+                end
+
+                nested_test("empty") do
+                    set_vector!(daf, "cell", "type", ["U", "", "V", "V"]; overwrite = true)
+                    @test get_result(daf, "@ cell : score / type =@ >> Sum || 0.0") ==
+                          ("type", ["U" => 0.0, "V" => 5.0, "W" => 0.0])
                 end
             end
         end
@@ -1598,6 +1625,12 @@ nested_test("queries") do
                               """),
                     ) daf["@ gene @ cell :: UMIs |/ type =@ >| Sum"]
                 end
+
+                nested_test("!entry") do
+                    set_vector!(daf, "cell", "type", ["U", "Q", "V", "V"]; overwrite = true)
+                    query = "@ gene @ cell :: UMIs |/ type =@ >| Sum || 0"
+                    @test_throws r"missing entry: Q\n\s*for the axis: type\n" daf[query]
+                end
             end
 
             nested_test("row") do
@@ -1695,6 +1728,15 @@ nested_test("queries") do
                         """,
                     ) daf["@ cell @ gene :: UMIs -/ type =@ >- Sum"]
                 end
+
+                nested_test("!entry") do
+                    set_vector!(daf, "cell", "type", ["U", "Q", "V", "V"]; overwrite = true)
+                    @test_throws chomp("""
+                                       missing entry: Q
+                                       for the axis: type
+                                       in the query: @ cell @ gene :: UMIs -/ type =@ >- Sum || 0
+                                       """) daf["@ cell @ gene :: UMIs -/ type =@ >- Sum || 0"]
+                end
             end
         end
     end
@@ -1726,6 +1768,7 @@ nested_test("queries") do
             @test packed["@ cell : maybe =@ type ?? 0 : weight"] == [3.5, 0, 7]
             @test packed["@ cell : type :: score @ gene = B"] == [14, 28, 14]
             @test packed["@ cell : maybe =@ type ?? 0 :: score @ gene = B"] == [14, 0, 28]
+            @test packed["@ cell : type =@ @ gene :: score"] == [7 14; 14 28; 7 14]
             @test packed["@ cell : type :: distance @| T7"] == [7, 1014, 7]
             @test packed["@ cell : type :: distance @- T7"] == [7, 14, 7]
             @test packed["@ cell @ gene :: tag =@ type : weight"] == [3.5 7; 7 3.5; 3.5 10.5]

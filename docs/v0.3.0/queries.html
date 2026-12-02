@@ -873,7 +873,7 @@
 </code>
 </a>
 </td>
-<td style="text-align: left">Compare by matching to a regular expression.
+<td style="text-align: left">Compare by completely matching a regular expression.
 </td>
 </tr>
 <tr>
@@ -887,7 +887,7 @@
 </code>
 </a>
 </td>
-<td style="text-align: left">Compare by not matching to a regular expression.
+<td style="text-align: left">Compare by not completely matching a regular expression.
 </td>
 </tr>
 <tr>
@@ -6850,11 +6850,11 @@ memory-B │ 62.3077
 </pre>
 <p>By default the result vector is sorted by the group value (this is also used as the name in the result 
 <code>NamedArray
-</code>). Specifying an 
+</code>). An empty group value forms a group of its own. Specifying an 
 <a href="queries.html#DataAxesFormats.Queries.VECTOR_AS_AXIS">
 <code>VECTOR_AS_AXIS
 </code>
-</a> before the reduction operation changes this to require that the group values be entries in some axis. In this case the result vector will have one entry for each entry of the axis, in the axis order. If some axis entries do not have any vector values associated with them, then the reduction will fail (e.g. &quot;mean of an empty vector&quot;). In this case, you should specify a default value for the reduction. E.g., 
+</a> before the reduction operation changes this to require that the group values be entries in some axis. An entry with an empty group value is then in no group, and any other value that isn&#39;t an entry of the axis is an error. In this case the result vector will have one entry for each entry of the axis, in the axis order. If some axis entries do not have any vector values associated with them, then the reduction will fail (e.g. &quot;mean of an empty vector&quot;). In this case, you should specify a default value for the reduction. E.g., 
 <code>@ cell : age / type @ &gt;&gt; Mean || 0
 </code>. Example:
 </p>
@@ -9522,15 +9522,15 @@ memory-B │   0.00373581    6.50531f-5  …   0.000122469   0.000160654
 <a href="queries.html#DataAxesFormats.Queries.VECTOR_AS_AXIS">
 <code>VECTOR_AS_AXIS
 </code>
-</a> for the group will change the rows or columns to the axis entries in the right (axis) order. T This may create rows or columns with all-zero values.
+</a> for the group will change the rows or columns to the axis entries in the right (axis) order. This may create rows or columns with all-zero values.
 </p>
 <p>By default the result is sorted by the group value (this is also used as the name in the result 
 <code>NamedArray
-</code>). Specifying an 
+</code>). An empty group value forms a group of its own. Specifying an 
 <a href="queries.html#DataAxesFormats.Queries.VECTOR_AS_AXIS">
 <code>VECTOR_AS_AXIS
 </code>
-</a> before the reduction operation changes this to require that the group values be entries in some axis. In this case the result will have one entry for each entry of the axis, in the axis order.
+</a> before the reduction operation changes this to require that the group values be entries in some axis. An entry with an empty group value is then in no group, and any other value that isn&#39;t an entry of the axis is an error. In this case the result will have one entry for each entry of the axis, in the axis order.
 </p>
 <pre>
 <code class="language-julia hljs">metacells = example_metacells_daf()

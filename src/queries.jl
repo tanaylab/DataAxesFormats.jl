@@ -631,8 +631,10 @@ memory-B \u2502 62.3077
 ```
 
 By default the result vector is sorted by the group value (this is also used as the name in the result `NamedArray`).
-Specifying an [`VECTOR_AS_AXIS`](@ref) before the reduction operation changes this to require that the group values be
-entries in some axis. In this case the result vector will have one entry for each entry of the axis, in the axis order.
+An empty group value forms a group of its own. Specifying an [`VECTOR_AS_AXIS`](@ref) before the reduction operation
+changes this to require that the group values be entries in some axis. An entry with an empty group value is then in no
+group, and any other value that isn't an entry of the axis is an error. In this case the result vector will have one
+entry for each entry of the axis, in the axis order.
 If some axis entries do not have any vector values associated with them, then the reduction will fail (e.g. "mean of an
 empty vector"). In this case, you should specify a default value for the reduction.
 E.g., `@ cell : age / type @ >> Mean || 0`. Example:
@@ -899,12 +901,14 @@ memory-B \u2502   0.00373581    6.50531f-5  \u2026   0.000122469   0.000160654
 ```
 
 By default groups are sorted by their unique values. Explicitly specifying [`VECTOR_AS_AXIS`](@ref) for the group
-will change the rows or columns to the axis entries in the right (axis) order. T
+will change the rows or columns to the axis entries in the right (axis) order.
 This may create rows or columns with all-zero values.
 
-By default the result is sorted by the group value (this is also used as the name in the result `NamedArray`).
-Specifying an [`VECTOR_AS_AXIS`](@ref) before the reduction operation changes this to require that the group values be
-entries in some axis. In this case the result will have one entry for each entry of the axis, in the axis order.
+By default the result is sorted by the group value (this is also used as the name in the result `NamedArray`). An
+empty group value forms a group of its own. Specifying an [`VECTOR_AS_AXIS`](@ref) before the reduction operation
+changes this to require that the group values be entries in some axis. An entry with an empty group value is then in no
+group, and any other value that isn't an entry of the axis is an error. In this case the result will have one entry for
+each entry of the axis, in the axis order.
 
 ```jldoctest
 metacells = example_metacells_daf()
@@ -1018,8 +1022,8 @@ This allows us to provide a list of operators with a coherent function for each:
 | `!=`           | [`IsNotEqual`](@ref)         | Compare not equal to a value.                                                                   |
 | `>=`           | [`IsLess`](@ref)             | Compare greater than or equal to a value.                                                       |
 | `>`            | [`IsLess`](@ref)             | Compare greater than a value.                                                                   |
-| `~`            | [`IsMatch`](@ref)            | Compare by matching to a regular expression.                                                    |
-| `!~`           | [`IsNotMatch`](@ref)         | Compare by not matching to a regular expression.                                                |
+| `~`            | [`IsMatch`](@ref)            | Compare by completely matching a regular expression.                                            |
+| `!~`           | [`IsNotMatch`](@ref)         | Compare by not completely matching a regular expression.                                        |
 | `[`            | [`BeginMask`](@ref)          | Begin computing a mask on an axis.                                                              |
 | `[ !`          | [`BeginNegatedMask`](@ref)   | Begin computing a mask on an axis, negating it.                                                 |
 | `]`            | [`EndMask`](@ref)            | Complete computing a mask on an axis.                                                           |
@@ -2520,6 +2524,11 @@ end
 
 function compute_comparison(compared_value::AbstractString, ::IsNotMatch, comparison_regex::Regex)::Bool
     return !occursin(comparison_regex, compared_value)
+end
+
+# The `regex` restricted to matching a whole string, keeping its flags.
+function complete_match_regex(regex::Regex)::Regex
+    return Regex(regex.pattern, regex.compile_options | Base.PCRE.ANCHORED | Base.PCRE.ENDANCHORED, regex.match_options)
 end
 
 const ComparisonOperation =
@@ -4369,6 +4378,7 @@ function comparison_value_for(
         end
 
         @assert comparison_value isa Regex
+        comparison_value = complete_match_regex(comparison_value)
 
     elseif !is_string_values && is_string_value
         try
@@ -5076,10 +5086,8 @@ function base_indices_per_used_group!(
     unique_group_values::AbstractVector,
     if_missing::Maybe{IfMissing},
 )::Tuple{Vector{Int}, Vector{Vector{Int}}}
-    group_value_per_entry = group_state.vector_values
-    @assert group_value_per_entry !== nothing
     base_indices_per_group =
-        base_indices_per_group_value(base_index_per_entry, group_value_per_entry, unique_group_values)
+        base_indices_per_group_value(query_state, base_index_per_entry, group_state, unique_group_values)
 
     for (group_index, base_indices) in enumerate(base_indices_per_group)
         if isempty(base_indices)
@@ -5097,18 +5105,31 @@ function base_indices_per_used_group!(
     return (used_group_indices, base_indices_per_group[used_group_indices])
 end
 
-# The base index of each of the entries of each group. The group of each entry is its value in the `group_values`.
+# The base index of each of the entries of each group. The group of each entry is its value in the `group_state`. An
+# empty value is in no group. Any other value that isn't one of the `unique_group_values` (the entries of the group
+# axis) is an error.
 function base_indices_per_group_value(
+    query_state::QueryState,
     base_index_per_entry::AbstractVector{<:Integer},
-    group_values::AbstractVector,
+    group_state::VectorState,
     unique_group_values::AbstractVector,
 )::Vector{Vector{Int}}
+    group_values = group_state.vector_values
+    @assert group_values !== nothing
     group_index_per_value = Dict(value => index for (index, value) in enumerate(unique_group_values))
     base_indices_per_group = Vector{Int}[Int[] for _ in unique_group_values]
     for (base_index, value) in zip(base_index_per_entry, group_values)
         group_index = get(group_index_per_value, value, 0)
         if group_index > 0
             push!(base_indices_per_group[group_index], base_index)
+        elseif !(value isa AbstractString && isempty(value))
+            error_at_state(
+                query_state,
+                """
+                missing entry: $(value)
+                for the axis: $(group_state.property_axis_name)
+                """,
+            )
         end
     end
     return base_indices_per_group
