@@ -1312,7 +1312,8 @@ function TanayLabUtilities.MatrixLayouts.major_axis(::ChunkedArray{T, 2})::Maybe
     return TanayLabUtilities.MatrixLayouts.Columns
 end
 
-# A view of some of the rows and columns of a `ChunkedArray` (as made by DiskArrays) keeps its columns.
+# A view of some of the rows and columns of a `ChunkedArray` (as made by DiskArrays) keeps its columns. DiskArrays has
+# no public name for the type of its views.
 function TanayLabUtilities.MatrixLayouts.major_axis(
     ::DiskArrays.SubDiskArray{T, 2, <:ChunkedArray{T, 2}},
 )::Maybe{Int8} where {T}
@@ -1335,13 +1336,12 @@ function DiskArrays.readblock!(
 end
 
 # DiskArrays finds the chunks of `Int` positions only, so indices of other integer types are converted first.
-Base.@propagate_inbounds function Base.getindex(array::ChunkedArray, indices...)
-    @boundscheck checkbounds(array, indices...)
-    return DiskArrays.getindex_disk(array, map(int_index, indices)...)
+function Base.getindex(array::ChunkedArray, indices...)
+    return invoke(getindex, Tuple{DiskArrays.AbstractDiskArray, Vararg{Any}}, array, map(int_index, indices)...)
 end
 
-@inline function Base.view(array::ChunkedArray, indices::Union{Integer, AbstractArray, Colon}...)
-    return DiskArrays.view_disk(array, map(int_index, indices)...)
+function Base.view(array::ChunkedArray, indices::Union{Integer, AbstractArray, Colon}...)
+    return invoke(view, Tuple{DiskArrays.AbstractDiskArray, Vararg{Any}}, array, map(int_index, indices)...)
 end
 
 # The `index` with its integer positions as `Int`. A mask of `Bool` values stays as it is.
