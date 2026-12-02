@@ -535,7 +535,11 @@
 <code>rename
 </code> is specified, store the vector using this name. If 
 <code>eltype
-</code> is specified, the data is converted to this type. If the vector already exists in the target, if 
+</code> is specified, the data is converted to this type. Numbers are converted to text using 
+<code>string
+</code>, and text to numbers using 
+<code>parse
+</code>. If the vector already exists in the target, if 
 <code>overwrite
 </code>, it will be replaced; otherwise, if not 
 <code>insist
@@ -623,7 +627,11 @@
 <code>rename
 </code> is specified, store the matrix using this name. If 
 <code>eltype
-</code> is specified, the data is converted to this type. If the matrix already exists in the target, if 
+</code> is specified, the data is converted to this type. Numbers are converted to text using 
+<code>string
+</code>, and text to numbers using 
+<code>parse
+</code>. If the matrix already exists in the target, if 
 <code>overwrite
 </code>, it will be replaced; otherwise, if not 
 <code>insist

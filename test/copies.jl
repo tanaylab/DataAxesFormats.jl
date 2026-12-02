@@ -1603,6 +1603,82 @@ nested_test("copies") do
         end
     end
 
+    # The source's entries are in another order than in the destination, which also has entries the source lacks.
+    nested_test("shuffled_superset") do
+        @test add_axis!(source, "cell", ["A", "B"]) === nothing
+        @test add_axis!(source, "gene", ["X", "Y", "Z"]) === nothing
+        @test add_axis!(destination, "cell", ["C", "B", "A"]) === nothing
+        @test add_axis!(destination, "gene", ["Z", "X", "Y", "W"]) === nothing
+
+        nested_test("dense") do
+            @test set_matrix!(source, "cell", "gene", "UMIs", [1 2 3; 4 5 6]) === nothing
+            @test copy_matrix!(;
+                source,
+                destination,
+                rows_axis = "cell",
+                columns_axis = "gene",
+                name = "UMIs",
+                empty = 0,
+            ) === nothing
+            @test get_matrix(destination, "cell", "gene", "UMIs") == [0 0 0 0; 6 4 5 0; 3 1 2 0]
+        end
+
+        nested_test("sparse") do
+            @test set_matrix!(source, "cell", "gene", "UMIs", sparse([1 0 3; 0 5 6])) === nothing
+            @test copy_matrix!(;
+                source,
+                destination,
+                rows_axis = "cell",
+                columns_axis = "gene",
+                name = "UMIs",
+                empty = 0,
+            ) === nothing
+            @test get_matrix(destination, "cell", "gene", "UMIs") == [0 0 0 0; 6 0 5 0; 3 1 0 0]
+        end
+    end
+
+    # Numbers become text through `string`, and text becomes numbers through `parse`.
+    nested_test("text_conversion") do
+        @test add_axis!(source, "cell", ["A", "B"]) === nothing
+        @test add_axis!(source, "gene", ["X", "Y"]) === nothing
+        @test add_axis!(destination, "cell", ["A", "B"]) === nothing
+        @test add_axis!(destination, "gene", ["X", "Y"]) === nothing
+
+        nested_test("matrix_to_text") do
+            @test set_matrix!(source, "cell", "gene", "UMIs", [1 2; 3 4]) === nothing
+            @test copy_matrix!(;
+                source,
+                destination,
+                rows_axis = "cell",
+                columns_axis = "gene",
+                name = "UMIs",
+                eltype = String,
+            ) === nothing
+            @test get_matrix(destination, "cell", "gene", "UMIs") == ["1" "2"; "3" "4"]
+        end
+
+        nested_test("vector_from_text") do
+            @test set_vector!(source, "cell", "age", ["1", "2"]) === nothing
+            @test copy_vector!(; source, destination, axis = "cell", name = "age", eltype = Int64) === nothing
+            @test get_vector(destination, "cell", "age") == [1, 2]
+            @test eltype(get_vector(destination, "cell", "age")) == Int64
+        end
+
+        nested_test("matrix_from_text") do
+            @test set_matrix!(source, "cell", "gene", "level", ["0.5" "1"; "1.5" "2"]) === nothing
+            @test copy_matrix!(;
+                source,
+                destination,
+                rows_axis = "cell",
+                columns_axis = "gene",
+                name = "level",
+                eltype = Float32,
+            ) === nothing
+            @test get_matrix(destination, "cell", "gene", "level") == Float32[0.5 1; 1.5 2]
+            @test eltype(get_matrix(destination, "cell", "gene", "level")) == Float32
+        end
+    end
+
     nested_test("tensor") do
         @test add_axis!(source, "cell", ["A", "B"]) === nothing
         @test add_axis!(source, "gene", ["X", "Y", "Z"]) === nothing
@@ -1634,6 +1710,25 @@ nested_test("copies") do
             )
 
             @test all(.!(get_matrix(destination, "cell", "gene", "V_is_high")))
+        end
+
+        nested_test("all_stored") do
+            @test add_axis!(source, "batch", ["U", "V"]) === nothing
+            @test set_matrix!(source, "gene", "cell", "V_is_high", [false true; true false; false true]) == nothing
+
+            nested_test("relayout") do
+                copy_all!(; source, destination)
+                @test get_matrix(destination, "gene", "cell", "U_is_high") == [true false; false true; true false]
+                @test get_matrix(destination, "gene", "cell", "V_is_high") == [false true; true false; false true]
+            end
+
+            nested_test("!relayout") do
+                copy_all!(; source, destination, relayout = false)
+                @test get_matrix(destination, "gene", "cell", "U_is_high"; relayout = false) ==
+                      [true false; false true; true false]
+                @test get_matrix(destination, "gene", "cell", "V_is_high"; relayout = false) ==
+                      [false true; true false; false true]
+            end
         end
     end
 

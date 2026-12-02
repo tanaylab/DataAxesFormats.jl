@@ -172,8 +172,8 @@ Copy a vector from some `source` [`DafReader`](@ref) into some `destination` [`D
 
 The vector is fetched using the `axis`, `name` and the `default`. If `reaxis` is specified, store the vector using this
 axis. If `rename` is specified, store the vector using this name. If `eltype` is specified, the data is converted to
-this type. If the vector already exists in the target, if `overwrite`, it will be replaced; otherwise, if not `insist`,
-skip the copy; otherwise, fail.
+this type. Numbers are converted to text using `string`, and text to numbers using `parse`. If the vector already exists
+in the target, if `overwrite`, it will be replaced; otherwise, if not `insist`, skip the copy; otherwise, fail.
 
 If `bestify` is set, then `bestify` the data before writing it, using `min_sparse_saving_fraction`.
 
@@ -274,10 +274,7 @@ function locked_copy_vector!(;
     end
 
     concrete_eltype, abstract_eltype = target_types(eltype === nothing ? Base.eltype(value) : eltype)
-    if concrete_eltype <: AbstractString && (issparse(value) || !(Base.eltype(value) <: AbstractString))
-        string_vector = String[string(element) for element in value]
-        value = NamedArray(string_vector, value.dicts, value.dimnames)
-    end
+    value = text_converted_value(value, concrete_eltype)
 
     if !overwrite && !insist && has_vector(destination, reaxis, rename)
         return nothing  # UNTESTED
@@ -371,8 +368,9 @@ Copy a matrix from some `source` [`DafReader`](@ref) into some `destination` [`D
 
 The matrix is fetched using the `rows_axis`, `columns_axis`, `name`, `relayout` and the `default`. If `rows_reaxis`
 and/or `columns_reaxis` are specified, store the vector using these axes. If `rename` is specified, store the matrix
-using this name. If `eltype` is specified, the data is converted to this type. If the matrix already exists in the
-target, if `overwrite`, it will be replaced; otherwise, if not `insist`, skip the copy; otherwise, fail.
+using this name. If `eltype` is specified, the data is converted to this type. Numbers are converted to text using
+`string`, and text to numbers using `parse`. If the matrix already exists in the target, if `overwrite`, it will be
+replaced; otherwise, if not `insist`, skip the copy; otherwise, fail.
 
 If `bestify` is set, then `bestify` the data before writing it, using `min_sparse_saving_fraction`.
 
@@ -567,6 +565,7 @@ function locked_copy_matrix!(;
     end
 
     concrete_eltype, _ = target_types(eltype === nothing ? Base.eltype(value) : eltype)
+    value = text_converted_value(value, concrete_eltype)
 
     # Assigned once, so the closures below capture them without a box.
     copied_value = value
@@ -626,22 +625,29 @@ function locked_copy_matrix!(;
     if empty == 0 && !(concrete_eltype <: AbstractString)
         n_rows = axis_length(destination, rows_reaxis)
         n_columns = axis_length(destination, columns_reaxis)
-        if issparse(copied_value)
-            sparse_value = sparse_matrix_csc(copied_value)
+        ordered_value, ordered_rows_indices, ordered_columns_indices =
+            in_destination_order(copied_value, rows_indices, columns_indices)
+        if issparse(ordered_value)
+            sparse_value = sparse_matrix_csc(ordered_value)
             embedded = embed_sparse_matrix_in_sparse_matrix(
                 convert(SparseMatrixCSC{concrete_eltype, Base.eltype(sparse_value.colptr)}, sparse_value);
-                rows_indices,
+                rows_indices = ordered_rows_indices,
                 n_rows,
-                columns_indices,
+                columns_indices = ordered_columns_indices,
                 n_columns,
             )
         else
-            dense_value = plain_array(copied_value)
+            dense_value = plain_array(ordered_value)
             if Base.eltype(dense_value) != concrete_eltype
                 dense_value = Matrix{concrete_eltype}(dense_value)
             end
-            embedded =
-                embed_dense_matrix_in_sparse_matrix(dense_value; rows_indices, n_rows, columns_indices, n_columns)
+            embedded = embed_dense_matrix_in_sparse_matrix(
+                dense_value;
+                rows_indices = ordered_rows_indices,
+                n_rows,
+                columns_indices = ordered_columns_indices,
+                n_columns,
+            )
         end
         set_matrix!(
             destination,
@@ -1068,6 +1074,22 @@ function source_indices(relation::AxisRelation, n_entries::Integer)::Union{UnitR
     return relation.source_index_per_destination_entry::Vector{Int}
 end
 
+# The `value` and the destination positions of its rows and columns, reordered so that the positions are sorted, as an
+# embedding into a larger sparse matrix requires. The `value` is copied only if the destination orders its entries
+# differently than the source.
+function in_destination_order(
+    value::AbstractMatrix,
+    rows_indices::AbstractVector{<:Integer},
+    columns_indices::AbstractVector{<:Integer},
+)::Tuple{AbstractMatrix, AbstractVector{<:Integer}, AbstractVector{<:Integer}}
+    if issorted(rows_indices) && issorted(columns_indices)
+        return (value, rows_indices, columns_indices)
+    end
+    rows_order = sortperm(rows_indices)
+    columns_order = sortperm(columns_indices)
+    return (parent(value)[rows_order, columns_order], rows_indices[rows_order], columns_indices[columns_order])
+end
+
 # The indices in the destination axis of the `n_entries` entries of the source axis, which is the same or a subset.
 function destination_indices(relation::AxisRelation, n_entries::Integer)::Union{UnitRange{Int}, Vector{Int}}
     if relation.kind == :same
@@ -1277,24 +1299,23 @@ function copy_matrices(;
     for (rows_axis, rows_relation) in axis_relations
         for (columns_axis, columns_relation) in axis_relations
             if !relayout || columns_axis >= rows_axis
-                for name in matrices_set(source, rows_axis, columns_axis; relayout)
-                    if name[1] != '/'
-                        copy_single_matrix(;
-                            destination,
-                            source,
-                            empty,
-                            types,
-                            overwrite,
-                            insist,
-                            rows_axis,
-                            rows_relation,
-                            columns_axis,
-                            columns_relation,
-                            name,
-                            relayout,
-                            is_packed,
-                        )
-                    end
+                # The matrices of a tensor are copied one by one, like any other matrix.
+                for name in matrices_set(source, rows_axis, columns_axis; relayout, tensors = false)
+                    copy_single_matrix(;
+                        destination,
+                        source,
+                        empty,
+                        types,
+                        overwrite,
+                        insist,
+                        rows_axis,
+                        rows_relation,
+                        columns_axis,
+                        columns_relation,
+                        name,
+                        relayout,
+                        is_packed,
+                    )
                 end
             end
         end
@@ -1415,6 +1436,27 @@ end
 
 function new_name(rename::Maybe{AbstractString}, name::AbstractString)::AbstractString
     return rename === nothing ? name : rename
+end
+
+# The `value` with its elements converted between text and numbers, if the `concrete_eltype` is one and the elements are
+# the other. Numbers become text through `string`, and text becomes numbers through `parse`. A sparse `value` becomes
+# dense text. Any other `value` is returned as is.
+function text_converted_value(value::AbstractArray, concrete_eltype::Type)::AbstractArray
+    if concrete_eltype <: AbstractString && (issparse(value) || !(Base.eltype(value) <: AbstractString))
+        return converted_elements(string, String, value)
+    elseif !(concrete_eltype <: AbstractString) && Base.eltype(value) <: AbstractString
+        return converted_elements(element -> parse(concrete_eltype, element), concrete_eltype, value)
+    else
+        return value
+    end
+end
+
+function converted_elements(convert_element::Function, ::Type{T}, value::NamedArray)::NamedArray where {T}
+    return NamedArray(converted_elements(convert_element, T, parent(value)), value.dicts, value.dimnames)
+end
+
+function converted_elements(convert_element::Function, ::Type{T}, value::AbstractArray)::Array{T} where {T}
+    return T[convert_element(element) for element in plain_array(value)]
 end
 
 function target_types(type::Type)::Tuple{Type, Type}

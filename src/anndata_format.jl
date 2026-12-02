@@ -164,6 +164,7 @@ function do_anndata_as_daf(
         adata = flame_timed("readh5ad") do
             return readh5ad(path; backed = false)  # NOJET
         end
+        restore_sparse_bools!(adata, path)
     end
 
     name = by_annotation(adata, name, "name", "anndata")
@@ -176,6 +177,47 @@ function do_anndata_as_daf(
     memory = MemoryDaf(; name)
     copy_supported(adata, memory, obs_is, var_is, X_is, filter)
     return memory
+end
+
+# Muon stores a `Bool` matrix as a boolean enum over `Int8`. It converts a dense one back when reading it, but reads the
+# values of a sparse one as stored, so it comes back as `Int8`. This converts each such sparse matrix back to `Bool`,
+# using its datatype in the `path` file, tested the way Muon tests a dense one (with its internal `is_bool`).
+function restore_sparse_bools!(adata::AnnData, path::AbstractString)::Nothing
+    h5open(path, "r") do file  # NOJET
+        matrix = adata.X
+        if matrix !== nothing && is_sparse_bool_group(file, "X")
+            adata.X = bool_matrix(matrix)
+        end
+        for (member, mapping) in (("layers", adata.layers), ("obsp", adata.obsp), ("varp", adata.varp))
+            for name in collect(keys(mapping))
+                if is_sparse_bool_group(file, "$(member)/$(name)")
+                    mapping[name] = bool_matrix(mapping[name])  # NOJET
+                end
+            end
+        end
+        return nothing
+    end
+    return nothing
+end
+
+function is_sparse_bool_group(file::HDF5.File, path::AbstractString)::Bool
+    if !haskey(file, path)
+        return false  # UNTESTED
+    end
+    object = file[path]
+    if !(object isa HDF5.Group) || !haskey(object, "data")
+        return false
+    end
+    data = object["data"]
+    return data isa HDF5.Dataset && Muon.is_bool(data)
+end
+
+function bool_matrix(matrix::Adjoint)::Adjoint
+    return Adjoint(bool_matrix(parent(matrix)))
+end
+
+function bool_matrix(matrix::SparseMatrixCSC)::SparseMatrixCSC{Bool}
+    return SparseMatrixCSC(size(matrix)..., matrix.colptr, matrix.rowval, Vector{Bool}(nonzeros(matrix)))
 end
 
 function by_annotation(
@@ -277,7 +319,7 @@ function verify_is_supported_type(
         )
     end
     if value isa CategoricalArray
-        return nothing  # UNTESTED
+        return nothing
     end
     if !(value isa supported_type)
         report_unsupported(
@@ -373,6 +415,9 @@ function copy_supported_vectors(
         end
 
         vector = frame[!, column]
+        if vector isa CategoricalVector
+            vector = String[ismissing(value) ? "" : string(unwrap(value)) for value in vector]
+        end
 
         if !(vector isa SupportedVector)
             @debug "skip unsupported $(member) vector: $(column) type: $(typeof(vector))" _group = :daf_sets  # UNTESTED
@@ -401,21 +446,21 @@ function copy_supported_vectors(
             empty_value = element_type(0)
         end
 
-        if vector isa CategoricalVector || element_type == Bool || !(vector isa StorageVector)
-            proper_vector = Vector{element_type}(undef, n_values)  # UNTESTED
-            for index in 1:n_values  # UNTESTED
-                try  # UNTESTED
-                    value = vector[index]  # UNTESTED
-                    if value !== missing && value !== nothing  # UNTESTED
-                        proper_vector[index] = value  # UNTESTED
+        if element_type == Bool || !(vector isa StorageVector)
+            proper_vector = Vector{element_type}(undef, n_values)
+            for index in 1:n_values
+                try
+                    value = vector[index]
+                    if value !== missing && value !== nothing
+                        proper_vector[index] = value
                     else
-                        proper_vector[index] = empty_value  # UNTESTED
+                        proper_vector[index] = empty_value
                     end
                 catch UndefRefError  # NOLINT
                     proper_vector[index] = empty_value  # UNTESTED
                 end
             end
-            vector = proper_vector  # UNTESTED
+            vector = proper_vector
         end
 
         @assert vector isa StorageVector

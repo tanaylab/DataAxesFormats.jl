@@ -1,3 +1,5 @@
+import DataAxesFormats.AnnDataFormat.CategoricalArrays.categorical
+
 function test_adata(adata::AnnData)::Nothing
     @test adata.obs_names == ["A", "B"]
     @test adata.var_names == ["X", "Y", "Z"]
@@ -79,6 +81,16 @@ nested_test("anndata") do
             back = anndata_as_daf(adata)
             @test back.name == "anndata"
             test_daf(back)
+            return nothing
+        end
+
+        nested_test("categorical") do
+            adata = daf_as_anndata(memory; obs_is = "cell", var_is = "gene")
+            adata.obs[!, "batch"] = categorical(["u", missing])
+            adata.var[!, "level"] = categorical([3, 1, 3])
+            back = anndata_as_daf(adata; unsupported_handler = ErrorHandler)
+            @test get_vector(back, "cell", "batch") == ["u", ""]
+            @test get_vector(back, "gene", "level") == ["3", "1", "3"]
             return nothing
         end
 
@@ -172,6 +184,30 @@ nested_test("anndata") do
             end
             back = anndata_as_daf("$(path)/test.h5ad"; unsupported_handler = ErrorHandler)
             test_daf(back)
+            return nothing
+        end
+    end
+
+    nested_test("file_bool") do
+        flags = MemoryDaf(; name = "flags!")
+        add_axis!(flags, "cell", ["A", "B"])
+        add_axis!(flags, "gene", ["X", "Y", "Z"])
+        set_matrix!(flags, "cell", "gene", "UMIs", [0 1 2; 3 4 5]; relayout = true)
+        set_vector!(flags, "cell", "is_good", [true, false])
+        set_matrix!(flags, "cell", "gene", "is_dense", [true false true; false true false]; relayout = true)
+        set_matrix!(flags, "cell", "gene", "is_sparse", sparse([true false false; false false true]); relayout = true)
+        set_matrix!(flags, "cell", "gene", "is_rare", sparse([false true false; false false false]); relayout = true)
+        mktempdir() do path
+            daf_as_anndata(flags; obs_is = "cell", var_is = "gene", X_is = "is_rare", h5ad = "$(path)/test.h5ad")
+            back = anndata_as_daf("$(path)/test.h5ad"; unsupported_handler = ErrorHandler)
+            @test get_matrix(back, "cell", "gene", "is_rare") == [false true false; false false false]
+            @test eltype(get_matrix(back, "cell", "gene", "is_rare")) == Bool
+            @test get_vector(back, "cell", "is_good") == [true, false]
+            @test eltype(get_vector(back, "cell", "is_good")) == Bool
+            @test get_matrix(back, "cell", "gene", "is_dense") == [true false true; false true false]
+            @test eltype(get_matrix(back, "cell", "gene", "is_dense")) == Bool
+            @test get_matrix(back, "cell", "gene", "is_sparse") == [true false false; false false true]
+            @test eltype(get_matrix(back, "cell", "gene", "is_sparse")) == Bool
             return nothing
         end
     end
