@@ -135,6 +135,8 @@ const READS = Pair{String, Function}[
     "get_matrix.sparse_bool" => daf -> Core.invokelatest(get_matrix, daf, "gene", "cell", "is_high"),
     "get_matrix.sparse_float64" => daf -> Core.invokelatest(get_matrix, daf, "gene", "gene", "correlation"),
     "query" => daf -> Core.invokelatest(getindex, daf, "@ cell : age"),
+    "get_query.cache" => daf -> Core.invokelatest(get_query, daf, "@ cell : age"; cache = false),
+    "has_vector" => daf -> Core.invokelatest(has_vector, daf, "cell", "age"),
     "get_frame" => daf -> Core.invokelatest(get_frame, daf, "cell"),
     "axis_vector" => daf -> Core.invokelatest(axis_vector, daf, "cell"),
     "viewer" => daf -> Core.invokelatest(description, Core.invokelatest(viewer, daf; name = "view")),

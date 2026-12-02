@@ -5876,8 +5876,8 @@ const FrameColumns = AbstractVector
         daf::DafReader,
         axis::QueryString,
         [columns::Maybe{FrameColumns} = nothing;
-        cache::Bool = true]
-    )::DataFrame end
+        cache::Bool = false]
+    )::DataFrame
 
 Return a `DataFrame` containing multiple vectors of the same `axis`.
 
@@ -5889,6 +5889,9 @@ If `columns` is not specified, the data frame will contain all the vector proper
 (since `DataFrame` has no concept of named rows, the 1st column will contain the name of the axis entry).
 
 By default, this will not `cache` the results of the queries.
+
+The columns of the frame are the data's own read-only arrays, not copies. Writing into a column raises an error. To get
+a frame you can edit, use `mapcols(collect, frame)` (a `copy` of the frame keeps its columns read-only).
 """
 function get_frame(
     daf::DafReader,
@@ -5947,7 +5950,7 @@ function get_frame(
         push!(data, String(column_name) => vector.array)
     end
 
-    result = DataFrame(data)
+    result = DataFrame(data; copycols = false)
     @debug "get_frame daf: $(brief(daf)) axis: $(axis) columns: $(columns) result: $(brief(result))" _group =  # NOJET
         :daf_queries
     return result

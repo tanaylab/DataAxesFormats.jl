@@ -1788,6 +1788,18 @@ nested_test("queries") do
             @test @allocated(get_frame(daf, "cell", ["value", "other"])) < 1_500_000
         end
 
+        # The columns are the data's own read-only arrays, and a collected column can be edited.
+        nested_test("read_only") do
+            add_axis!(daf, "cell", ["A", "B"])
+            set_vector!(daf, "cell", "age", [0, 1])
+            frame = get_frame(daf, "cell", ["age"])
+            @test_throws "Can't change" (frame[1, :age] = 2)
+            ages = collect(frame[!, :age])
+            ages[1] = 2
+            @test ages == [2, 1]
+            @test get_vector(daf, "cell", "age") == [0, 1]
+        end
+
         nested_test("simple") do
             add_axis!(daf, "cell", ["A", "B"])
             set_vector!(daf, "cell", "is_doublet", [true, false])
