@@ -282,6 +282,10 @@ struct Internal
     pending_count::Vector{UInt32}
     packed_default::Bool
     shared_resource::Any
+    # Whether the storage was asked for a marker of an unfinished reorder (see `require_finished_reorder`).
+    is_reorder_checked::Vector{Bool}
+    # Whether the data holds an unfinished reorder, so it refuses access until `reset_reorder_axes!`.
+    is_reorder_unfinished::Vector{Bool}
 end
 
 function Internal(;
@@ -303,6 +307,8 @@ function Internal(;
         UInt32[0],
         packed_default,
         shared_resource,
+        Bool[false],
+        Bool[false],
     )
 end
 
@@ -639,6 +645,26 @@ isn't `name`, and that the `name` vector exists for the `axis`.
 function format_delete_vector! end
 
 """
+    format_delete_failed_vector!(
+        format::FormatWriter,
+        axis::AbstractString,
+        name::AbstractString,
+    )::Nothing
+
+Remove the vector property with some `name` for some `axis` whose `fill` threw (see
+[`empty_dense_vector!`](@ref DataAxesFormats.Writers.empty_dense_vector!)). The default deletes it if it is stored. An
+append-only format undoes the writes of the property instead.
+
+This trusts we have a write lock on the data set, and that the `axis` exists in `format`.
+"""
+function format_delete_failed_vector!(format::FormatWriter, axis::AbstractString, name::AbstractString)::Nothing
+    if format_has_vector(format, axis, name)
+        format_delete_vector!(format, axis, name; for_set = false)
+    end
+    return nothing
+end
+
+"""
     format_vectors_set(format::FormatReader, axis::AbstractString)::Set{String}
 
 Implement fetching the names of the vectors for the `axis` in `format`, **not** including the special `name` property.
@@ -872,6 +898,32 @@ This trusts we have a write lock on the data set, that the `rows_axis` and `colu
 the `name` matrix property exists for them.
 """
 function format_delete_matrix! end
+
+"""
+    format_delete_failed_matrix!(
+        format::FormatWriter,
+        rows_axis::AbstractString,
+        columns_axis::AbstractString,
+        name::AbstractString,
+    )::Nothing
+
+Remove the matrix property with some `name` for some `rows_axis` and `columns_axis` whose `fill` threw (see
+[`empty_dense_matrix!`](@ref DataAxesFormats.Writers.empty_dense_matrix!)). The default deletes it if it is stored. An
+append-only format undoes the writes of the property instead.
+
+This trusts we have a write lock on the data set, and that the `rows_axis` and `columns_axis` exist in `format`.
+"""
+function format_delete_failed_matrix!(
+    format::FormatWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Nothing
+    if format_has_matrix(format, rows_axis, columns_axis, name)
+        format_delete_matrix!(format, rows_axis, columns_axis, name; for_set = false)
+    end
+    return nothing
+end
 
 """
     format_matrices_set(
@@ -1597,7 +1649,16 @@ function lazy_lock_what(format::FormatReader, part::AbstractString, what::Tuple)
 end
 
 function begin_data_read_lock(format::FormatReader, what::Any...)::Nothing
+    is_outermost = !has_data_read_lock(format)
     lock_read(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+    if is_outermost
+        try
+            require_finished_reorder(format)
+        catch
+            unlock_read(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+            rethrow()
+        end
+    end
     return nothing
 end
 
@@ -1627,9 +1688,48 @@ function has_data_read_lock(format::FormatReader; read_only::Bool = false)::Bool
     return has_read_lock(format.internal.data_lock; read_only)
 end
 
-function begin_data_write_lock(format::FormatReader, what::Any...)::Nothing
+function begin_data_write_lock(format::FormatReader, what::Any...; for_reset::Bool = false)::Nothing
+    is_outermost = !has_data_read_lock(format)
     lock_write(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+    if is_outermost && !for_reset
+        try
+            require_finished_reorder(format)
+        catch
+            unlock_write(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+            rethrow()
+        end
+    end
     return nothing
+end
+
+# Raise an error if the `format` holds the data of a reorder that didn't finish. The first lock of each data set asks
+# the storage for the marker of such a reorder. Later locks only test the flag, unless it is set, so a reset is noticed.
+function require_finished_reorder(format::FormatReader)::Nothing
+    internal = format.internal
+    if !internal.is_reorder_checked[1] || internal.is_reorder_unfinished[1]
+        internal.is_reorder_unfinished[1] = format_has_reorder_lock(format)
+        internal.is_reorder_checked[1] = true
+    end
+    if internal.is_reorder_unfinished[1]
+        error(chomp("""
+                    unfinished reorder_axes!
+                    of the daf data: $(format.name)
+                    call reset_reorder_axes! to restore the data
+                    """))
+    end
+    return nothing
+end
+
+"""
+    format_has_reorder_lock(format::FormatReader)::Bool
+
+Return `true` if and only if a recovery marker from a reorder that didn't finish exists on `format`. The default
+returns `false`, for formats that can't be reordered. Wrappers lock the data they wrap, so they don't need it.
+
+This trusts we have a read lock on the data set.
+"""
+function format_has_reorder_lock(::FormatReader)::Bool
+    return false
 end
 
 function end_data_write_lock(format::FormatReader, what::Any...)::Nothing

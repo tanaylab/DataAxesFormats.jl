@@ -226,6 +226,8 @@ mutable struct MmapZipStore <: Zarr.AbstractStore
     name_to_index::Dict{String, Int}
     central_directory_offset::UInt64
     central_directory_size::UInt64
+    # The number of entries at the last `mark_reservation!`. `roll_back_reservation!` drops the entries after them.
+    rollback_entry_count::Int
 end
 
 function Base.show(io::IO, store::MmapZipStore)::Nothing
@@ -341,6 +343,7 @@ function parse_existing_zip_archive(
         name_to_index,
         central_directory_offset,
         central_directory_size,
+        entry_count,
     )
 end
 
@@ -1091,6 +1094,20 @@ function roll_back_to_entry!(store::MmapZipStore, keep_count::Int)::Nothing
     store.central_directory_offset = new_central_directory_offset
     store.central_directory_size = new_central_directory_size
     populate_central_directory_offsets!(store.entries, store.central_directory_offset)
+    return nothing
+end
+
+# Remember the current entries, before reserving the entries of a new property.
+function mark_reservation!(store::MmapZipStore)::Nothing
+    store.rollback_entry_count = length(store.entries)
+    return nothing
+end
+
+# Drop the entries appended since the last `mark_reservation!`. The file shrinks back to what it was then.
+function roll_back_reservation!(store::MmapZipStore)::Nothing
+    if store.rollback_entry_count < length(store.entries)
+        roll_back_to_entry!(store, store.rollback_entry_count)
+    end
     return nothing
 end
 

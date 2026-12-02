@@ -33,6 +33,7 @@ using ..Readers
 using ..StorageTypes
 using ProgressMeter
 
+import ..Formats.format_has_reorder_lock
 import ProgressMeter.AbstractProgress
 using SparseArrays
 using TanayLabUtilities
@@ -501,9 +502,10 @@ end
 """
     format_lock_reorder!(writer::FormatWriter, operation_id::AbstractString)::Nothing
 
-Fast, atomic: claim the reorder lock on `writer` so subsequent [`build_reorder_plan`](@ref),
+Fast, atomic: claim the reorder lock on `writer` so subsequent [`format_backup_reorder!`](@ref),
 [`format_replace_reorder!`](@ref), and [`format_cleanup_reorder!`](@ref) calls have exclusive rights to the reorder
-backup state. Must be called inside a write lock, and only when [`format_has_reorder_lock`](@ref) returns `false`.
+backup state. Must be called inside a write lock, after [`build_reorder_plan`](@ref), and only when
+[`format_has_reorder_lock`](@ref DataAxesFormats.Formats.format_has_reorder_lock) returns `false`.
 
 `operation_id` is an opaque token (the host name, process id and time) generated once per reorder batch by the
 orchestrator. For formats where multiple writers can share the same backing store (e.g. H5df), the implementation
@@ -545,13 +547,6 @@ Remove the backup state created by previous phases. Must be called after
 function format_cleanup_reorder! end
 
 """
-    format_has_reorder_lock(writer::FormatWriter)::Bool
-
-Return `true` if and only if a recovery marker from a previously-crashed reorder exists on `writer`.
-"""
-function format_has_reorder_lock end
-
-"""
     format_reset_reorder!(writer::FormatWriter)::Bool
 
 Roll any pending reorder back to the pre-reorder state. Returns `true` if and only if work was done.
@@ -573,8 +568,10 @@ Reorder the entries of one or more axes in one or more leaf `DafWriter`s. Each v
 permutation vector: `new_entries[i] = old_entries[permutation[i]]`. All writers that contain a permuted axis must have
 identical entry lists for that axis.
 
-The operation is crash-safe: a backup is created before any data is modified, and a lock marker is written so that a
-subsequent call can detect and roll back a partially-applied reorder.
+The operation is crash-safe: a backup is created before any data is modified, and a lock marker is written. If the
+reorder doesn't finish, because the process died or because it raised an error, the marker stays. The data then refuses
+any access, in this process and in any later one, until [`reset_reorder_axes!`](@ref) restores it. The permutations are
+checked before the marker is written, so an invalid permutation only raises an error.
 
 When multiple writers share the same backing store (e.g. several H5df groups in one HDF5 file), pass them all in a
 single call so that the backup and lock are coordinated correctly.
@@ -614,8 +611,6 @@ function reorder_axes!(
         for daf in sorted_dafs
             Formats.begin_data_write_lock(daf, "reorder_axes!")
             n_locked += 1
-            @assert !format_has_reorder_lock(daf) "stale reorder lock on: $(daf.name)"
-            format_lock_reorder!(daf, operation_id)
         end
     catch
         for index in n_locked:-1:1
@@ -625,7 +620,9 @@ function reorder_axes!(
     end
 
     try
-        reorder_axes_locked!(sorted_dafs, axes_permutations, _simulate_crash)
+        planned_axes = compute_planned_axes(sorted_dafs, axes_permutations)
+        plans = FormatReorderPlan[build_reorder_plan(daf, planned_axes) for daf in sorted_dafs]
+        reorder_planned_axes!(sorted_dafs, plans, operation_id, _simulate_crash)
     finally
         for daf in reverse(sorted_dafs)
             Formats.end_data_write_lock(daf, "reorder_axes!")
@@ -643,14 +640,39 @@ function reorder_sort_key(daf::Formats.DafWriter)
     return (1, string(objectid(daf)))
 end
 
-function reorder_axes_locked!(
+# Apply the `plans` to the `sorted_dafs`, under their write locks. Each gets the lock marker of the reorder first. If
+# anything fails after that, they all refuse access until `reset_reorder_axes!`.
+function reorder_planned_axes!(
     sorted_dafs::AbstractVector{<:Formats.DafWriter},
-    axes_permutations::AbstractDict{<:AbstractString, <:AbstractVector{<:Integer}},
+    plans::AbstractVector{FormatReorderPlan},
+    operation_id::AbstractString,
     _simulate_crash::Maybe{Integer},
 )::Nothing
-    planned_axes = compute_planned_axes(sorted_dafs, axes_permutations)
-    plans = FormatReorderPlan[build_reorder_plan(daf, planned_axes) for daf in sorted_dafs]
+    for daf in sorted_dafs
+        @assert !format_has_reorder_lock(daf) "stale reorder lock on: $(daf.name)"
+    end
 
+    try
+        for daf in sorted_dafs
+            format_lock_reorder!(daf, operation_id)
+        end
+        replace_planned_axes!(sorted_dafs, plans, _simulate_crash)
+    catch
+        for daf in sorted_dafs
+            daf.internal.is_reorder_unfinished[1] = true
+        end
+        rethrow()
+    end
+
+    return nothing
+end
+
+# Back up, replace and clean up the properties of the `plans` in the `sorted_dafs`.
+function replace_planned_axes!(
+    sorted_dafs::AbstractVector{<:Formats.DafWriter},
+    plans::AbstractVector{FormatReorderPlan},
+    _simulate_crash::Maybe{Integer},
+)::Nothing
     for (daf, plan) in zip(sorted_dafs, plans)
         format_backup_reorder!(daf, plan)
     end
@@ -733,7 +755,8 @@ end
     )::Bool
 
 Roll back a partially-applied reorder on one or more leaf `DafWriter`s. This is the **only** way to recover from a
-crash during [`reorder_axes!`](@ref). Returns `true` if any writer had a pending reorder that was rolled back.
+[`reorder_axes!`](@ref) that didn't finish, because the process died or because it raised an error. Until then, the data
+refuses any access. Returns `true` if any writer had a pending reorder that was rolled back.
 """
 function reset_reorder_axes!(daf::Formats.DafWriter)::Bool
     return reset_reorder_axes!(Formats.DafWriter[daf])
@@ -757,7 +780,7 @@ function reset_reorder_axes!(dafs::AbstractVector{<:Formats.DafWriter})::Bool
     sorted_dafs = sort(collect(dafs); by = reorder_sort_key)
 
     for daf in sorted_dafs
-        Formats.begin_data_write_lock(daf, "reset_reorder_axes!")
+        Formats.begin_data_write_lock(daf, "reset_reorder_axes!"; for_reset = true)
     end
 
     did_work = false

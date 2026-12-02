@@ -733,6 +733,17 @@ function Formats.format_has_vector(chain::AnyChain, axis::AbstractString, name::
     return false
 end
 
+# Add to the last data of the `chain` each of the `axes` it doesn't have yet, so a write through the chain can store a
+# property of them there.
+function ensure_axes_in_leaf!(chain::WriteChain, axes::AbstractString...)::Nothing
+    for axis in axes
+        if !Formats.format_has_axis(chain.daf, axis; for_change = false)
+            add_axis!(chain.daf, axis, Formats.get_axis_vector_through_cache(chain, axis))
+        end
+    end
+    return nothing
+end
+
 function Formats.format_set_vector!(
     chain::WriteChain,
     axis::AbstractString,
@@ -741,9 +752,7 @@ function Formats.format_set_vector!(
     is_packed::Bool,
 )::Nothing
     @assert Formats.has_data_write_lock(chain)
-    if !Formats.format_has_axis(chain.daf, axis; for_change = false)
-        add_axis!(chain.daf, axis, Formats.get_axis_vector_through_cache(chain, axis))
-    end
+    ensure_axes_in_leaf!(chain, axis)
     Formats.format_set_vector!(chain.daf, axis, name, vector; is_packed)
     return nothing
 end
@@ -756,9 +765,7 @@ function Formats.format_get_empty_dense_vector!(
     is_packed::Bool,
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(chain)
-    if !Formats.format_has_axis(chain.daf, axis; for_change = false)
-        add_axis!(chain.daf, axis, Formats.get_axis_vector_through_cache(chain, axis))
-    end
+    ensure_axes_in_leaf!(chain, axis)
     return Formats.format_get_empty_dense_vector!(chain.daf, axis, name, eltype; is_packed)
 end
 
@@ -772,9 +779,7 @@ function Formats.format_get_empty_sparse_vector!(
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(chain)
-    if !Formats.format_has_axis(chain.daf, axis; for_change = false)
-        add_axis!(chain.daf, axis, Formats.get_axis_vector_through_cache(chain, axis))
-    end
+    ensure_axes_in_leaf!(chain, axis)
     return Formats.format_get_empty_sparse_vector!(chain.daf, axis, name, eltype, nnz, indtype; is_packed)
 end
 
@@ -822,6 +827,14 @@ function Formats.format_delete_vector!(
     end
     if Formats.format_has_axis(chain.daf, axis; for_change = false) && Formats.format_has_vector(chain.daf, axis, name)
         Formats.format_delete_vector!(chain.daf, axis, name; for_set)
+    end
+    return nothing
+end
+
+function Formats.format_delete_failed_vector!(chain::WriteChain, axis::AbstractString, name::AbstractString)::Nothing
+    @assert Formats.has_data_write_lock(chain)
+    if Formats.format_has_axis(chain.daf, axis; for_change = false)
+        Formats.format_delete_failed_vector!(chain.daf, axis, name)
     end
     return nothing
 end
@@ -931,11 +944,7 @@ function Formats.format_set_matrix!(
     is_packed::Bool,
 )::Nothing
     @assert Formats.has_data_write_lock(chain)
-    for axis in (rows_axis, columns_axis)
-        if !Formats.format_has_axis(chain.daf, axis; for_change = false)
-            add_axis!(chain.daf, axis, Formats.get_axis_vector_through_cache(chain, axis))
-        end
-    end
+    ensure_axes_in_leaf!(chain, rows_axis, columns_axis)
     Formats.format_set_matrix!(chain.daf, rows_axis, columns_axis, name, matrix; is_packed)
     return nothing
 end
@@ -949,11 +958,7 @@ function Formats.format_get_empty_dense_matrix!(
     is_packed::Bool,
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(chain)
-    for axis in (rows_axis, columns_axis)
-        if !Formats.format_has_axis(chain.daf, axis; for_change = false)
-            add_axis!(chain.daf, axis, Formats.get_axis_vector_through_cache(chain, axis))
-        end
-    end
+    ensure_axes_in_leaf!(chain, rows_axis, columns_axis)
     return Formats.format_get_empty_dense_matrix!(chain.daf, rows_axis, columns_axis, name, eltype; is_packed)
 end
 
@@ -974,11 +979,7 @@ function Formats.format_get_empty_sparse_matrix!(
     Maybe{Formats.CacheGroup},
 } where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(chain)
-    for axis in (rows_axis, columns_axis)
-        if !Formats.format_has_axis(chain.daf, axis; for_change = false)
-            add_axis!(chain.daf, axis, Formats.get_axis_vector_through_cache(chain, axis))
-        end
-    end
+    ensure_axes_in_leaf!(chain, rows_axis, columns_axis)
     return Formats.format_get_empty_sparse_matrix!(
         chain.daf,
         rows_axis,
@@ -1027,21 +1028,8 @@ function Formats.format_relayout_matrix!(
     is_packed::Bool,
 )::StorageMatrix
     @assert Formats.has_data_write_lock(chain)
-
-    holder = holder_of_matrix(chain, rows_axis, columns_axis, name)
-    @assert holder !== nothing && Formats.format_has_cached_matrix(holder, rows_axis, columns_axis, name)
-    if holder isa DafWriter && !holder.internal.is_frozen
-        return Formats.format_relayout_matrix!(holder, rows_axis, columns_axis, name, matrix; is_packed)
-    else
-        return Formats.get_slow_through_cache(  # UNTESTED
-            holder,
-            Formats.matrix_cache_key(columns_axis, rows_axis, name),
-            NamedArray,
-            MemoryData,
-        ) do
-            return (Formats.as_named_matrix(holder, columns_axis, rows_axis, flipped(matrix)), nothing)
-        end
-    end
+    ensure_axes_in_leaf!(chain, rows_axis, columns_axis)
+    return Formats.format_relayout_matrix!(chain.daf, rows_axis, columns_axis, name, matrix; is_packed)
 end
 
 function Formats.format_delete_matrix!(
@@ -1079,6 +1067,20 @@ function Formats.format_delete_matrix!(
         Formats.format_delete_matrix!(chain.daf, rows_axis, columns_axis, name; for_set = for_set)
     end
 
+    return nothing
+end
+
+function Formats.format_delete_failed_matrix!(
+    chain::WriteChain,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Nothing
+    @assert Formats.has_data_write_lock(chain)
+    if Formats.format_has_axis(chain.daf, rows_axis; for_change = false) &&
+       Formats.format_has_axis(chain.daf, columns_axis; for_change = false)
+        Formats.format_delete_failed_matrix!(chain.daf, rows_axis, columns_axis, name)
+    end
     return nothing
 end
 

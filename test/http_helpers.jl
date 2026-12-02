@@ -36,7 +36,7 @@ function with_served_directory(action::Function, directory::AbstractString)::Not
     end
     server = HTTP.serve!(handler, Sockets.localhost, 0; listenany = true)
     try
-        action("http://localhost:$(server.listener.hostport)")
+        action("http://$(Sockets.localhost):$(server.listener.hostport)")
     finally
         close(server)
     end

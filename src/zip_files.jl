@@ -114,6 +114,8 @@ import ..FilesFormat.MINOR_VERSION
 import ..Formats
 import ..Formats.Internal
 import ..MmapZipStores.STORED_COMPRESSION_METHOD
+import ..MmapZipStores.mark_reservation!
+import ..MmapZipStores.roll_back_reservation!
 import ..Operations.DTYPE_BY_NAME
 import ..PackedFormat.ChunkedArray
 import ..PackedFormat.chunks_for
@@ -949,6 +951,7 @@ function Formats.format_get_empty_dense_vector!(
     is_packed::Bool,
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(zip_daf)
+    mark_reservation!(zip_daf.store)
     return packed_format_get_empty_dense_vector!(
         zip_daf,
         axis,
@@ -980,6 +983,7 @@ function Formats.format_get_empty_sparse_vector!(
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(zip_daf)
+    mark_reservation!(zip_daf.store)
     return packed_format_get_empty_sparse_vector!(zip_daf, axis, name, T, nnz, I; is_packed)
 end
 
@@ -1002,6 +1006,12 @@ function Formats.format_delete_vector!(
 )::Nothing
     @assert Formats.has_data_write_lock(zip_daf)
     return append_only_error(zip_daf, "delete vector: $(axis) / $(name)")
+end
+
+function Formats.format_delete_failed_vector!(zip_daf::ZipDaf, ::AbstractString, ::AbstractString)::Nothing
+    @assert Formats.has_data_write_lock(zip_daf)
+    roll_back_reservation!(zip_daf.store)
+    return nothing
 end
 
 function Formats.format_vectors_set(zip_daf::ZipDaf, axis::AbstractString)::Set{String}
@@ -1153,6 +1163,7 @@ function Formats.format_get_empty_dense_matrix!(
     is_packed::Bool,
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(zip_daf)
+    mark_reservation!(zip_daf.store)
     nrows = Formats.format_axis_length(zip_daf, rows_axis)
     ncols = Formats.format_axis_length(zip_daf, columns_axis)
     return packed_format_get_empty_dense_matrix!(zip_daf, rows_axis, columns_axis, name, T, nrows, ncols; is_packed)
@@ -1187,6 +1198,7 @@ function Formats.format_get_empty_sparse_matrix!(
     Maybe{Formats.CacheGroup},
 } where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(zip_daf)
+    mark_reservation!(zip_daf.store)
     ncols = Formats.format_axis_length(zip_daf, columns_axis)
     return packed_format_get_empty_sparse_matrix!(
         zip_daf,
@@ -1283,6 +1295,17 @@ function Formats.format_delete_matrix!(
 )::Nothing
     @assert Formats.has_data_write_lock(zip_daf)
     return append_only_error(zip_daf, "delete matrix: $(rows_axis) / $(columns_axis) / $(name)")
+end
+
+function Formats.format_delete_failed_matrix!(
+    zip_daf::ZipDaf,
+    ::AbstractString,
+    ::AbstractString,
+    ::AbstractString,
+)::Nothing
+    @assert Formats.has_data_write_lock(zip_daf)
+    roll_back_reservation!(zip_daf.store)
+    return nothing
 end
 
 function Formats.format_matrices_set(
@@ -1398,8 +1421,8 @@ function Reorder.format_lock_reorder!(zip_daf::ZipDaf, ::AbstractString)::Nothin
     return append_only_error(zip_daf, "reorder")
 end
 
-function Reorder.format_has_reorder_lock(zip_daf::ZipDaf)::Bool
-    @assert Formats.has_data_write_lock(zip_daf)
+function Formats.format_has_reorder_lock(zip_daf::ZipDaf)::Bool
+    @assert Formats.has_data_read_lock(zip_daf)
     return false
 end
 

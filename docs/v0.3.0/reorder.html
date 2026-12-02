@@ -369,7 +369,11 @@ reorder_axes!(
 <code>new_entries[i] = old_entries[permutation[i]]
 </code>. All writers that contain a permuted axis must have identical entry lists for that axis.
 </p>
-<p>The operation is crash-safe: a backup is created before any data is modified, and a lock marker is written so that a subsequent call can detect and roll back a partially-applied reorder.
+<p>The operation is crash-safe: a backup is created before any data is modified, and a lock marker is written. If the reorder doesn&#39;t finish, because the process died or because it raised an error, the marker stays. The data then refuses any access, in this process and in any later one, until 
+<a href="reorder.html#DataAxesFormats.Reorder.reset_reorder_axes!">
+<code>reset_reorder_axes!
+</code>
+</a> restores it. The permutations are checked before the marker is written, so an invalid permutation only raises an error.
 </p>
 <p>When multiple writers share the same backing store (e.g. several H5df groups in one HDF5 file), pass them all in a single call so that the backup and lock are coordinated correctly.
 </p>
@@ -403,11 +407,11 @@ reset_reorder_axes!(
 <code>DafWriter
 </code>s. This is the 
 <strong>only
-</strong> way to recover from a crash during 
+</strong> way to recover from a 
 <a href="reorder.html#DataAxesFormats.Reorder.reorder_axes!">
 <code>reorder_axes!
 </code>
-</a>. Returns 
+</a> that didn&#39;t finish, because the process died or because it raised an error. Until then, the data refuses any access. Returns 
 <code>true
 </code> if any writer had a pending reorder that was rolled back.
 </p>
@@ -618,8 +622,8 @@ end
 <p>Fast, atomic: claim the reorder lock on 
 <code>writer
 </code> so subsequent 
-<a href="reorder.html#DataAxesFormats.Reorder.build_reorder_plan">
-<code>build_reorder_plan
+<a href="reorder.html#DataAxesFormats.Reorder.format_backup_reorder!">
+<code>format_backup_reorder!
 </code>
 </a>, 
 <a href="reorder.html#DataAxesFormats.Reorder.format_replace_reorder!">
@@ -629,8 +633,12 @@ end
 <a href="reorder.html#DataAxesFormats.Reorder.format_cleanup_reorder!">
 <code>format_cleanup_reorder!
 </code>
-</a> calls have exclusive rights to the reorder backup state. Must be called inside a write lock, and only when 
-<a href="reorder.html#DataAxesFormats.Reorder.format_has_reorder_lock">
+</a> calls have exclusive rights to the reorder backup state. Must be called inside a write lock, after 
+<a href="reorder.html#DataAxesFormats.Reorder.build_reorder_plan">
+<code>build_reorder_plan
+</code>
+</a>, and only when 
+<a href="formats.html#DataAxesFormats.Formats.format_has_reorder_lock">
 <code>format_has_reorder_lock
 </code>
 </a> returns 
@@ -760,32 +768,6 @@ end
 </article>
 <article>
 <details class="docstring" open="true">
-<summary id="DataAxesFormats.Reorder.format_has_reorder_lock">
-<a class="docstring-binding" href="#DataAxesFormats.Reorder.format_has_reorder_lock">
-<code>DataAxesFormats.Reorder.format_has_reorder_lock
-</code>
-</a> — 
-<span class="docstring-category">Function
-</span>
-</summary>
-<section>
-<div>
-<pre>
-<code class="language-julia hljs">format_has_reorder_lock(writer::FormatWriter)::Bool
-</code>
-</pre>
-<p>Return 
-<code>true
-</code> if and only if a recovery marker from a previously-crashed reorder exists on 
-<code>writer
-</code>.
-</p>
-</div>
-</section>
-</details>
-</article>
-<article>
-<details class="docstring" open="true">
 <summary id="DataAxesFormats.Reorder.format_reset_reorder!">
 <a class="docstring-binding" href="#DataAxesFormats.Reorder.format_reset_reorder!">
 <code>DataAxesFormats.Reorder.format_reset_reorder!
@@ -862,12 +844,6 @@ end
 <li>
 <a href="reorder.html#DataAxesFormats.Reorder.format_cleanup_reorder!">
 <code>DataAxesFormats.Reorder.format_cleanup_reorder!
-</code>
-</a>
-</li>
-<li>
-<a href="reorder.html#DataAxesFormats.Reorder.format_has_reorder_lock">
-<code>DataAxesFormats.Reorder.format_has_reorder_lock
 </code>
 </a>
 </li>

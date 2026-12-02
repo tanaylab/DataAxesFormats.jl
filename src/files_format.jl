@@ -1625,8 +1625,8 @@ function Reorder.format_cleanup_reorder!(files::FilesDaf)::Nothing
     return nothing
 end
 
-function Reorder.format_has_reorder_lock(files::FilesDaf)::Bool
-    @assert Formats.has_data_write_lock(files)
+function Formats.format_has_reorder_lock(files::FilesDaf)::Bool
+    @assert Formats.has_data_read_lock(files)
     return isdir("$(files.path)/$(REORDER_BACKUP_DIR)")
 end
 

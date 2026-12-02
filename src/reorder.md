@@ -13,7 +13,6 @@ DataAxesFormats.Reorder.format_lock_reorder!
 DataAxesFormats.Reorder.format_backup_reorder!
 DataAxesFormats.Reorder.format_replace_reorder!
 DataAxesFormats.Reorder.format_cleanup_reorder!
-DataAxesFormats.Reorder.format_has_reorder_lock
 DataAxesFormats.Reorder.format_reset_reorder!
 ```
 

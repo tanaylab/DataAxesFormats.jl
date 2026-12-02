@@ -1107,6 +1107,29 @@ function test_missing_vector(daf::DafReader, depth::Int; append_only::Bool = fal
     end
 
     nested_test("empty_vector!") do
+        nested_test("failed_fill") do
+            @test_throws "fill failed" empty_dense_vector!(daf, "gene", "marker", Bool) do empty_vector
+                return error("fill failed")
+            end
+            @test !has_vector(daf, "gene", "marker")
+            @test_throws "fill failed" empty_sparse_vector!(
+                daf,
+                "gene",
+                "marker",
+                Bool,
+                1,
+                Int32,
+            ) do empty_nzind, empty_nzval
+                return error("fill failed")
+            end
+            @test !has_vector(daf, "gene", "marker")
+            empty_dense_vector!(daf, "gene", "marker", Bool) do empty_vector
+                return empty_vector .= MARKER_GENES_BY_DEPTH[depth]
+            end
+            @test get_vector(daf, "gene", "marker") == MARKER_GENES_BY_DEPTH[depth]
+            return nothing
+        end
+
         nested_test("dense") do
             previous_version_counter = vector_version_counter(daf, "gene", "marker")
             @test empty_dense_vector!(daf, "gene", "marker", Bool) do empty_vector
@@ -2114,6 +2137,30 @@ function test_missing_matrix(daf::DafReader, depth::Int; append_only::Bool = fal
     end
 
     nested_test("empty_matrix!") do
+        nested_test("failed_fill") do
+            @test_throws "fill failed" empty_dense_matrix!(daf, "cell", "gene", "UMIs", Int16) do empty_matrix
+                return error("fill failed")
+            end
+            @test !has_matrix(daf, "cell", "gene", "UMIs")
+            @test_throws "fill failed" empty_sparse_matrix!(
+                daf,
+                "cell",
+                "gene",
+                "UMIs",
+                Int16,
+                1,
+                Int16,
+            ) do empty_colptr, empty_rowval, empty_nzval
+                return error("fill failed")
+            end
+            @test !has_matrix(daf, "cell", "gene", "UMIs")
+            empty_dense_matrix!(daf, "cell", "gene", "UMIs", Int16) do empty_matrix
+                return empty_matrix .= UMIS_BY_DEPTH[depth]
+            end
+            @test get_matrix(daf, "cell", "gene", "UMIs") == UMIS_BY_DEPTH[depth]
+            return nothing
+        end
+
         nested_test("dense") do
             # These say what `relayout_matrix!` does, so the write has to leave the other layout for it to store.
             previous_version_counter = matrix_version_counter(daf, "cell", "gene", "UMIs")
@@ -3568,6 +3615,29 @@ function test_zip_backed_format(;
             @test complete_path(daf) == abspath(container_path) * "#/root"
             @test daf.name == "zip!"
             test_format(daf; append_only = true)
+            return nothing
+        end
+    end
+
+    # Two repos of a container which doesn't exist yet, opened together, share the one store of the archive, so writing
+    # both keeps the archive valid.
+    nested_test("multi_live") do
+        mktempdir() do path
+            container_path = path * "/test" * multi_dafs_suffix
+            first = open_format(container_path * "#/first", "w+"; name = "first!")
+            second = open_format(container_path * "#/second", "w+"; name = "second!")
+            add_axis!(first, "cell", CELL_NAMES)
+            add_axis!(second, "gene", GENE_NAMES)
+            set_vector!(first, "cell", "age", Int32[10, 20, 30])
+            set_vector!(second, "gene", "len", Int32[1, 2, 3, 4])
+            first = nothing  # NOLINT
+            second = nothing  # NOLINT
+            GC.gc()
+
+            first = open_format(container_path * "#/first", "r")
+            @test get_vector(first, "cell", "age") == Int32[10, 20, 30]
+            second = open_format(container_path * "#/second", "r")
+            @test get_vector(second, "gene", "len") == Int32[1, 2, 3, 4]
             return nothing
         end
     end

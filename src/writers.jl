@@ -472,7 +472,8 @@ end
     )::Any
 
 Create an empty dense vector property with some `name` for some `axis` in `daf`, pass it to `fill`, and return the
-result.
+result. If `fill` throws, the property is deleted before the exception is passed on. When overwriting, this means the
+old property is lost too. The `fill` should only fill the vector, and must not keep it after throwing.
 
 The returned vector will be uninitialized; the caller is expected to `fill` it with values. This saves creating a copy
 of the vector before setting it in the data, which makes a huge difference when creating vectors on disk (using memory
@@ -499,6 +500,9 @@ function empty_dense_vector!(
         result = fill(vector)
         filled_empty_dense_vector!(daf, axis, name, vector, cache_group)
         return result
+    catch
+        delete_failed_vector!(daf, axis, name)
+        rethrow()
     finally
         # Formats.assert_valid_cache(daf)
         Formats.end_data_write_lock(daf, "empty_dense_vector! of:", name, "of:", axis)
@@ -579,7 +583,9 @@ end
     )::Any
 
 Create an empty sparse vector property with some `name` for some `axis` in `daf`, pass its parts (`nzind` and `nzval`)
-to `fill`, and return the result.
+to `fill`, and return the result. If `fill` throws, the property is deleted before the exception is passed on. When
+overwriting, this means the old property is lost too. The `fill` should only fill the parts, and must not keep them
+after throwing.
 
 If `indtype` is not specified, it is chosen automatically to be the smallest unsigned integer type needed for the
 vector.
@@ -627,6 +633,9 @@ function empty_sparse_vector!(
         result = fill(nzind, nzval)
         filled_empty_sparse_vector!(daf, axis, name, nzind, nzval, cache_group)
         return result
+    catch
+        delete_failed_vector!(daf, axis, name)
+        rethrow()
     finally
         # Formats.assert_valid_cache(daf)
         Formats.end_data_write_lock(daf, "empty_sparse_vector! of:", name, "of:", axis)
@@ -763,6 +772,14 @@ function delete_vector!(daf::DafWriter, axis::AbstractString, name::AbstractStri
         # Formats.assert_valid_cache(daf)
         return nothing
     end
+end
+
+# Remove the `name` vector of the `axis` whose fill threw, under the write lock the caller holds.
+function delete_failed_vector!(daf::DafWriter, axis::AbstractString, name::AbstractString)::Nothing
+    Formats.invalidate_cached!(daf, Formats.vector_cache_key(axis, name))
+    Formats.invalidate_cached!(daf, Formats.vectors_set_cache_key(axis))
+    Formats.format_delete_failed_vector!(daf, axis, name)
+    return nothing
 end
 
 function require_no_vector(daf::DafReader, axis::AbstractString, name::AbstractString)::Nothing
@@ -974,7 +991,10 @@ end
     )::Any
 
 Create an empty dense matrix property with some `name` for some `rows_axis` and `columns_axis` in `daf`, pass it to
-`fill`, and return the result. Since this is Julia, this will be a column-major `matrix`.
+`fill`, and return the result. Since this is Julia, this will be a column-major `matrix`. If `fill` throws, the
+property is deleted before the exception is passed on. When overwriting, this means the old property is lost too. If
+`relayout`, this includes its flipped layout. The `fill` should only fill the matrix, and must not keep it after
+throwing.
 
 The returned matrix will be uninitialized; the caller is expected to `fill` it with values. This saves creating a copy
 of the matrix before setting it in `daf`, which makes a huge difference when creating matrices on disk (using memory
@@ -1009,6 +1029,9 @@ function empty_dense_matrix!(
         result = fill(matrix)
         filled_empty_dense_matrix!(daf, rows_axis, columns_axis, name, matrix, cache_group; relayout)
         return result
+    catch
+        delete_failed_matrix!(daf, rows_axis, columns_axis, name; relayout)
+        rethrow()
     finally
         # Formats.assert_valid_cache(daf)
         Formats.end_data_write_lock(daf, "empty_dense_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
@@ -1113,7 +1136,9 @@ end
     )::Any
 
 Create an empty sparse matrix property with some `name` for some `rows_axis` and `columns_axis` in `daf`, pass its parts
-(`colptr`, `rowval` and `nzval`) to `fill`, and return the result.
+(`colptr`, `rowval` and `nzval`) to `fill`, and return the result. If `fill` throws, the property is deleted before the
+exception is passed on. When overwriting, this means the old property is lost too. If `relayout`, this includes its
+flipped layout. The `fill` should only fill the parts, and must not keep them after throwing.
 
 If `indtype` is not specified, it is chosen automatically to be the smallest unsigned integer type needed for the
 matrix.
@@ -1188,6 +1213,9 @@ function empty_sparse_matrix!(
         result = fill(colptr, rowval, nzval)
         filled_empty_sparse_matrix!(daf, rows_axis, columns_axis, name, colptr, rowval, nzval, cache_group; relayout)
         return result
+    catch
+        delete_failed_matrix!(daf, rows_axis, columns_axis, name; relayout)
+        rethrow()
     finally
         # Formats.assert_valid_cache(daf)
         Formats.end_data_write_lock(daf, "empty_sparse_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
@@ -1535,6 +1563,35 @@ function delete_matrix!(
         end
         # Formats.assert_valid_cache(daf)
     end
+    return nothing
+end
+
+# Remove the `name` matrix of the `rows_axis` and `columns_axis` whose fill threw, under the write lock the caller
+# holds. If `relayout`, also remove it in the flipped layout.
+function delete_failed_matrix!(
+    daf::DafWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString;
+    relayout::Bool,
+)::Nothing
+    delete_failed_matrix_layout!(daf, rows_axis, columns_axis, name)
+    if relayout && rows_axis != columns_axis
+        delete_failed_matrix_layout!(daf, columns_axis, rows_axis, name)
+    end
+    return nothing
+end
+
+function delete_failed_matrix_layout!(
+    daf::DafWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Nothing
+    Formats.invalidate_cached!(daf, Formats.matrices_set_cache_key(rows_axis, columns_axis; relayout = true))
+    Formats.invalidate_cached!(daf, Formats.matrices_set_cache_key(rows_axis, columns_axis; relayout = false))
+    Formats.invalidate_cached!(daf, Formats.matrix_cache_key(rows_axis, columns_axis, name))
+    Formats.format_delete_failed_matrix!(daf, rows_axis, columns_axis, name)
     return nothing
 end
 

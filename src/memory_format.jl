@@ -494,8 +494,8 @@ function Reorder.format_cleanup_reorder!(memory::MemoryDaf)::Nothing
     return nothing
 end
 
-function Reorder.format_has_reorder_lock(memory::MemoryDaf)::Bool
-    @assert Formats.has_data_write_lock(memory)
+function Formats.format_has_reorder_lock(memory::MemoryDaf)::Bool
+    @assert Formats.has_data_read_lock(memory)
     return memory.reorder_backup !== nothing
 end
 

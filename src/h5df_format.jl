@@ -1931,8 +1931,8 @@ function Reorder.format_lock_reorder!(h5df::H5df, operation_id::AbstractString):
     return nothing
 end
 
-function Reorder.format_has_reorder_lock(h5df::H5df)::Bool
-    @assert Formats.has_data_write_lock(h5df)
+function Formats.format_has_reorder_lock(h5df::H5df)::Bool
+    @assert Formats.has_data_read_lock(h5df)
     file = h5df_file(h5df)
     if !haskey(file, REORDER_REPOS_GROUP)
         return false

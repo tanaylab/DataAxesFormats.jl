@@ -1104,7 +1104,11 @@ false
 <code>daf
 </code>, pass it to 
 <code>fill
-</code>, and return the result.
+</code>, and return the result. If 
+<code>fill
+</code> throws, the property is deleted before the exception is passed on. When overwriting, this means the old property is lost too. The 
+<code>fill
+</code> should only fill the vector, and must not keep it after throwing.
 </p>
 <p>The returned vector will be uninitialized; the caller is expected to 
 <code>fill
@@ -1218,7 +1222,11 @@ false
 <code>nzval
 </code>) to 
 <code>fill
-</code>, and return the result.
+</code>, and return the result. If 
+<code>fill
+</code> throws, the property is deleted before the exception is passed on. When overwriting, this means the old property is lost too. The 
+<code>fill
+</code> should only fill the parts, and must not keep them after throwing.
 </p>
 <p>If 
 <code>indtype
@@ -1377,7 +1385,13 @@ false
 <code>fill
 </code>, and return the result. Since this is Julia, this will be a column-major 
 <code>matrix
-</code>.
+</code>. If 
+<code>fill
+</code> throws, the property is deleted before the exception is passed on. When overwriting, this means the old property is lost too. If 
+<code>relayout
+</code>, this includes its flipped layout. The 
+<code>fill
+</code> should only fill the matrix, and must not keep it after throwing.
 </p>
 <p>The returned matrix will be uninitialized; the caller is expected to 
 <code>fill
@@ -1523,7 +1537,13 @@ false
 <code>nzval
 </code>) to 
 <code>fill
-</code>, and return the result.
+</code>, and return the result. If 
+<code>fill
+</code> throws, the property is deleted before the exception is passed on. When overwriting, this means the old property is lost too. If 
+<code>relayout
+</code>, this includes its flipped layout. The 
+<code>fill
+</code> should only fill the parts, and must not keep them after throwing.
 </p>
 <p>If 
 <code>indtype

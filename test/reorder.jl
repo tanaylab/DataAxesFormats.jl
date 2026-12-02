@@ -299,6 +299,64 @@ nested_test("reorder") do
         end
     end
 
+    nested_test("unfinished") do
+        nested_test("crash") do
+            daf = MemoryDaf(; name = "memory!")
+            populate_reorder_test_data!(daf)
+            permutations = Dict("cell" => [3, 1, 2], "gene" => [4, 3, 2, 1])
+            @test_throws DataAxesFormats.Reorder.SimulatedCrash reorder_axes!(daf, permutations; _simulate_crash = 3)
+            @test_throws "unfinished reorder_axes!" axis_entries(daf, "cell")
+            @test_throws "unfinished reorder_axes!" set_scalar!(daf, "version", 1)
+            @test_throws "unfinished reorder_axes!" reorder_axes!(daf, permutations)
+            @test reset_reorder_axes!(daf)
+            test_original_data!(daf)
+            return nothing
+        end
+
+        nested_test("reopened") do
+            mktempdir() do path
+                daf = FilesDaf("$(path)/daf", "w"; name = "files!")
+                populate_reorder_test_data!(daf)
+                DataAxesFormats.Formats.with_data_write_lock(daf, "test") do
+                    return DataAxesFormats.Reorder.format_lock_reorder!(daf, "test")
+                end
+                read_only_daf = read_only(FilesDaf("$(path)/daf", "r"; name = "read!"))
+                @test_throws "unfinished reorder_axes!" axis_entries(read_only_daf, "cell")
+                reopened = FilesDaf("$(path)/daf", "r+"; name = "reopened!")
+                @test_throws "unfinished reorder_axes!" axis_entries(reopened, "cell")
+                @test reset_reorder_axes!(reopened)
+                test_original_data!(reopened)
+                return nothing
+            end
+        end
+
+        nested_test("invalid") do
+            daf = MemoryDaf(; name = "memory!")
+            populate_reorder_test_data!(daf)
+            @test_throws "permutation length: 2" reorder_axes!(daf, Dict("cell" => [2, 1]))
+            test_original_data!(daf)
+            return nothing
+        end
+
+        # The writers of a batch are locked in the order of their paths. A later one which refuses releases the locks
+        # of the earlier ones.
+        nested_test("batch") do
+            mktempdir() do path
+                healthy = FilesDaf("$(path)/a", "w"; name = "healthy!")
+                populate_reorder_test_data!(healthy)
+                marked = FilesDaf("$(path)/b", "w"; name = "marked!")
+                populate_reorder_test_data!(marked)
+                DataAxesFormats.Formats.with_data_write_lock(marked, "test") do
+                    return DataAxesFormats.Reorder.format_lock_reorder!(marked, "test")
+                end
+                marked = FilesDaf("$(path)/b", "r+"; name = "reopened!")
+                @test_throws "unfinished reorder_axes!" reorder_axes!([healthy, marked], Dict("cell" => [3, 1, 2]))
+                test_original_data!(healthy)
+                return nothing
+            end
+        end
+    end
+
     nested_test("combinations") do
         for (format_name, create_daf) in COMBINATIONS_FORMATS
             nested_test(format_name) do

@@ -620,4 +620,45 @@ nested_test("chains") do
                      """) get_matrix(chain, "gene", "cell", "UMIs"; relayout = false)
         @test description(chain) == described
     end
+
+    # A relayout through a chain writes the other layout into the chain's last data, like any other write through it,
+    # whether the base which holds the matrix is writable or not.
+    nested_test("relayout_into_leaf") do
+        add_axis!(first, "cell", ["A", "B"])
+        add_axis!(first, "gene", ["X", "Y", "Z"])
+        set_matrix!(first, "cell", "gene", "UMIs", [0 1 2; 3 4 5]; relayout = false)
+
+        nested_test("writable") do
+            chain = chain_writer([first, second]; name = "chain!")
+            @test relayout_matrix!(chain, "cell", "gene", "UMIs") === nothing
+            @test !has_matrix(first, "gene", "cell", "UMIs"; relayout = false)
+            @test get_matrix(second, "gene", "cell", "UMIs"; relayout = false) == [0 3; 1 4; 2 5]
+            @test get_matrix(chain, "gene", "cell", "UMIs"; relayout = false) == [0 3; 1 4; 2 5]
+            return nothing
+        end
+
+        nested_test("read_only") do
+            chain = chain_writer([read_only(first), second]; name = "chain!")
+            @test relayout_matrix!(chain, "cell", "gene", "UMIs") === nothing
+            @test get_matrix(second, "gene", "cell", "UMIs"; relayout = false) == [0 3; 1 4; 2 5]
+            @test get_matrix(chain, "gene", "cell", "UMIs"; relayout = false) == [0 3; 1 4; 2 5]
+            return nothing
+        end
+    end
+
+    # A fill that throws through a chain leaves no property in the chain's last data.
+    nested_test("failed_fill") do
+        add_axis!(first, "cell", ["A", "B"])
+        add_axis!(first, "gene", ["X", "Y", "Z"])
+        chain = chain_writer([first, second]; name = "chain!")
+        @test_throws "fill failed" empty_dense_vector!(chain, "cell", "score", Float32) do empty_vector
+            return error("fill failed")
+        end
+        @test !has_vector(chain, "cell", "score")
+        @test_throws "fill failed" empty_dense_matrix!(chain, "cell", "gene", "UMIs", Int16) do empty_matrix
+            return error("fill failed")
+        end
+        @test !has_matrix(chain, "cell", "gene", "UMIs")
+        return nothing
+    end
 end

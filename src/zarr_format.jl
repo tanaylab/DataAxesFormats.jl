@@ -224,6 +224,8 @@ using Zarr
 
 import ..Formats
 import ..Formats.Internal
+import ..MmapZipStores.mark_reservation!
+import ..MmapZipStores.roll_back_reservation!
 import ..PackedFormat.buffer_byte_fetcher
 import ..PackedFormat.buffer_suffix_byte_fetcher
 import ..PackedFormat.build_shard_metadata
@@ -1724,6 +1726,15 @@ function Formats.format_set_vector!(
     return nothing
 end
 
+# Remember the entries of a ZIP archive store, so the writes of a property whose fill fails can be rolled back.
+function mark_zip_reservation!(daf::ZarrDaf)::Nothing
+    storage = daf.root.storage
+    if storage isa MmapZipStore
+        mark_reservation!(storage)
+    end
+    return nothing
+end
+
 function Formats.format_get_empty_dense_vector!(
     daf::ZarrDaf,
     axis::AbstractString,
@@ -1732,6 +1743,7 @@ function Formats.format_get_empty_dense_vector!(
     is_packed::Bool,
 )::Tuple{AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(daf)
+    mark_zip_reservation!(daf)
     group = axis_vectors_group(daf, axis)
     nelements = Formats.format_axis_length(daf, axis)
 
@@ -1790,6 +1802,7 @@ function Formats.format_get_empty_sparse_vector!(
     is_packed::Bool,
 )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(daf)
+    mark_zip_reservation!(daf)
     if chunks_for((Int(nnz),), T; is_packed) !== nothing
         # Packed (sharded): hand the user intermediate buffers. `format_filled_empty_sparse_vector!` writes them.
         return (Vector{I}(undef, Int(nnz)), Vector{T}(undef, Int(nnz)), nothing)
@@ -1839,6 +1852,25 @@ function Formats.format_delete_vector!(
     @assert Formats.has_data_write_lock(daf)
     delete_child(axis_vectors_group(daf, axis), name)
     refresh_consolidated_metadata!(daf)
+    return nothing
+end
+
+function Formats.format_delete_failed_vector!(daf::ZarrDaf, axis::AbstractString, name::AbstractString)::Nothing
+    @assert Formats.has_data_write_lock(daf)
+    storage = daf.root.storage
+    if storage isa MmapZipStore
+        forget_failed_child!(axis_vectors_group(daf, axis), name, storage)
+    elseif Formats.format_has_vector(daf, axis, name)
+        Formats.format_delete_vector!(daf, axis, name; for_set = false)
+    end
+    return nothing
+end
+
+# Forget the `name` child of the `parent` group whose fill failed, and drop its entries from the ZIP archive `storage`.
+function forget_failed_child!(parent::ZGroup, name::AbstractString, storage::MmapZipStore)::Nothing
+    delete!(parent.arrays, name)
+    delete!(parent.groups, name)
+    roll_back_reservation!(storage)
     return nothing
 end
 
@@ -1993,6 +2025,7 @@ function Formats.format_get_empty_dense_matrix!(
     is_packed::Bool,
 )::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     @assert Formats.has_data_write_lock(daf)
+    mark_zip_reservation!(daf)
     group = columns_axis_group(daf, rows_axis, columns_axis)
     nrows = Formats.format_axis_length(daf, rows_axis)
     ncols = Formats.format_axis_length(daf, columns_axis)
@@ -2189,6 +2222,7 @@ function Formats.format_get_empty_sparse_matrix!(
     Maybe{Formats.CacheGroup},
 } where {T <: StorageReal, I <: StorageInteger}
     @assert Formats.has_data_write_lock(daf)
+    mark_zip_reservation!(daf)
     group = columns_axis_group(daf, rows_axis, columns_axis)
     ncols = Formats.format_axis_length(daf, columns_axis)
     if chunks_for((Int(nnz),), T; is_packed) !== nothing
@@ -2353,6 +2387,22 @@ function Formats.format_delete_matrix!(
     @assert Formats.has_data_write_lock(daf)
     delete_child(columns_axis_group(daf, rows_axis, columns_axis), name)
     refresh_consolidated_metadata!(daf)
+    return nothing
+end
+
+function Formats.format_delete_failed_matrix!(
+    daf::ZarrDaf,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Nothing
+    @assert Formats.has_data_write_lock(daf)
+    storage = daf.root.storage
+    if storage isa MmapZipStore
+        forget_failed_child!(columns_axis_group(daf, rows_axis, columns_axis), name, storage)
+    elseif Formats.format_has_matrix(daf, rows_axis, columns_axis, name)
+        Formats.format_delete_matrix!(daf, rows_axis, columns_axis, name; for_set = false)
+    end
     return nothing
 end
 
@@ -2525,8 +2575,8 @@ function Reorder.format_lock_reorder!(daf::ZarrDaf, ::AbstractString)::Nothing
     return nothing
 end
 
-function Reorder.format_has_reorder_lock(daf::ZarrDaf)::Bool
-    @assert Formats.has_data_write_lock(daf)
+function Formats.format_has_reorder_lock(daf::ZarrDaf)::Bool
+    @assert Formats.has_data_read_lock(daf)
     return isdir(reorder_backup_root(daf))
 end
 

@@ -10457,8 +10457,8 @@ query |&gt; get_query(
     daf::DafReader,
     axis::QueryString,
     [columns::Maybe{FrameColumns} = nothing;
-    cache::Bool = true]
-)::DataFrame end
+    cache::Bool = false]
+)::DataFrame
 </code>
 </pre>
 <p>Return a 
@@ -10486,6 +10486,12 @@ query |&gt; get_query(
 <p>By default, this will not 
 <code>cache
 </code> the results of the queries.
+</p>
+<p>The columns of the frame are the data&#39;s own read-only arrays, not copies. Writing into a column raises an error. To get a frame you can edit, use 
+<code>mapcols(collect, frame)
+</code> (a 
+<code>copy
+</code> of the frame keeps its columns read-only).
 </p>
 </div>
 </section>

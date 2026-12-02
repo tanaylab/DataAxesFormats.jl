@@ -2481,6 +2481,95 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
 </section>
 </details>
 </article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Formats.format_delete_failed_vector!">
+<a class="docstring-binding" href="#DataAxesFormats.Formats.format_delete_failed_vector!">
+<code>DataAxesFormats.Formats.format_delete_failed_vector!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">format_delete_failed_vector!(
+    format::FormatWriter,
+    axis::AbstractString,
+    name::AbstractString,
+)::Nothing
+</code>
+</pre>
+<p>Remove the vector property with some 
+<code>name
+</code> for some 
+<code>axis
+</code> whose 
+<code>fill
+</code> threw (see 
+<a href="writers.html#DataAxesFormats.Writers.empty_dense_vector!">
+<code>empty_dense_vector!
+</code>
+</a>). The default deletes it if it is stored. An append-only format undoes the writes of the property instead.
+</p>
+<p>This trusts we have a write lock on the data set, and that the 
+<code>axis
+</code> exists in 
+<code>format
+</code>.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Formats.format_delete_failed_matrix!">
+<a class="docstring-binding" href="#DataAxesFormats.Formats.format_delete_failed_matrix!">
+<code>DataAxesFormats.Formats.format_delete_failed_matrix!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">format_delete_failed_matrix!(
+    format::FormatWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Nothing
+</code>
+</pre>
+<p>Remove the matrix property with some 
+<code>name
+</code> for some 
+<code>rows_axis
+</code> and 
+<code>columns_axis
+</code> whose 
+<code>fill
+</code> threw (see 
+<a href="writers.html#DataAxesFormats.Writers.empty_dense_matrix!">
+<code>empty_dense_matrix!
+</code>
+</a>). The default deletes it if it is stored. An append-only format undoes the writes of the property instead.
+</p>
+<p>This trusts we have a write lock on the data set, and that the 
+<code>rows_axis
+</code> and 
+<code>columns_axis
+</code> exist in 
+<code>format
+</code>.
+</p>
+</div>
+</section>
+</details>
+</article>
 <h3 id="Reordering-axes">
 <a class="docs-heading-anchor" href="#Reordering-axes">Reordering axes
 </a>
@@ -2510,6 +2599,36 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
 </code>: the axis entries, the axis-to-index dict, every vector on the axis, and every matrix where 
 <code>axis
 </code> is one of the two axes. This increments the version counter of each of these. Must be called inside a write lock.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Formats.format_has_reorder_lock">
+<a class="docstring-binding" href="#DataAxesFormats.Formats.format_has_reorder_lock">
+<code>DataAxesFormats.Formats.format_has_reorder_lock
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">format_has_reorder_lock(format::FormatReader)::Bool
+</code>
+</pre>
+<p>Return 
+<code>true
+</code> if and only if a recovery marker from a reorder that didn&#39;t finish exists on 
+<code>format
+</code>. The default returns 
+<code>false
+</code>, for formats that can&#39;t be reordered. Wrappers lock the data they wrap, so they don&#39;t need it.
+</p>
+<p>This trusts we have a read lock on the data set.
 </p>
 </div>
 </section>
@@ -2605,6 +2724,18 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
 <li>
 <a href="formats.html#DataAxesFormats.Formats.format_delete_axis!">
 <code>DataAxesFormats.Formats.format_delete_axis!
+</code>
+</a>
+</li>
+<li>
+<a href="formats.html#DataAxesFormats.Formats.format_delete_failed_matrix!">
+<code>DataAxesFormats.Formats.format_delete_failed_matrix!
+</code>
+</a>
+</li>
+<li>
+<a href="formats.html#DataAxesFormats.Formats.format_delete_failed_vector!">
+<code>DataAxesFormats.Formats.format_delete_failed_vector!
 </code>
 </a>
 </li>
@@ -2713,6 +2844,12 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
 <li>
 <a href="formats.html#DataAxesFormats.Formats.format_has_matrix">
 <code>DataAxesFormats.Formats.format_has_matrix
+</code>
+</a>
+</li>
+<li>
+<a href="formats.html#DataAxesFormats.Formats.format_has_reorder_lock">
+<code>DataAxesFormats.Formats.format_has_reorder_lock
 </code>
 </a>
 </li>

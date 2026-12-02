@@ -1402,6 +1402,14 @@ function Formats.format_delete_vector!(
     return Formats.format_delete_vector!(contract_daf.daf, axis, name; for_set)
 end
 
+function Formats.format_delete_failed_vector!(
+    contract_daf::ContractDaf,
+    axis::AbstractString,
+    name::AbstractString,
+)::Nothing
+    return Formats.format_delete_failed_vector!(contract_daf.daf, axis, name)
+end
+
 function Formats.format_vectors_set(contract_daf::ContractDaf, axis::AbstractString)::Set{String}
     return Formats.format_vectors_set(contract_daf.daf, axis)
 end
@@ -1549,6 +1557,15 @@ function Formats.format_delete_matrix!(
     access_matrix(contract_daf, rows_axis, columns_axis, name; is_for_modify = true)
     Formats.format_delete_matrix!(contract_daf.daf, rows_axis, columns_axis, name; for_set)
     return nothing
+end
+
+function Formats.format_delete_failed_matrix!(
+    contract_daf::ContractDaf,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+)::Nothing
+    return Formats.format_delete_failed_matrix!(contract_daf.daf, rows_axis, columns_axis, name)
 end
 
 function Formats.format_matrices_set(

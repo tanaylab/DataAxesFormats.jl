@@ -116,12 +116,15 @@ DataAxesFormats.Formats.format_get_empty_dense_matrix!
 DataAxesFormats.Formats.format_filled_empty_dense_matrix!
 DataAxesFormats.Formats.format_get_empty_sparse_matrix!
 DataAxesFormats.Formats.format_filled_empty_sparse_matrix!
+DataAxesFormats.Formats.format_delete_failed_vector!
+DataAxesFormats.Formats.format_delete_failed_matrix!
 ```
 
 ### Reordering axes
 
 ```@docs
 DataAxesFormats.Formats.invalidate_axis_data!
+DataAxesFormats.Formats.format_has_reorder_lock
 ```
 
 ## Index
