@@ -669,4 +669,54 @@ nested_test("chains") do
         @test !has_matrix(chain, "cell", "gene", "UMIs")
         return nothing
     end
+
+    # An override through a chain changes only its last data, so a lazy array held from a base stays valid.
+    nested_test("held_lazy_base") do
+        mktempdir() do path
+            base = FilesDaf(joinpath(path, "base.daf"), "w+"; name = "base!", packed = true)
+            add_axis!(base, "row", ["r$(index)" for index in 1:4096])
+            add_axis!(base, "col", ["c1", "c2", "c3"])
+            values = Float32[row * column for row in 1:4096, column in 1:3]
+            set_matrix!(base, "row", "col", "values", values; relayout = false)
+            held = get_matrix(base, "row", "col", "values"; relayout = false).array
+            @test DataAxesFormats.Formats.is_lazy_array(held)
+            chain = chain_writer([base, second]; name = "chain!")
+            set_matrix!(chain, "row", "col", "values", values .+ 1; relayout = false, overwrite = true)
+            @test held[:, 1] == values[:, 1]
+            @test get_matrix(chain, "row", "col", "values"; relayout = false) == values .+ 1
+            return nothing
+        end
+    end
+
+    # Chain reads and chain writes lock the dafs in the same order, so a direct writer waiting for a base doesn't
+    # deadlock them.
+    nested_test("lock_order") do
+        chain = chain_writer([first, second]; name = "chain!")
+        is_base_locked = Base.Event()
+        is_chain_writing = Base.Event()
+        reader = Threads.@spawn begin
+            # A chain read locks the bases, then the last data.
+            DataAxesFormats.Formats.begin_data_read_lock(first, "reader")
+            notify(is_base_locked)
+            wait(is_chain_writing)
+            sleep(0.5)
+            DataAxesFormats.Formats.begin_data_read_lock(second, "reader")
+            DataAxesFormats.Formats.end_data_read_lock(second, "reader")
+            DataAxesFormats.Formats.end_data_read_lock(first, "reader")
+        end
+        wait(is_base_locked)
+        direct_writer = Threads.@spawn set_scalar!(first, "direct", 1)
+        sleep(0.5)
+        chain_writer_task = Threads.@spawn begin
+            notify(is_chain_writing)
+            set_scalar!(chain, "chained", 1)
+        end
+        tasks = (reader, direct_writer, chain_writer_task)
+        deadline = time() + 10
+        while time() < deadline && !all(istaskdone, tasks)
+            sleep(0.1)
+        end
+        @test all(task -> istaskdone(task) && !istaskfailed(task), tasks)
+        return nothing
+    end
 end

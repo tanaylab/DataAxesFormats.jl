@@ -575,22 +575,24 @@ function Formats.end_data_write_lock(::ReadOnlyChain, ::Any...)::Nothing
     @assert false
 end
 
+# The dafs are locked in the same order as for a read (the bases, then the last daf), so a chain read and a chain write
+# can't each hold a lock the other waits for.
 function Formats.begin_data_write_lock(chain::WriteChain, what::Any...)::Nothing
     invoke(Formats.begin_data_write_lock, Tuple{DafReader, Vararg{Any}}, chain, what...)
-    @assert chain.daf === chain.dafs[end]
-    Formats.begin_data_write_lock(chain.daf, what...)
-    for daf in reverse(chain.dafs[1:(end - 1)])
+    for daf in chain.dafs[1:(end - 1)]
         Formats.begin_data_read_lock(daf, what...)
     end
+    @assert chain.daf === chain.dafs[end]
+    Formats.begin_data_write_lock(chain.daf, what...)
     return nothing
 end
 
 function Formats.end_data_write_lock(chain::WriteChain, what::Any...)::Nothing
-    for daf in chain.dafs[1:(end - 1)]
-        Formats.end_data_read_lock(daf, what...)
-    end
     @assert chain.daf === chain.dafs[end]
     Formats.end_data_write_lock(chain.daf, what...)
+    for daf in reverse(chain.dafs[1:(end - 1)])
+        Formats.end_data_read_lock(daf, what...)
+    end
     invoke(Formats.end_data_write_lock, Tuple{DafReader, Vararg{Any}}, chain, what...)
     return nothing
 end
@@ -1170,11 +1172,12 @@ function Formats.format_description_footer(
     return nothing
 end
 
-function Formats.invalidate_cached!(chain::AnyChain, cache_key::CacheKey)::Nothing
+# A write through a chain changes only its last daf. The data of the bases is unchanged, so their cache (including the
+# lazy arrays read from them) stays valid.
+function Formats.invalidate_cached!(chain::WriteChain, cache_key::CacheKey)::Nothing
     invoke(Formats.invalidate_cached!, Tuple{FormatReader, CacheKey}, chain, cache_key)
-    for daf in chain.dafs
-        Formats.invalidate_cached!(daf, cache_key)
-    end
+    Formats.invalidate_cached!(chain.daf, cache_key)
+    return nothing
 end
 
 # Any change to a key in any of the dafs increases the sum.
