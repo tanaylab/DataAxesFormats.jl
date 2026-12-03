@@ -52,7 +52,7 @@ this:
     calling `relayout!` would add a lot of error-prone boilerplate to our users.
   - We can `relayout!` the data when copying it between `AnnData` and `Daf`. This is bad because it would force
     us to duplicate the data. More importantly, there is typically a good reason for the layout of the data. For
-    example, assume a directed graph between cells. A common way to store is is to have a square matrix where each row
+    example, assume a directed graph between cells. A common way to store it is to have a square matrix where each row
     contains the weights of the edges originating in one cell, connecting it to all other cells. This allows code to
     efficiently "loop on all cells; loop on all outgoing edges". If we `relayout!` the data, then such a loop
     would become extremely inefficient.
@@ -64,9 +64,12 @@ Having to pick between these bad options, we chose the last one as the lesser ev
 code is written separately from the Python code anyway. If the same algorithm is implemented in both systems, it
 would work (efficiently!) - that is, as long as the developer read this warning and flipped the order of the indices.
 
+An `AnnData` created in Julia may hold a square matrix in column-major layout. Its transpose isn't column-major, so we
+copy it into a column-major transpose.
+
 We do **not** have this problem with non-square matrices (e.g., the per-cell-per-gene `UMIs` matrix), since `Daf` allows
 for storing and accessing both layouts of the same data in this case. We simply populate `Daf` with the row-major data
-from `AnnData` and if asked for the outher layout, will `relayout!` it (and store/cache the result).
+from `AnnData` and if asked for the other layout, will `relayout!` it (and store/cache the result).
 """
 module AnnDataFormat
 
@@ -236,6 +239,30 @@ end
 const SupportedVector{T} = AbstractVector{T} where {T <: Union{StorageScalar, Nothing, Missing}}
 const SupportedMatrix{T} = AbstractMatrix{T} where {T <: Union{StorageScalar, Nothing, Missing}}
 
+# The storage type of the values of an element type, without `Missing` and `Nothing`. This is `Union{}` when the values
+# can only be missing.
+function storage_element_type(element_type::Type)::Type
+    return typeintersect(element_type, StorageScalar)
+end
+
+# The names of the entries of an `AnnData` mapping.
+function mapping_names(mapping::AbstractDict)::AbstractVector{<:AbstractString}
+    return collect(keys(mapping))
+end
+
+# Muon iterates a backed mapping by calling `iterate(group, nothing)` on its HDF5 group, which fails. There's no public
+# way to list its names, so this lists the names of its group directly.
+function mapping_names(
+    mapping::Muon.BackedAlignedMapping{<:Tuple, <:Union{HDF5.File, HDF5.Group}},
+)::AbstractVector{<:AbstractString}
+    group = mapping.d
+    if group === nothing
+        return String[]
+    else
+        return keys(group)
+    end
+end
+
 function verify_unsupported(
     adata::AnnData,
     name::AbstractString,
@@ -268,9 +295,9 @@ function verify_are_supported_type(
     unsupported_handler::AbnormalHandler,
     filter::Maybe{Function},
 )::Nothing
-    for (key, value) in dict
+    for key in mapping_names(dict)
         if filter === nothing || filter(member, key)
-            verify_is_supported_type(value, supported_type, name, "$(member)[$(key)]", unsupported_handler)
+            verify_is_supported_type(dict[key], supported_type, name, "$(member)[$(key)]", unsupported_handler)
         end
     end
     return nothing
@@ -321,7 +348,7 @@ function verify_is_supported_type(
     if value isa CategoricalArray
         return nothing
     end
-    if !(value isa supported_type)
+    if !(value isa supported_type) || (value isa AbstractArray && storage_element_type(eltype(value)) === Union{})
         report_unsupported(
             name,
             unsupported_handler,
@@ -342,7 +369,7 @@ function verify_are_empty(
     unsupported_handler::AbnormalHandler,
     filter::Maybe{Function},
 )::Nothing
-    for key in keys(dict)
+    for key in mapping_names(dict)
         if filter === nothing || filter(member, key)
             report_unsupported(name, unsupported_handler, "unsupported annotation: $(member)[$(key)]\n")
         end
@@ -427,19 +454,24 @@ function copy_supported_vectors(
         n_values = length(vector)
         element_type = eltype(vector)
         if missing isa element_type || nothing isa element_type
-            for index in 1:n_values  # UNTESTED
-                try  # UNTESTED
-                    value = vector[index]  # UNTESTED
-                    if value !== missing && value !== nothing  # UNTESTED
+            for index in 1:n_values
+                try
+                    value = vector[index]
+                    if value !== missing && value !== nothing
                         element_type = typeof(value)  # UNTESTED
-                        break  # UNTESTED
+                        break
                     end
                 catch UndefRefError  # NOLINT  # UNTESTED
                 end
             end
         end
 
-        @assert element_type <: StorageScalar
+        element_type = storage_element_type(element_type)
+        if element_type === Union{}
+            @debug "skip unsupported $(member) vector: $(column) type: $(typeof(vector))" _group = :daf_sets
+            continue
+        end
+
         if element_type <: AbstractString
             empty_value = ""
         else
@@ -476,14 +508,21 @@ function copy_supported_square_matrices(
     member::AbstractString,
     filter::Maybe{Function},
 )::Nothing
-    for (name, matrix) in dict
+    for name in mapping_names(dict)
+        matrix = dict[name]
         if !(matrix isa StorageMatrix)
             @debug "skip unsupported $(member) matrix: $(name)" _group = :daf_sets  # UNTESTED
         elseif filter !== nothing && !filter(member, name)
             @debug "skip filtered $(member) matrix: $(name)" _group = :daf_sets  # UNTESTED
         else
             @debug "copy $(member) matrix: $(name)" _group = :daf_sets
-            set_matrix!(memory, axis, axis, name, flip(access_matrix(matrix)); relayout = false)
+            square_matrix = access_matrix(matrix)
+            if major_axis(square_matrix) == Rows
+                square_matrix = flip(square_matrix)
+            else
+                square_matrix = flipped(square_matrix)
+            end
+            set_matrix!(memory, axis, axis, name, square_matrix; relayout = false)
         end
     end
 end
@@ -496,7 +535,8 @@ function copy_supported_matrices(
     member::AbstractString,
     filter::Maybe{Function},
 )::Nothing
-    for (name, matrix) in dict
+    for name in mapping_names(dict)
+        matrix = dict[name]
         if !(matrix isa StorageMatrix)
             @debug "skip unsupported $(member) matrix: $(name)" _group = :daf_sets  # UNTESTED
         elseif filter !== nothing && !filter(member, name)
@@ -518,7 +558,7 @@ function copy_supported_matrix(  # UNTESTED
     return nothing
 end
 
-function copy_supported_matrix(  # UNTESTED
+function copy_supported_matrix(
     matrix::Muon.SparseDataset,
     memory::MemoryDaf,
     rows_axis::AbstractString,
@@ -529,12 +569,12 @@ function copy_supported_matrix(  # UNTESTED
     if matrix.csr
         copy_supported_matrix(flip(sparse_matrix), memory, columns_axis, rows_axis, name)
     else
-        copy_supported_matrix(sparse_matrix, memory, rows_axis, columns_axis, name)
+        copy_supported_matrix(sparse_matrix, memory, rows_axis, columns_axis, name)  # UNTESTED
     end
     return nothing
 end
 
-function copy_supported_matrix(  # UNTESTED
+function copy_supported_matrix(
     matrix::Muon.TransposedDataset,
     memory::MemoryDaf,
     rows_axis::AbstractString,
@@ -562,11 +602,9 @@ function copy_supported_matrix(
     end
 end
 
-function access_matrix( # only seems untested
-    matrix::Muon.TransposedDataset,
-)::AbstractMatrix
+function access_matrix(matrix::Muon.TransposedDataset)::AbstractMatrix
     dataset = matrix.dset
-    if dataset isa HDF5.Dataset && HDF5.ismmappable(dataset) && HDF5.iscontiguous(dataset)
+    if dataset isa HDF5.Dataset && length(dataset) > 0 && HDF5.ismmappable(dataset) && HDF5.iscontiguous(dataset)
         return flip(mmap_dataset(dataset))
     else
         return flip(read(dataset))

@@ -211,4 +211,89 @@ nested_test("anndata") do
             return nothing
         end
     end
+
+    nested_test("backed") do
+        mktempdir() do path
+            daf_as_anndata(memory; obs_is = "cell", var_is = "gene", h5ad = "$(path)/test.h5ad")
+            adata = readh5ad("$(path)/test.h5ad"; backed = true)
+            back = anndata_as_daf(adata; unsupported_handler = ErrorHandler)
+            test_daf(back)
+            return nothing
+        end
+    end
+
+    nested_test("backed_empty") do
+        empty = MemoryDaf(; name = "empty!")
+        add_axis!(empty, "cell", String[])
+        add_axis!(empty, "gene", ["X", "Y", "Z"])
+        set_matrix!(empty, "gene", "cell", "UMIs", zeros(Float32, 3, 0))
+        mktempdir() do path
+            daf_as_anndata(empty; obs_is = "cell", var_is = "gene", X_is = "UMIs", h5ad = "$(path)/test.h5ad")
+            adata = readh5ad("$(path)/test.h5ad"; backed = true)
+            back = anndata_as_daf(adata; unsupported_handler = ErrorHandler)
+            @test size(get_matrix(back, "cell", "gene", "UMIs")) == (0, 3)
+            return nothing
+        end
+    end
+
+    nested_test("square") do
+        adata = daf_as_anndata(memory; obs_is = "cell", var_is = "gene")
+
+        nested_test("dense") do
+            adata.obsp["distances"] = [0.0 1.0; 2.0 3.0]
+            back = anndata_as_daf(adata; unsupported_handler = ErrorHandler)
+            @test get_matrix(back, "cell", "cell", "distances") == [0.0 2.0; 1.0 3.0]
+            return nothing
+        end
+
+        nested_test("sparse") do
+            adata.obsp["connectivities"] = sparse([0.0 1.0; 2.0 0.0])
+            back = anndata_as_daf(adata; unsupported_handler = ErrorHandler)
+            @test get_matrix(back, "cell", "cell", "connectivities") == [0.0 2.0; 1.0 0.0]
+            return nothing
+        end
+    end
+
+    nested_test("missing") do
+        nested_test("values") do
+            adata = daf_as_anndata(memory; obs_is = "cell", var_is = "gene")
+            adata.obs[!, "unknown"] = Vector{Union{Missing, Float64}}(missing, 2)
+            back = anndata_as_daf(adata; unsupported_handler = ErrorHandler)
+            @test get_vector(back, "cell", "unknown") == [0.0, 0.0]
+            @test eltype(get_vector(back, "cell", "unknown")) == Float64
+            return nothing
+        end
+
+        nested_test("entries") do
+            empty = MemoryDaf(; name = "empty!")
+            add_axis!(empty, "cell", String[])
+            add_axis!(empty, "gene", ["X", "Y", "Z"])
+            set_matrix!(empty, "gene", "cell", "UMIs", zeros(Float32, 3, 0))
+            adata = daf_as_anndata(empty; obs_is = "cell", var_is = "gene", X_is = "UMIs")
+            adata.obs[!, "unknown"] = Vector{Union{Missing, Float64}}(missing, 0)
+            back = anndata_as_daf(adata; unsupported_handler = ErrorHandler)
+            @test length(get_vector(back, "cell", "unknown")) == 0
+            @test eltype(get_vector(back, "cell", "unknown")) == Float64
+            return nothing
+        end
+
+        nested_test("type") do
+            adata = daf_as_anndata(memory; obs_is = "cell", var_is = "gene")
+            adata.obs[!, "unknown"] = Vector{Missing}(missing, 2)
+
+            nested_test("ignore") do
+                back = anndata_as_daf(adata; unsupported_handler = IgnoreHandler)
+                @test !has_vector(back, "cell", "unknown")
+                test_daf(back)
+                return nothing
+            end
+
+            nested_test("error") do
+                @test_throws chomp("""
+                             unsupported type: Vector{Missing}
+                             of the property: obs[unknown]
+                             """) anndata_as_daf(adata; unsupported_handler = ErrorHandler)
+            end
+        end
+    end
 end
