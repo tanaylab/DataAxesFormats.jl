@@ -797,6 +797,9 @@ nested_test("queries") do
                     nested_test("empty") do
                         @test get_result(daf, "@ cell [ name = Q ] @ gene :: UMIs >| Sum || 0") ==
                               ("cell", Pair{String, Int64}[])
+                        # The output has no entries, so it needs no `IfMissing`.
+                        @test get_result(daf, "@ cell [ name = Q ] @ gene :: UMIs >| Sum") ==
+                              ("cell", Pair{String, Int64}[])
                         @test get_result(daf, "@ cell @ gene [ name = Q ] :: UMIs >| Sum || 0") ==
                               ("cell", ["X" => 0, "Y" => 0])
                         set_matrix!(daf, "cell", "gene", "counts", UInt32[0 1 2; 3 4 5])
@@ -804,13 +807,6 @@ nested_test("queries") do
                     end
 
                     nested_test("!empty") do
-                        @test_throws chomp(
-                            """
-                            no IfMissing value specified for reducing an empty matrix
-                            in the query: @ cell [ name = Q ] @ gene :: UMIs >| Sum
-                            at location:                                     \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
-                            """,
-                        ) daf["@ cell [ name = Q ] @ gene :: UMIs >| Sum"]
                         @test_throws chomp(
                             """
                             no IfMissing value specified for reducing an empty matrix
@@ -844,6 +840,9 @@ nested_test("queries") do
                         @test eltype(daf["@ cell [ name = Q ] @ gene :: counts >- Sum || 0"]) === UInt64
                         @test get_result(daf, "@ cell @ gene [ name = Q ] :: UMIs >- Sum || 0") ==
                               ("gene", Pair{String, Int64}[])
+                        # The output has no entries, so it needs no `IfMissing`.
+                        @test get_result(daf, "@ cell @ gene [ name = Q ] :: UMIs >- Sum") ==
+                              ("gene", Pair{String, Int64}[])
                     end
 
                     nested_test("!empty") do
@@ -854,13 +853,6 @@ nested_test("queries") do
                             at location:                                     \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
                             """,
                         ) daf["@ cell [ name = Q ] @ gene :: UMIs >- Sum"]
-                        @test_throws chomp(
-                            """
-                            no IfMissing value specified for reducing an empty matrix
-                            in the query: @ cell @ gene [ name = Q ] :: UMIs >- Sum
-                            at location:                                     \u25b2\u25b2\u25b2\u25b2\u25b2\u25b2
-                            """,
-                        ) daf["@ cell @ gene [ name = Q ] :: UMIs >- Sum"]
                     end
 
                     nested_test("!string") do
@@ -1785,6 +1777,65 @@ nested_test("queries") do
         end
     end
 
+    # A chain that repeats columns gives a column per entry, named by the entry.
+    nested_test("chained_columns") do
+        chained = MemoryDaf(; name = "chained!")
+        add_axis!(chained, "metacell", ["M1", "M2"])
+        add_axis!(chained, "gene", ["G1", "G2", "G3"])
+        add_axis!(chained, "cell", ["C1", "C2", "C3"])
+        set_vector!(chained, "cell", "metacell", ["M2", "M1", "M2"])
+        set_vector!(chained, "gene", "is_shown", [true, false, true])
+        values = [1 0; 0 4; 5 6]
+        set_matrix!(chained, "gene", "metacell", "dense", values; relayout = false)
+        set_matrix!(chained, "gene", "metacell", "sparse", sparse(values); relayout = false)
+        for name in ("dense", "sparse")
+            result = chained["@ gene @ cell : metacell =@ :: $(name)"]
+            @test result == values[:, [2, 1, 2]]
+            @test names(result, 2) == ["C1", "C2", "C3"]
+            masked_result = chained["@ gene [ is_shown ] @ cell : metacell =@ :: $(name)"]
+            @test masked_result == values[[1, 3], [2, 1, 2]]
+            @test names(masked_result, 2) == ["C1", "C2", "C3"]
+        end
+    end
+
+    nested_test("bool_comparison") do
+        flags = MemoryDaf(; name = "flags!")
+        add_axis!(flags, "cell", ["C1", "C2", "C3"])
+        set_vector!(flags, "cell", "is_x", [true, false, true])
+        @test flags["@ cell : is_x = true"] == [true, false, true]
+        @test flags["@ cell : is_x != true"] == [false, true, false]
+        @test names(flags["@ cell [ is_x = false ] : is_x"], 1) == ["C2"]
+    end
+
+    # A reduction whose output is empty needs no `IfMissing`, even when its input is empty too.
+    nested_test("empty_output_reduction") do
+        empty = MemoryDaf(; name = "empty!")
+        add_axis!(empty, "cell", ["C1", "C2"])
+        add_axis!(empty, "gene", ["G1", "G2"])
+        add_axis!(empty, "module", ["U1", "U2"])
+        set_vector!(empty, "cell", "is_none", [false, false])
+        set_vector!(empty, "gene", "is_none", [false, false])
+        set_vector!(empty, "cell", "module", ["U1", "U1"])
+        set_matrix!(empty, "cell", "gene", "M", [1 2; 3 4])
+        @test isempty(empty["@ cell [ is_none ] @ gene :: M >| Sum"])
+        @test isempty(empty["@ cell @ gene [ is_none ] :: M >- Sum"])
+        @test size(empty["@ cell @ gene [ is_none ] :: M -/ module =@ >- Sum"]) == (2, 0)
+    end
+
+    # A chain through a vector that isn't named for an axis has no result.
+    nested_test("has_query_of_a_chain_without_an_axis") do
+        chained = MemoryDaf(; name = "chained!")
+        add_axis!(chained, "cell", ["C1", "C2"])
+        add_axis!(chained, "gene", ["G1", "G2"])
+        set_vector!(chained, "cell", "kind", ["A", "B"])
+        set_matrix!(chained, "cell", "gene", "M", [1 2; 3 4])
+        set_matrix!(chained, "cell", "gene", "tag", ["A" "B"; "B" "A"])
+        @test !has_query(chained, "@ cell : kind =@ : weight")
+        @test !has_query(chained, "@ cell : kind =@ @ gene :: M")
+        @test !has_query(chained, "@ cell : kind =@ :: M @ gene = G1")
+        @test !has_query(chained, "@ cell @ gene :: tag =@ :: M @ gene = G1")
+    end
+
     # A chain that repeats rows can store more values, and have more rows, than the index type of the matrix can count.
     nested_test("narrow_indices") do
         n_cells = 40_000
@@ -1821,11 +1872,12 @@ nested_test("queries") do
                     ("@ cell : metacell =@ @ gene :: one", one_value[metacell_indices, :]),
                     ("@ cell : metacell =@ @ gene :: by_gene", values[metacell_indices, :]),
                     ("@ cell : metacell =@ @ gene [ is_shown ] :: full", values[metacell_indices, is_shown]),
+                    ("@ gene @ cell : metacell =@ :: by_gene", permutedims(values)[:, metacell_indices]),
                 )
                     @test narrow[query].array == expected
                 end
-                # Chained columns repeat columns, but their query fails on their duplicate names. Packed storage keeps
-                # a matrix of this size lazy.
+                # Selecting repeated columns of a lazy matrix, as a query of chained columns does. Packed storage keeps
+                # a matrix of this size lazy, and its query would be too large for a test.
                 add_axis!(narrow, "row", ["R$(index)" for index in 1:5000])
                 wide_values = Float32[row + column / 10 for row in 1:5000, column in 1:4]
                 narrow_wide_values = SparseMatrixCSC{Float32, index_type}(wide_values)

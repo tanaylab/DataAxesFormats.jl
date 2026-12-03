@@ -2043,10 +2043,17 @@ function guess_typed_value(value::AbstractString)::StorageScalar
     return string(value)
 end
 
-# The number the `text` spells, for comparing with values of the `values_eltype`. For float values, it is of their type,
-# unless it overflows it. Otherwise it is an integer (see `tryparse_integer`), or a `Float64`. Julia compares numbers of
-# different types exactly.
+# The number the `text` spells, for comparing with values of the `values_eltype`. For `Bool` values, `true` and `false`
+# are accepted. For float values, it is of their type, unless it overflows it. Otherwise it is an integer (see
+# `tryparse_integer`), or a `Float64`. Julia compares numbers of different types exactly.
 function parse_comparison_value(text::AbstractString, values_eltype::Type)::StorageReal
+    if values_eltype <: Bool
+        bool_value = tryparse(Bool, text)
+        if bool_value !== nothing
+            return bool_value
+        end
+    end
+
     if values_eltype <: AbstractFloat
         float_value = tryparse(values_eltype, text)
         if float_value !== nothing && isfinite(float_value)
@@ -3307,7 +3314,9 @@ function lookup_vector_by_vector(
             vector_state.property_axis_name = axis_of_property(query_state.daf, vector_state.property_name)  # NOJET # UNTESTED
         end
 
-        if if_missing === nothing &&  # NOJET
+        # A chain through a vector that isn't named for an axis already made this `false`.
+        if query_state.exists &&  # NOJET
+           if_missing === nothing &&
            !has_vector(query_state.daf, vector_state.property_axis_name, lookup_vector.property_name)
             query_state.exists = false  # UNTESTED
         end
@@ -3620,6 +3629,11 @@ function has_lookup_vector_values(
     is_column::Bool,
 )::Nothing
     @assert query_state.daf !== nothing
+
+    # A chain through a property that isn't named for an axis already made this `false`.
+    if !query_state.exists
+        return nothing
+    end
 
     lookup_value = string(lookup_value)
 
@@ -4237,6 +4251,10 @@ function reduce_matrix_to_column(
             matrix_values = matrix_state.matrix_values
             @assert matrix_values !== nothing
             vector_state.vector_values = compute_reduction(reduce_to_column.reduction_operation, matrix_values, Columns)
+        elseif length(vector_state.vector_values) == 0
+            result_type =
+                reduction_result_type(reduce_to_column.reduction_operation, eltype(matrix_state.matrix_values))
+            vector_state.vector_values = Vector{result_type}()
         elseif if_missing !== nothing
             result_type =
                 reduction_result_type(reduce_to_column.reduction_operation, eltype(matrix_state.matrix_values))
@@ -4276,6 +4294,9 @@ function reduce_matrix_to_row(
             matrix_values = matrix_state.matrix_values
             @assert matrix_values !== nothing
             vector_state.vector_values = compute_reduction(reduce_to_row.reduction_operation, matrix_values, Rows)
+        elseif length(vector_state.vector_values) == 0
+            result_type = reduction_result_type(reduce_to_row.reduction_operation, eltype(matrix_state.matrix_values))
+            vector_state.vector_values = Vector{result_type}()
         elseif if_missing !== nothing
             result_type = reduction_result_type(reduce_to_row.reduction_operation, eltype(matrix_state.matrix_values))
             cast_default_value = cast_value(query_state, "missing", if_missing.default_value, result_type)
@@ -4483,7 +4504,7 @@ function vector_property_is_axis(
     if query_state.what_for == :exists
         @assert query_state.daf !== nothing
         if !has_axis(query_state.daf, axis_name)  # NOJET
-            query_state.exists = false  # UNTESTED
+            query_state.exists = false
         end
     end
 
@@ -4537,13 +4558,15 @@ function matrix_lookup(
 
     elseif query_state.what_for == :exists
         @assert query_state.daf !== nothing
-        if if_missing === nothing &&
+        # A chain through a vector that isn't named for an axis already made this `false`.
+        if query_state.exists &&
+           if_missing === nothing &&
            !has_matrix(
-            query_state.daf,
-            rows_state.property_axis_name,
-            columns_state.property_axis_name,
-            lookup_matrix.property_name,
-        )
+               query_state.daf,
+               rows_state.property_axis_name,
+               columns_state.property_axis_name,
+               lookup_matrix.property_name,
+           )
             query_state.exists = false  # UNTESTED
         end
         matrix_state.matrix_values = String[;;]
@@ -5105,6 +5128,7 @@ function compute_grouped_matrix(
 end
 
 # Fill the reduced values of a group with no entries in the input with the `if_missing` value, or fail if there is none.
+# A group with no reduced values (the other axis of the output is empty) needs no value.
 function fill_unused_group!(
     query_state::QueryState,
     reduced_values_of_group::AbstractArray,
@@ -5112,7 +5136,9 @@ function fill_unused_group!(
     group_state::VectorState,
     if_missing::Maybe{IfMissing},
 )::Nothing
-    if if_missing === nothing
+    if isempty(reduced_values_of_group)
+        return nothing
+    elseif if_missing === nothing
         error_at_state(
             query_state,
             """
@@ -5437,6 +5463,11 @@ function has_lookup_matrix_values(
 )::Nothing
     @assert query_state.daf !== nothing
 
+    # A chain through a property that isn't named for an axis already made this `false`.
+    if !query_state.exists
+        return nothing
+    end
+
     lookup_value = string(lookup_value)
 
     if (is_column && !haskey(axis_dict(query_state.daf, columns_axis_name), lookup_value)) ||  # NOJET
@@ -5516,7 +5547,7 @@ function matrix_property_is_axis(
     if query_state.what_for == :exists
         @assert query_state.daf !== nothing
         if !has_axis(query_state.daf, axis_name)  # NOJET
-            query_state.exists = false  # UNTESTED
+            query_state.exists = false
         end
     end
 
