@@ -4589,7 +4589,7 @@ function matrix_lookup(
                 @assert column_entries isa AbstractVector{<:AbstractString}
                 row_indices = axis_indices(query_state.daf, rows_axis, row_entries)  # NOJET
                 column_indices = axis_indices(query_state.daf, columns_axis, column_entries)  # NOJET
-                matrix_values = gathered_rows(selected_columns(named_matrix_values.array, column_indices), row_indices)
+                matrix_values = gathered_rows(view(named_matrix_values.array, :, column_indices), row_indices)
             end
         end
 

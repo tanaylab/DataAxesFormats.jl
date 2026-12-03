@@ -488,7 +488,7 @@ function mapped_values(
 )::Vector{T} where {T <: StorageReal}
     output_values = Vector{T}(undef, length(input_values))
     parallel_foreach_block(length(input_values), name) do indices
-        @views map_values!(output_values[indices], input_values[indices])
+        @views map_values!(output_values[indices], input_values[indices])  # NOJET
         return nothing
     end
     return output_values
@@ -808,7 +808,7 @@ function clamp_values!(
     elseif clamp_min !== nothing && clamp_max !== nothing
         output_values .= clamp.(input_values, clamp_min, clamp_max)
     elseif clamp_min !== nothing
-        output_values .= max.(input_values, clamp_min)  # NOJET
+        output_values .= max.(input_values, clamp_min)
     elseif clamp_max !== nothing
         output_values .= min.(input_values, clamp_max)
     else

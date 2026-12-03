@@ -708,7 +708,7 @@ function Formats.format_set_vector!(
                 write_packed_dense_dataset!(vector_group, "nzind", nzind(plain_vector); is_packed)
                 if eltype(plain_vector) != Bool || !all(nzval(plain_vector))
                     if eltype(plain_vector) <: AbstractString
-                        vector_group["nzval"] = Vector{String}(nzval(plain_vector))  # NOJET # UNTESTED
+                        vector_group["nzval"] = Vector{String}(nzval(plain_vector))  # UNTESTED
                     else
                         write_packed_dense_dataset!(vector_group, "nzval", nzval(plain_vector); is_packed)
                     end
