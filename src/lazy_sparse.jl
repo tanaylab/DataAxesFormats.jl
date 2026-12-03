@@ -127,19 +127,39 @@ function is_materialized(matrix::LazySparseMatrix)::Bool
 end
 
 # A new `SparseMatrixCSC` of all the rows of some columns, owned by the caller; nothing is cached. Reads only these
-# columns' ranges of the sources, with one read per run of consecutive columns.
+# columns' ranges of the sources, with one read per run of consecutive columns. The result keeps the index type of the
+# `matrix` unless it is too small for it (e.g., when columns repeat).
 function read_columns(
     matrix::LazySparseMatrix{Tv, Ti},
     column_indices::AbstractVector{<:Integer},
-)::SparseMatrixCSC{Tv, Ti} where {Tv, Ti}
+)::SparseMatrixCSC{Tv} where {Tv, Ti}
+    n_stored = n_stored_in_columns(matrix.colptr, column_indices)
+    return read_columns(matrix, column_indices, indtype_for_size(max(matrix.n_rows, n_stored); preferred_indtype = Ti))
+end
+
+# The number of stored values in some columns of a sparse matrix, given its `colptr`. A column may repeat.
+function n_stored_in_columns(colptr::AbstractVector{<:Integer}, column_indices::AbstractVector{<:Integer})::Int
+    n_stored = 0
+    for column_index in column_indices
+        n_stored += Int(colptr[column_index + 1]) - Int(colptr[column_index])
+    end
+    return n_stored
+end
+
+function read_columns(
+    matrix::LazySparseMatrix{Tv, Ti},
+    column_indices::AbstractVector{<:Integer},
+    ::Type{I},
+)::SparseMatrixCSC{Tv, I} where {Tv, Ti, I <: Integer}
     n_columns = length(column_indices)
-    colptr = Vector{Ti}(undef, n_columns + 1)
+    colptr = Vector{I}(undef, n_columns + 1)
     colptr[1] = 1
+    n_stored = 0
     for (position, column_index) in enumerate(column_indices)
-        colptr[position + 1] = colptr[position] + matrix.colptr[column_index + 1] - matrix.colptr[column_index]
+        n_stored += Int(matrix.colptr[column_index + 1]) - Int(matrix.colptr[column_index])
+        colptr[position + 1] = n_stored + 1
     end
 
-    n_stored = Int(colptr[end]) - 1
     rowval = Vector{Ti}(undef, n_stored)
     nzval = Vector{Tv}(undef, n_stored)
     first_position = 1
@@ -160,7 +180,7 @@ function read_columns(
         first_position = last_position + 1
     end
 
-    return SparseMatrixCSC{Tv, Ti}(matrix.n_rows, n_columns, colptr, rowval, nzval)
+    return SparseMatrixCSC{Tv, I}(matrix.n_rows, n_columns, colptr, convert(Vector{I}, rowval), nzval)
 end
 
 # Copy a `range` of a component source into `destination`. A chunked source decodes straight into it.
@@ -257,10 +277,10 @@ end
 
 # Some rows of some columns, as a new `SparseMatrixCSC` owned by the caller. Reads only these columns.
 function read_rows_of_columns(
-    matrix::LazySparseMatrix{Tv, Ti},
+    matrix::LazySparseMatrix{Tv},
     rows::Union{Colon, AbstractVector},
     columns::AbstractVector,
-)::SparseMatrixCSC{Tv, Ti} where {Tv, Ti}
+)::SparseMatrixCSC{Tv} where {Tv}
     require_unmodified(matrix)
     cached = existing_materialization(matrix.materialization_cell)
     if cached !== nothing

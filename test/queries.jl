@@ -1785,6 +1785,60 @@ nested_test("queries") do
         end
     end
 
+    # A chain that repeats rows can store more values, and have more rows, than the index type of the matrix can count.
+    nested_test("narrow_indices") do
+        n_cells = 40_000
+        values = Float32[row + column / 100 for row in 1:4, column in 1:60]
+        one_value = sparse([1], [1], Float32[1], 4, 60)
+        metacell_indices = [[2, 1, 3, 1][(index - 1) % 4 + 1] for index in 1:n_cells]
+        is_shown = [isodd(index) for index in 1:60]
+        mktempdir() do path
+            for index_type in (UInt16, Int16), is_packed in (false, true)
+                narrow = if is_packed
+                    FilesDaf("$(path)/$(index_type).daf", "w+"; name = "packed!", packed = true)
+                else
+                    MemoryDaf(; name = "memory!")
+                end
+                add_axis!(narrow, "metacell", ["M1", "M2", "M3", "M4"])
+                add_axis!(narrow, "gene", ["G$(index)" for index in 1:60])
+                add_axis!(narrow, "cell", ["C$(index)" for index in 1:n_cells])
+                set_vector!(narrow, "cell", "metacell", ["M$(index)" for index in metacell_indices])
+                set_vector!(narrow, "gene", "is_shown", is_shown)
+                narrow_values = SparseMatrixCSC{Float32, index_type}(values)
+                narrow_one_value = SparseMatrixCSC{Float32, index_type}(one_value)
+                set_matrix!(narrow, "metacell", "gene", "full", narrow_values; relayout = false)
+                set_matrix!(narrow, "metacell", "gene", "one", narrow_one_value; relayout = false)
+                set_matrix!(
+                    narrow,
+                    "gene",
+                    "metacell",
+                    "by_gene",
+                    SparseMatrixCSC{Float32, index_type}(permutedims(values));
+                    relayout = false,
+                )
+                for (query, expected) in (
+                    ("@ cell : metacell =@ @ gene :: full", values[metacell_indices, :]),
+                    ("@ cell : metacell =@ @ gene :: one", one_value[metacell_indices, :]),
+                    ("@ cell : metacell =@ @ gene :: by_gene", values[metacell_indices, :]),
+                    ("@ cell : metacell =@ @ gene [ is_shown ] :: full", values[metacell_indices, is_shown]),
+                )
+                    @test narrow[query].array == expected
+                end
+                # Chained columns repeat columns, but their query fails on their duplicate names. Packed storage keeps
+                # a matrix of this size lazy.
+                add_axis!(narrow, "row", ["R$(index)" for index in 1:5000])
+                wide_values = Float32[row + column / 10 for row in 1:5000, column in 1:4]
+                narrow_wide_values = SparseMatrixCSC{Float32, index_type}(wide_values)
+                set_matrix!(narrow, "row", "metacell", "wide", narrow_wide_values; relayout = false)
+                wide = get_matrix(narrow, "row", "metacell", "wide"; relayout = false).array
+                @test (wide isa LazySparseMatrix) == is_packed
+                repeated_columns = repeat(1:4, 4)
+                @test DataAxesFormats.Queries.selected_columns(wide, repeated_columns) ==
+                      wide_values[:, repeated_columns]
+            end
+        end
+    end
+
     nested_test("dataframes") do
         # Checking the entry names of each column doesn't copy them.
         nested_test("large") do

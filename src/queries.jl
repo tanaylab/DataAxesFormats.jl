@@ -72,6 +72,7 @@ using TanayLabUtilities
 import ..Formats.CacheEntry
 import ..Formats.CacheKey
 import ..Formats.CachedQuery
+import ..LazySparse.n_stored_in_columns
 import ..Operations.compute_grouped_columns_reduction!
 import ..Operations.is_column_streamable
 import ..Operations.tryparse_integer
@@ -4572,14 +4573,23 @@ function matrix_lookup(
             if rows_state.is_complete_property_axis && columns_state.is_complete_property_axis
                 matrix_values = named_matrix_values.array
             elseif rows_state.is_complete_property_axis
-                matrix_values = named_matrix_values[:, columns_state.vector_values].array
+                column_entries = columns_state.vector_values
+                @assert column_entries isa AbstractVector{<:AbstractString}
+                column_indices = axis_indices(query_state.daf, columns_axis, column_entries)  # NOJET
+                matrix_values = selected_columns(named_matrix_values.array, column_indices)
             elseif columns_state.is_complete_property_axis
                 row_entries = rows_state.vector_values
                 @assert row_entries isa AbstractVector{<:AbstractString}
                 row_indices = axis_indices(query_state.daf, rows_axis, row_entries)  # NOJET
                 matrix_values = gathered_rows(named_matrix_values.array, row_indices)
             else
-                matrix_values = named_matrix_values[rows_state.vector_values, columns_state.vector_values].array  # UNTESTED
+                row_entries = rows_state.vector_values
+                column_entries = columns_state.vector_values
+                @assert row_entries isa AbstractVector{<:AbstractString}
+                @assert column_entries isa AbstractVector{<:AbstractString}
+                row_indices = axis_indices(query_state.daf, rows_axis, row_entries)  # NOJET
+                column_indices = axis_indices(query_state.daf, columns_axis, column_entries)  # NOJET
+                matrix_values = gathered_rows(selected_columns(named_matrix_values.array, column_indices), row_indices)
             end
         end
 
@@ -4591,6 +4601,30 @@ function matrix_lookup(
     push!(query_state.stack, matrix_state)
 
     return nothing
+end
+
+# Some columns of a `matrix`. Indexing a `SparseMatrixCSC` keeps its index type, so the matrix is first copied with a
+# wider one if the result needs it (e.g., when columns repeat). A lazy sparse matrix widens by itself.
+function selected_columns(matrix::AbstractMatrix, column_indices::AbstractVector{<:Integer})::AbstractMatrix
+    sparse_matrix = matrix isa SparseArrays.ReadOnly ? parent(matrix) : matrix
+    if sparse_matrix isa SparseMatrixCSC
+        n_stored = n_stored_in_columns(colptr(sparse_matrix), column_indices)
+        index_type = SparseArrays.indtype(sparse_matrix)
+        result_index_type = indtype_for_size(max(size(sparse_matrix, 1), n_stored); preferred_indtype = index_type)
+        if result_index_type != index_type
+            return widened_columns(sparse_matrix, column_indices, result_index_type)
+        end
+    end
+    return matrix[:, column_indices]
+end
+
+# Some columns of a sparse `matrix`, with indices of the type `I`.
+function widened_columns(
+    matrix::SparseMatrixCSC{T},
+    column_indices::AbstractVector{<:Integer},
+    ::Type{I},
+)::SparseMatrixCSC{T, I} where {T, I <: Integer}
+    return SparseMatrixCSC{T, I}(matrix)[:, column_indices]
 end
 
 function lookup_vector_count(
