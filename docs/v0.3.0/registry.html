@@ -1080,9 +1080,9 @@ end
 <code>MyOperation
 </code>.
 </p>
-<p>Note this will import 
-<code>DataAxesFormats.Registry.register_query_operation
-</code>, so it may only be called from the top level scope of a module.
+<p>In a package, invoke this from the module&#39;s 
+<code>__init__
+</code>. A registration at the top level of a precompiled package changes the registry while the package is precompiled, which isn&#39;t kept when the package is loaded. In a script, invoke this at the top level.
 </p>
 </div>
 </section>

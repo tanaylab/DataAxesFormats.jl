@@ -572,10 +572,18 @@
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">Round([; type::Maybe{Type} = nothing])
+<code class="language-julia hljs">Round([; type::Maybe{Type} = nothing, digits::Integer = 0])
 </code>
 </pre>
-<p>Element-wise operation that converts every element to the nearest integer value.
+<p>Element-wise operation that rounds every element to 
+<code>digits
+</code> digits after the decimal point, as Julia&#39;s 
+<code>round
+</code> does. By default (
+<code>digits = 0
+</code>), this is the nearest integer value. A negative 
+<code>digits
+</code> rounds to tens, hundreds, etc.
 </p>
 <p>
 <strong>Parameters
@@ -587,7 +595,23 @@
 <a href="operations.html#DataAxesFormats.Operations.int_type_for">
 <code>int_type_for
 </code>
-</a> the input data type.
+</a> the input data type, or its 
+<a href="operations.html#DataAxesFormats.Operations.float_type_for">
+<code>float_type_for
+</code>
+</a> if 
+<code>digits
+</code> is positive. A float 
+<code>type
+</code> holds the rounded values as floats. An integer 
+<code>type
+</code> can&#39;t be used with a positive 
+<code>digits
+</code>.
+</p>
+<p>
+<code>digits
+</code> - The number of digits after the decimal point to round to (default: 0).
 </p>
 </div>
 </section>
@@ -1440,12 +1464,12 @@
 <code class="language-julia hljs">int_type_for(
     element_type::Type{&lt;:StorageReal},
     type::Maybe{Type{&lt;:StorageReal}}
-)::Type{&lt;:Integer}
+)::Type{&lt;:StorageReal}
 </code>
 </pre>
 <p>Given an input 
 <code>element_type
-</code>, return the data type to use for the result of an operation that always produces integer values (e.g., 
+</code>, return the data type to use for the result of an operation that produces integer values (e.g., 
 <a href="operations.html#DataAxesFormats.Operations.Round">
 <code>Round
 </code>

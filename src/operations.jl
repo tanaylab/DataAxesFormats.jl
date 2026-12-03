@@ -117,12 +117,12 @@ const INT_DTYPE_FOR = Dict{Type, Type{<:Integer}}(
     int_type_for(
         element_type::Type{<:StorageReal},
         type::Maybe{Type{<:StorageReal}}
-    )::Type{<:Integer}
+    )::Type{<:StorageReal}
 
-Given an input `element_type`, return the data type to use for the result of an operation that always produces integer
-values (e.g., [`Round`](@ref)). If `type` isn't `nothing`, it is returned instead.
+Given an input `element_type`, return the data type to use for the result of an operation that produces integer values
+(e.g., [`Round`](@ref)). If `type` isn't `nothing`, it is returned instead.
 """
-function int_type_for(element_type::Type{<:StorageReal}, type::Maybe{Type{<:StorageReal}})::Type{<:Integer}
+function int_type_for(element_type::Type{<:StorageReal}, type::Maybe{Type{<:StorageReal}})::Type{<:StorageReal}
     if type === nothing
         return INT_DTYPE_FOR[element_type]
     else
@@ -472,6 +472,11 @@ function compute_dense_eltwise(
     return output
 end
 
+# Whether a sparse `array` has implicit zeros. An array whose stored values can't be counted is taken to have some.
+function has_implicit_zeros(array::AbstractArray)::Bool
+    return length(array) > 0 && (!applicable(nnz, array) || nnz(array) < length(array))
+end
+
 # The value `map_values!` computes for a zero of the `input_type`.
 function mapped_zero(map_values!::Function, input_type::Type{<:StorageReal}, ::Type{T})::T where {T <: StorageReal}
     output_values = Vector{T}(undef, 1)
@@ -495,15 +500,15 @@ function mapped_values(
 end
 
 # An element-wise operation on a column-major sparse matrix, computed by `map_values!` on its stored values. If the
-# mapped zero is zero, the result is sparse (see `sparse_with_values`). Otherwise it is dense, filled with the mapped
-# zero (see `compute_sparse_to_dense_eltwise`).
+# mapped zero is zero, or there are no implicit zeros to map, the result is sparse (see `sparse_with_values`). Otherwise
+# it is dense, filled with the mapped zero (see `compute_sparse_to_dense_eltwise`).
 function compute_sparse_eltwise(
     map_values!::Function,
     input::StorageMatrix{<:StorageReal},
     ::Type{T},
     name::AbstractString,
 )::StorageMatrix where {T <: StorageReal}
-    zero_value = mapped_zero(map_values!, eltype(input), T)
+    zero_value = has_implicit_zeros(input) ? mapped_zero(map_values!, eltype(input), T) : zero(T)
     if zero_value != 0
         return compute_sparse_to_dense_eltwise(map_values!, input, zero_value, name)
     end
@@ -614,7 +619,7 @@ function compute_sparse_eltwise(
     @assert sparse_input isa SparseVector
     index_per_stored = SparseArrays.nonzeroinds(sparse_input)
 
-    zero_value = mapped_zero(map_values!, eltype(sparse_input), T)
+    zero_value = has_implicit_zeros(sparse_input) ? mapped_zero(map_values!, eltype(sparse_input), T) : zero(T)
     output_value_per_stored = mapped_values(map_values!, nonzeros(sparse_input), T, name)
     if zero_value == 0
         if any(iszero, output_value_per_stored)
@@ -686,47 +691,103 @@ function absolute_value(value::AbstractFloat)::AbstractFloat
 end
 
 """
-    Round([; type::Maybe{Type} = nothing])
+    Round([; type::Maybe{Type} = nothing, digits::Integer = 0])
 
-Element-wise operation that converts every element to the nearest integer value.
+Element-wise operation that rounds every element to `digits` digits after the decimal point, as Julia's `round` does.
+By default (`digits = 0`), this is the nearest integer value. A negative `digits` rounds to tens, hundreds, etc.
 
 **Parameters**
 
-`type` - By default, uses the [`int_type_for`](@ref) the input data type.
+`type` - By default, uses the [`int_type_for`](@ref) the input data type, or its [`float_type_for`](@ref) if `digits`
+is positive. A float `type` holds the rounded values as floats. An integer `type` can't be used with a positive
+`digits`.
+
+`digits` - The number of digits after the decimal point to round to (default: 0).
 """
 struct Round <: EltwiseOperation
     type::Maybe{Type}
+    digits::Int
 end
 @query_operation Round
 
-function Round(; type::Maybe{Type} = nothing)::Round
-    return Round(type)
+function Round(; type::Maybe{Type} = nothing, digits::Integer = 0)::Round
+    @assert digits <= 0 || type === nothing || !(type <: Integer)
+    return Round(type, Int(digits))
 end
 
 function Round(operation_name::Token, parameters_values::Dict{String, Token})::Round
     type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
         return parse_number_type_value(operation_name, "type", parameter_value)
     end
-    return Round(type)
+    digits = parse_parameter_value(operation_name, "eltwise", parameters_values, "digits", 0) do parameter_value
+        return parse_number_value(operation_name, "digits", parameter_value, Int64)
+    end
+    if digits > 0 && type !== nothing && type <: Integer
+        error_at_token(
+            operation_name,
+            """
+            positive digits: $(digits)
+            for the integer type: $(type)
+            for the eltwise operation: $(operation_name.value)
+            """,
+        )
+    end
+    return Round(type, digits)
+end
+
+# The type of the result of the `operation` on elements of the `element_type`.
+function round_type(operation::Round, element_type::Type{<:StorageReal})::Type{<:StorageReal}
+    if operation.digits > 0
+        return float_type_for(element_type, operation.type)
+    else
+        return int_type_for(element_type, operation.type)
+    end
+end
+
+# The `value` rounded to `digits` digits after the decimal point, as a `T`. An integer is rounded exactly, while
+# `round(value; digits)` would round it through a `Float64`.
+function rounded_value(::Type{T}, value::Real, digits::Int)::T where {T}
+    if digits == 0 || (digits > 0 && value isa Integer)
+        return round(T, value)
+    elseif value isa Integer
+        return T(rounded_integer(value, -digits))
+    else
+        return T(round(value; digits))
+    end
+end
+
+# The integer `value` rounded to a multiple of `10^n_zeros`, with ties to the even multiple, as `round` does.
+function rounded_integer(value::Integer, n_zeros::Int)::Int128
+    if n_zeros > 38
+        return 0
+    end
+    scale = Int128(10)^n_zeros
+    quotient, remainder = fldmod(Int128(value), scale)
+    if remainder > scale - remainder || (remainder == scale - remainder && isodd(quotient))
+        quotient += 1
+    end
+    return quotient * scale
 end
 
 function compute_eltwise(operation::Round, input::StorageMatrix)::StorageMatrix
-    type = int_type_for(eltype(input), operation.type)
+    type = round_type(operation, eltype(input))
+    digits = operation.digits
     return compute_blind_eltwise(input, type, "Round") do output_values, input_values
-        output_values .= round.(eltype(output_values), input_values)
+        output_values .= rounded_value.(eltype(output_values), input_values, digits)
         return nothing
     end
 end
 
 function compute_eltwise(operation::Round, input::StorageVector{<:StorageReal})::StorageVector{<:StorageReal}
-    type = int_type_for(eltype(input), operation.type)
-    # Not `round.(type, input)`: in Julia 1.12, broadcasting into a `BitVector` over `OneTo{UInt64}` axes with fewer
-    # than 64 entries indexes out of bounds (e.g. a read-only sparse vector with `UInt64` indices).
-    return map(value -> round(type, value), input)
+    type = round_type(operation, eltype(input))
+    digits = operation.digits
+    # Not `rounded_value.(type, input, digits)`: in Julia 1.12, broadcasting into a `BitVector` over `OneTo{UInt64}`
+    # axes with fewer than 64 entries indexes out of bounds (e.g. a read-only sparse vector with `UInt64` indices).
+    return map(value -> rounded_value(type, value, digits), input)
 end
 
 function compute_eltwise(operation::Round, input::StorageReal)::StorageReal
-    return round(int_type_for(eltype(input), operation.type), input)  # NOJET
+    return rounded_value(round_type(operation, typeof(input)), input, operation.digits)
 end
 
 """

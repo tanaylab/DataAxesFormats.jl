@@ -195,6 +195,40 @@ nested_test("operations") do
                 values = SparseArrays.ReadOnly(SparseVector{Bool, UInt64}(60, UInt64[3, 10, 60], [true, true, true]))
                 @test DataAxesFormats.Registry.compute_eltwise(Round(), values) == values
             end
+
+            nested_test("float_type") do
+                set_scalar!(daf, "value", 1.6)
+                @test with_type(daf[". value % Round type Float32"]) == (2, Float32)
+                set_vector!(daf, "cell", "value", [-1.7, 2.3])
+                @test with_type(daf["@ cell : value % Round type Float32"]) == (Float32[-2, 2], Float32)
+                set_matrix!(daf, "cell", "gene", "value", [0 -1.7 2.3; -3.3 4.7 5.2])
+                @test with_type(daf["@ cell @ gene :: value % Round type Float32"]) ==
+                      (Float32[0 -2 2; -3 5 5], Float32)
+            end
+
+            nested_test("digits") do
+                set_scalar!(daf, "value", 2.345)
+                @test with_type(daf[". value % Round digits 2"]) == (2.35, Float64)
+                set_vector!(daf, "cell", "value", [-1.76, 2.34])
+                @test with_type(daf["@ cell : value % Round digits 1"]) == ([-1.8, 2.3], Float64)
+                @test with_type(daf["@ cell : value % Round digits 1 type Float32"]) == (Float32[-1.8, 2.3], Float32)
+                set_matrix!(daf, "cell", "gene", "value", [-17.6 23.4 5.0; 125.0 135.0 0.0])
+                @test with_type(daf["@ cell @ gene :: value % Round digits -1"]) == ([-20 20 0; 120 140 0], Int64)
+                # Rounding these through `Float64` gives `1.0e17`.
+                set_vector!(daf, "cell", "value", [10^17 + 7, -10^17 - 7]; overwrite = true)
+                @test with_type(daf["@ cell : value % Round digits -1"]) == ([10^17 + 10, -10^17 - 10], Int64)
+                @test with_type(daf["@ cell : value % Round digits -40"]) == ([0, 0], Int64)
+                result = DataAxesFormats.Registry.compute_eltwise(Round(; digits = 1), sparse([0.0, 0.34, 0.0]))
+                @test result == [0.0, 0.3, 0.0]
+                @test nnz(result) == 1
+                @test_throws chomp("""
+                             positive digits: 1
+                             for the integer type: Int8
+                             for the eltwise operation: Round
+                             in: . value % Round digits 1 type Int8
+                             at:           \u25b2\u25b2\u25b2\u25b2\u25b2
+                             """) daf[". value % Round digits 1 type Int8"]
+            end
         end
 
         nested_test("clamp") do
@@ -502,6 +536,18 @@ nested_test("operations") do
                 matrix_result = daf["@ cell @ gene :: value % Log eps 1"].array
                 @test issparse(matrix_result) && nnz(matrix_result) == 3
                 @test daf["@ cell @ gene :: value % Log eps 2"] == [log(2) log(3) log(2); log(5) log(2) log(7)]
+            end
+
+            # A fully stored or empty sparse input has no implicit zeros, so a zero is never mapped, and `eps 0` works
+            # as it does for dense data.
+            nested_test("no_implicit_zeros") do
+                set_vector!(daf, "cell", "value", sparse([1.0, 3.0]))
+                set_matrix!(daf, "cell", "gene", "value", sparse([1.0 2.0 4.0; 3.0 5.0 6.0]); relayout = false)
+                @test daf["@ cell : value % Log eps 0"] == log.([1.0, 3.0])
+                @test daf["@ cell @ gene :: value % Log eps 0"] == log.([1.0 2.0 4.0; 3.0 5.0 6.0])
+                compute_eltwise = DataAxesFormats.Registry.compute_eltwise
+                @test compute_eltwise(Log(; eps = 0), spzeros(0)) == compute_eltwise(Log(; eps = 0), Float64[])
+                @test compute_eltwise(Log(; eps = 0), spzeros(0, 3)) == compute_eltwise(Log(; eps = 0), zeros(0, 3))
             end
 
             nested_test("rows") do

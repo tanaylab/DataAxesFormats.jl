@@ -323,8 +323,9 @@ end
 
 Automatically call [`register_query_operation`](@ref) for `MyOperation`.
 
-Note this will import `DataAxesFormats.Registry.register_query_operation`, so it may only be called from the top level
-scope of a module.
+In a package, invoke this from the module's `__init__`. A registration at the top level of a precompiled package changes
+the registry while the package is precompiled, which isn't kept when the package is loaded. In a script, invoke this at
+the top level.
 """
 macro query_operation(operation_type_name)
     name_reference = esc(operation_type_name)
@@ -334,8 +335,7 @@ macro query_operation(operation_type_name)
     source_file = file === nothing ? "-" : String(file)
 
     return quote
-        import DataAxesFormats.Registry.register_query_operation
-        register_query_operation($name_reference, $source_file, $source_line)
+        $(register_query_operation)($name_reference, $source_file, $source_line)
     end
 end
 
