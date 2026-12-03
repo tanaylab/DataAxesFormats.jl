@@ -10,7 +10,7 @@ export connect_axes!
 export EmptyImplicit
 export PropertiesDefaults
 export reconstruct_axis!
-export unify_empty_vector_values!
+export unify_empty_vector_values
 
 using ..Formats
 using ..Keys
@@ -60,7 +60,7 @@ end
 Given an `existing_axis` in `daf`, which has a property `implicit_axis`, create a new axis with the same name as the
 property (or, if specified, call it `rename_axis`). An empty string means there is no value associated with that
 `existing_axis` entry; data spelling that some other way - `NA`, `Outliers`, a sentinel number - should be passed
-through [`unify_empty_vector_values!`](@ref) first, which is where that concept lives. For each of the
+through [`unify_empty_vector_values`](@ref) first, which is where that concept lives. For each of the
 `implicit_properties`, we collect the mapping between the `implicit_axis` and the property values, and store it as a
 property of the newly created axis.
 
@@ -126,7 +126,7 @@ to use for these values.
             not a property of strings: $(implicit_axis)
             of the axis: $(existing_axis)
             in the daf data: $(daf.name)
-            use unify_empty_vector_values! to convert it, saying which of its values mean nothing
+            use unify_empty_vector_values to convert it, saying which of its values mean nothing
             """))
     end
 
@@ -276,17 +276,25 @@ function value_of_implicit_property(
 end
 
 """
-    unify_empty_vector_values!(
-        daf::DafWriter;
-        axis::AbstractString,
-        property::AbstractString,
+    unify_empty_vector_values(
+        values::AbstractVector{<:StorageScalar};
         empty_values::EmptyImplicit,
         [dtype::Maybe{Type{<:StorageScalarBase}} = nothing,
         empty_value::Maybe{StorageScalar} = nothing]
-    )::Nothing
+    )::AbstractVector{<:StorageScalar}
 
-Replace every one of the `empty_values` of a `property` of an `axis` with a single `empty_value`, so that "there is no
-value here" is spelled one way, converting the property to a `dtype` on the way if one is given.
+Return the `values` with every one of the `empty_values` replaced by a single `empty_value`, so that "there is no value
+here" is spelled one way, converted to a `dtype` on the way if one is given.
+
+To clean a stored property, set it to the result:
+
+```julia
+values = get_vector(daf, axis, property).array
+set_vector!(daf, axis, property, unify_empty_vector_values(values; empty_values); overwrite = true)
+```
+
+Values which aren't stored yet are cleaned before they are set. This is the only way for an append-only format such as
+[`ZipDaf`](@ref DataAxesFormats.ZipFormat.ZipDaf), which can't overwrite a property.
 
 Data arrives spelling it several ways, often several ways in the same property: an empty string in some entries and
 `NA` in others, `(Missing)` elsewhere, and for numbers a sentinel such as the smallest integer, which is not obviously
@@ -305,23 +313,19 @@ By default the `empty_value` is the empty string for strings, `NaN` for floats, 
 the same convention `Daf` uses for module indices - they are 1-based, so `0` is free to mean "none". A signed integer
 or a Boolean has no such value, so one must be given, or a `dtype` which has one.
 
-A property none of whose values is empty is left as it is, rather than being an error: which markers a property
-carries is a fact about the file, and the same cleanup has to keep working on a file which happens to be clean. What
-*is* an error is asking for nothing at all - no `empty_values` and no `dtype` - since that cannot do anything whatever
-the data says, and so is a mistake in the call rather than a fact about the file.
+Values none of which is empty are returned as they are (converted to the `dtype`, if one is given), rather than being an
+error: which markers a property carries is a fact about the file, and the same cleanup has to keep working on a file
+which happens to be clean. What *is* an error is asking for nothing at all - no `empty_values` and no `dtype` - since
+that cannot do anything whatever the data says, and so is a mistake in the call rather than a fact about the file.
 
-The result is `bestify`d, so a property which turns out to be mostly empty is stored sparsely rather than densely.
+The result is `bestify`d, so values which turn out to be mostly empty are stored sparsely rather than densely.
 """
-@logged :daf_ops function unify_empty_vector_values!(
-    daf::DafWriter;
-    axis::AbstractString,
-    property::AbstractString,
+function unify_empty_vector_values(
+    values::AbstractVector{<:StorageScalar};
     empty_values::EmptyImplicit,
     dtype::Maybe{Type{<:StorageScalarBase}} = nothing,
     empty_value::Maybe{StorageScalar} = nothing,
-)::Nothing
-    values = get_vector(daf, axis, property).array
-
+)::AbstractVector{<:StorageScalar}
     if dtype === nothing
         # Not the stored type as it is: a memory mapped string is some `SubString` of a view, which one can read but
         # not construct. A property of strings is a property of `String`s unless told otherwise.
@@ -330,38 +334,26 @@ The result is `bestify`d, so a property which turns out to be mostly empty is st
 
     empty_values_set = set_of_empty_implicit(empty_values)
     if isempty(empty_values_set) && dtype === eltype(values)
-        error(chomp("""
-            no empty values and no type to convert to
-            of the property: $(property)
-            of the axis: $(axis)
-            in the daf data: $(daf.name)
-            """))
+        error("no empty values and no type to convert to")
     end
 
     is_empty_per_value = in.(values, Ref(empty_values_set))
 
-    # Only needed if some value actually is empty: a property of a type which has no empty value is fine as long as
-    # none of its values is one, which is the common case for a property which merely needs converting.
+    # Only needed if some value actually is empty: values of a type which has no empty value are fine as long as none of
+    # them is one, which is the common case for values which merely need converting.
     if empty_value === nothing && any(is_empty_per_value)
-        empty_value = default_empty_value(daf, axis, property, dtype)
+        empty_value = default_empty_value(dtype)
     end
 
-    unified_values = unified_vector_values(dtype, daf, axis, property, values, is_empty_per_value, empty_value)
+    unified_values = unified_vector_values(dtype, values, is_empty_per_value, empty_value)
     if eltype(unified_values) <: Real
         unified_values = TanayLabUtilities.MatrixFormats.bestify(unified_values)
     end
-    set_vector!(daf, axis, property, unified_values; overwrite = true)
-
-    return nothing
+    return unified_values
 end
 
 # What "there is no value here" is spelled as, for each kind of type which has such a spelling.
-function default_empty_value(
-    daf::DafWriter,
-    axis::AbstractString,
-    property::AbstractString,
-    dtype::Type{<:StorageScalarBase},
-)::StorageScalar
+function default_empty_value(dtype::Type{<:StorageScalarBase})::StorageScalar
     if dtype <: AbstractString
         return ""
     elseif dtype <: AbstractFloat
@@ -369,39 +361,22 @@ function default_empty_value(
     elseif dtype <: Unsigned
         return 0
     else
-        error(chomp("""
-            no empty value for the type: $(dtype)
-            of the property: $(property)
-            of the axis: $(axis)
-            in the daf data: $(daf.name)
-            """))
+        error("no empty value for the type: $(dtype)")
     end
 end
 
 # The `values` converted to the type `T`, with the empty ones replaced by the `empty_value`.
 function unified_vector_values(
     ::Type{T},
-    daf::DafWriter,
-    axis::AbstractString,
-    property::AbstractString,
     values::AbstractVector,
     is_empty_per_value::AbstractVector{Bool},
     empty_value::Maybe{StorageScalar},
 )::Vector{T} where {T <: StorageScalarBase}
-    return T[
-        is_empty ? empty_value : value_as_type(daf, axis, property, value, T) for
-        (value, is_empty) in zip(values, is_empty_per_value)
-    ]
+    return T[is_empty ? empty_value : value_as_type(value, T) for (value, is_empty) in zip(values, is_empty_per_value)]
 end
 
 # Convert one value which is not empty, saying which one it was when it is not a value of the type at all.
-function value_as_type(
-    daf::DafWriter,
-    axis::AbstractString,
-    property::AbstractString,
-    value::StorageScalar,
-    dtype::Type{<:StorageScalarBase},
-)::StorageScalar
+function value_as_type(value::StorageScalar, dtype::Type{<:StorageScalarBase})::StorageScalar
     if value isa dtype
         return value
     end
@@ -415,9 +390,6 @@ function value_as_type(
         error(chomp("""
             invalid value: $(value)
             for the type: $(dtype)
-            of the property: $(property)
-            of the axis: $(axis)
-            in the daf data: $(daf.name)
             """))
     end
 

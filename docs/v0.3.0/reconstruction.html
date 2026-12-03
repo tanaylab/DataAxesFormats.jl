@@ -368,8 +368,8 @@
 </code>, 
 <code>Outliers
 </code>, a sentinel number - should be passed through 
-<a href="reconstruction.html#DataAxesFormats.Reconstruction.unify_empty_vector_values!">
-<code>unify_empty_vector_values!
+<a href="reconstruction.html#DataAxesFormats.Reconstruction.unify_empty_vector_values">
+<code>unify_empty_vector_values
 </code>
 </a> first, which is where that concept lives. For each of the 
 <code>implicit_properties
@@ -536,9 +536,9 @@
 </article>
 <article>
 <details class="docstring" open="true">
-<summary id="DataAxesFormats.Reconstruction.unify_empty_vector_values!">
-<a class="docstring-binding" href="#DataAxesFormats.Reconstruction.unify_empty_vector_values!">
-<code>DataAxesFormats.Reconstruction.unify_empty_vector_values!
+<summary id="DataAxesFormats.Reconstruction.unify_empty_vector_values">
+<a class="docstring-binding" href="#DataAxesFormats.Reconstruction.unify_empty_vector_values">
+<code>DataAxesFormats.Reconstruction.unify_empty_vector_values
 </code>
 </a> — 
 <span class="docstring-category">Function
@@ -547,27 +547,36 @@
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">unify_empty_vector_values!(
-    daf::DafWriter;
-    axis::AbstractString,
-    property::AbstractString,
+<code class="language-julia hljs">unify_empty_vector_values(
+    values::AbstractVector{&lt;:StorageScalar};
     empty_values::EmptyImplicit,
     [dtype::Maybe{Type{&lt;:StorageScalarBase}} = nothing,
     empty_value::Maybe{StorageScalar} = nothing]
-)::Nothing
+)::AbstractVector{&lt;:StorageScalar}
 </code>
 </pre>
-<p>Replace every one of the 
+<p>Return the 
+<code>values
+</code> with every one of the 
 <code>empty_values
-</code> of a 
-<code>property
-</code> of an 
-<code>axis
-</code> with a single 
+</code> replaced by a single 
 <code>empty_value
-</code>, so that &quot;there is no value here&quot; is spelled one way, converting the property to a 
+</code>, so that &quot;there is no value here&quot; is spelled one way, converted to a 
 <code>dtype
 </code> on the way if one is given.
+</p>
+<p>To clean a stored property, set it to the result:
+</p>
+<pre>
+<code class="language-julia hljs">values = get_vector(daf, axis, property).array
+set_vector!(daf, axis, property, unify_empty_vector_values(values; empty_values); overwrite = true)
+</code>
+</pre>
+<p>Values which aren&#39;t stored yet are cleaned before they are set. This is the only way for an append-only format such as 
+<a href="zip_files.html#DataAxesFormats.ZipFormat.ZipDaf">
+<code>ZipDaf
+</code>
+</a>, which can&#39;t overwrite a property.
 </p>
 <p>Data arrives spelling it several ways, often several ways in the same property: an empty string in some entries and 
 <code>NA
@@ -611,7 +620,9 @@
 <code>dtype
 </code> which has one.
 </p>
-<p>A property none of whose values is empty is left as it is, rather than being an error: which markers a property carries is a fact about the file, and the same cleanup has to keep working on a file which happens to be clean. What 
+<p>Values none of which is empty are returned as they are (converted to the 
+<code>dtype
+</code>, if one is given), rather than being an error: which markers a property carries is a fact about the file, and the same cleanup has to keep working on a file which happens to be clean. What 
 <em>is
 </em> an error is asking for nothing at all - no 
 <code>empty_values
@@ -621,7 +632,7 @@
 </p>
 <p>The result is 
 <code>bestify
-</code>d, so a property which turns out to be mostly empty is stored sparsely rather than densely.
+</code>d, so values which turn out to be mostly empty are stored sparsely rather than densely.
 </p>
 </div>
 </section>
@@ -707,8 +718,8 @@
 </a>
 </li>
 <li>
-<a href="reconstruction.html#DataAxesFormats.Reconstruction.unify_empty_vector_values!">
-<code>DataAxesFormats.Reconstruction.unify_empty_vector_values!
+<a href="reconstruction.html#DataAxesFormats.Reconstruction.unify_empty_vector_values">
+<code>DataAxesFormats.Reconstruction.unify_empty_vector_values
 </code>
 </a>
 </li>

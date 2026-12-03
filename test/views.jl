@@ -572,6 +572,15 @@ nested_test("views") do
             @test matrices_set(daf, "gene", "cell"; tensors = false) == Set(["U_is_high", "V_is_high"])
         end
 
+        nested_test("all_data") do
+            view = viewer(daf; name = "view!", data = VIEW_ALL_DATA)
+            @test matrices_set(view, "gene", "cell"; tensors = false) == Set(["U_is_high", "V_is_high"])
+            @test matrices_set(view, "gene", "cell") == Set(["/batch/_is_high"])
+            copied = MemoryDaf(; name = "copied!")
+            copy_all!(; source = view, destination = copied)
+            @test get_matrix(copied, "gene", "cell", "V_is_high") == [true true; false false; true false]
+        end
+
         nested_test("hidden") do
             view = viewer(
                 daf;

@@ -1182,7 +1182,7 @@ function collect_view_matrix(
         if (test_key_rows_axis == "*" || test_key_rows_axis == rows_axis) &&
            (test_key_columns_axis == "*" || test_key_columns_axis == columns_axis)
             if key_name == "*"
-                for name in matrices_set(view.daf, base_rows_axis, base_columns_axis; relayout = false)
+                for name in matrices_set(view.daf, base_rows_axis, base_columns_axis; tensors = false, relayout = false)
                     @assert name != "*"
                     collect_view_matrix(
                         view,
