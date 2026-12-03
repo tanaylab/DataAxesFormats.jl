@@ -925,7 +925,7 @@ function reserve_mmap_zip_entry!(store::MmapZipStore, key::AbstractString, data_
     reserved_size = UInt64(data_size)
     reserved_entry = commit_new_entry!(store, String(key), name_bytes, UInt32(0), reserved_size)
     if reserved_size == 0
-        return UInt8[]  # UNTESTED
+        return UInt8[]
     end
     start_position = Int(reserved_entry.data_offset) + 1
     end_position = start_position + Int(reserved_size) - 1

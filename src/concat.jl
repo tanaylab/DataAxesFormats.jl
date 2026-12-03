@@ -690,7 +690,7 @@ function concatenate_axis_matrix(
     axis::AbstractString,
     matrix_property::AbstractString,
     sources::AbstractVector{<:DafReader};
-    empty_value::Maybe{StorageReal},
+    empty_value::Maybe{StorageScalar},
     sparse_if_saves_storage_fraction::AbstractFloat,
     offsets::AbstractVector{<:Integer},
     sizes::AbstractVector{<:Integer},
@@ -707,11 +707,34 @@ function concatenate_axis_matrix(
         empty_value,
     )
 
+    if eltype == String
+        concatenate_axis_string_matrices(
+            destination,
+            other_axis,
+            axis,
+            matrix_property,
+            sources;
+            empty_value,
+            offsets,
+            sizes,
+            matrices,
+            overwrite,
+        )
+        return nothing
+    end
+
+    # A string empty value would have made the type `String`.
+    numeric_empty_value::Maybe{StorageReal} = empty_value
     nrows = axis_length(destination, other_axis)
-    sparse_saves =
-        sparse_matrices_storage_fraction(empty_value, eltype, sizes, matrices, axis_length(destination, other_axis))
+    sparse_saves = sparse_matrices_storage_fraction(
+        numeric_empty_value,
+        eltype,
+        sizes,
+        matrices,
+        axis_length(destination, other_axis),
+    )
     if sparse_saves >= sparse_if_saves_storage_fraction
-        @assert empty_value === nothing || empty_value == 0
+        @assert numeric_empty_value === nothing || numeric_empty_value == 0
         sparse_matrices = sparsify_concatenated_matrices(matrices, eltype, nrows, sizes)
         concatenate_axis_sparse_matrices(
             destination,
@@ -732,7 +755,7 @@ function concatenate_axis_matrix(
             matrix_property,
             sources;
             eltype,
-            empty_value,
+            empty_value = numeric_empty_value,
             offsets,
             sizes,
             matrices,
@@ -740,6 +763,37 @@ function concatenate_axis_matrix(
         )
     end
 
+    return nothing
+end
+
+# Concatenate string matrices into a dense matrix. A source without the matrix gives its columns the `empty_value`.
+function concatenate_axis_string_matrices(
+    destination::DafWriter,
+    other_axis::AbstractString,
+    axis::AbstractString,
+    matrix_property::AbstractString,
+    sources::AbstractVector{<:DafReader};
+    empty_value::Maybe{StorageScalar},
+    offsets::AbstractVector{<:Integer},
+    sizes::AbstractVector{<:Integer},
+    matrices::AbstractVector{<:Maybe{<:AbstractMatrix}},
+    overwrite::Bool,
+)::Nothing
+    concatenated_matrix =
+        Matrix{AbstractString}(undef, axis_length(destination, other_axis), axis_length(destination, axis))
+    for (source, matrix, column_offset, n_columns) in zip(sources, matrices, offsets, sizes)
+        columns = (column_offset + 1):(column_offset + n_columns)
+        if matrix === nothing
+            empty_text = string(
+                require_empty_value_for_matrix(empty_value, matrix_property, other_axis, axis, source, destination),
+            )
+            concatenated_matrix[:, columns] .= empty_text
+        else
+            @assert size(matrix, 2) == n_columns
+            concatenated_matrix[:, columns] .= eltype(matrix) <: AbstractString ? matrix : string.(matrix)
+        end
+    end
+    set_matrix!(destination, other_axis, axis, matrix_property, concatenated_matrix; overwrite, relayout = false)
     return nothing
 end
 
@@ -1181,13 +1235,13 @@ function require_empty_value_for_vector(
 end
 
 function require_empty_value_for_matrix(
-    empty_value::Maybe{StorageReal},
+    empty_value::Maybe{StorageScalar},
     matrix_property::AbstractString,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     daf::DafReader,
     destination::DafWriter,
-)::StorageReal
+)::StorageScalar
     if empty_value === nothing
         error(chomp("""
                     no empty value for the matrix: $(matrix_property)

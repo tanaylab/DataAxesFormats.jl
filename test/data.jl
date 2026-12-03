@@ -4829,7 +4829,60 @@ nested_test("data") do
         end
     end
 
+    # A layout that is only a cached relayout of the stored one isn't stored, so it can be written without `overwrite`.
+    nested_test("cached_relayout_is_not_stored") do
+        daf = MemoryDaf(; name = "memory!")
+        add_axis!(daf, "cell", ["A", "B"])
+        add_axis!(daf, "gene", ["X", "Y"])
+        set_matrix!(daf, "cell", "gene", "UMIs", [1 2; 3 4]; relayout = false)
+        @test get_matrix(daf, "gene", "cell", "UMIs") == [1 3; 2 4]
+        set_matrix!(daf, "gene", "cell", "UMIs", [5 7; 6 8]; relayout = false)
+        @test get_matrix(daf, "gene", "cell", "UMIs"; relayout = false) == [5 7; 6 8]
+        @test get_matrix(daf, "gene", "cell", "UMIs") == [5 7; 6 8]
+        @test_throws "existing matrix: UMIs" set_matrix!(daf, "gene", "cell", "UMIs", [5 7; 6 8]; relayout = false)
+    end
+
+    nested_test("packed_dense_matrix_of_no_columns") do
+        mktempdir() do path
+            for daf in (
+                ZipDaf("$(path)/test.daf.zip", "w+"; name = "zip!", packed = true),
+                ZarrDaf("$(path)/test.daf.zarr", "w+"; name = "zarr!", packed = true),
+                ZarrDaf("$(path)/test.daf.zarr.zip", "w+"; name = "zarr_zip!", packed = true),
+            )
+                add_axis!(daf, "cell", ["c$(cell_index)" for cell_index in 1:60])
+                add_axis!(daf, "gene", String[])
+                set_matrix!(daf, "cell", "gene", "set", zeros(Float32, 60, 0); relayout = false)
+                empty_dense_matrix!(daf, "cell", "gene", "filled", Float32; relayout = false) do matrix
+                    matrix .= 0
+                    return nothing
+                end
+                @test size(get_matrix(daf, "cell", "gene", "set")) == (60, 0)
+                @test size(get_matrix(daf, "cell", "gene", "filled")) == (60, 0)
+            end
+        end
+    end
+
     nested_test("zarr") do
+        # A flat empty vector can't be mapped, which isn't the same as being packed.
+        nested_test("empty_dense_vector_of_no_entries") do
+            mktempdir() do path
+                for is_packed in (false, true)
+                    for daf in (
+                        ZarrDaf("$(path)/$(is_packed).daf.zarr", "w+"; name = "zarr_dir!", packed = is_packed),
+                        ZarrDaf("$(path)/$(is_packed).daf.zarr.zip", "w+"; name = "zarr_zip!", packed = is_packed),
+                        ZarrDaf(; name = "zarr_memory!", packed = is_packed),
+                    )
+                        add_axis!(daf, "cell", String[])
+                        empty_dense_vector!(daf, "cell", "score", Float32) do vector
+                            vector .= 0
+                            return nothing
+                        end
+                        @test isempty(get_vector(daf, "cell", "score"))
+                    end
+                end
+            end
+        end
+
         nested_test("memory_held_after_overwrite") do
             daf = ZarrDaf(; name = "memory!")
             add_axis!(daf, "cell", ["c$(index)" for index in 1:100_000])

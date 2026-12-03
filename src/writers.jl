@@ -1620,7 +1620,8 @@ function require_no_matrix(
     relayout::Bool,
 )::Nothing
     @assert Formats.has_data_read_lock(daf)
-    if Formats.format_has_cached_matrix(daf, rows_axis, columns_axis, name)
+    # A cached relayout of the other layout isn't stored, and writing this layout replaces it in the cache.
+    if Formats.format_has_matrix(daf, rows_axis, columns_axis, name)
         error(chomp("""
             existing matrix: $(name)
             for the rows axis: $(rows_axis)

@@ -1751,8 +1751,8 @@ function Formats.format_get_empty_dense_vector!(
     if can_mmap(array)
         return reserved_chunk(daf, array)
     else
-        # Packed (sharded): hand the user an intermediate `Vector{T}` buffer. `format_filled_empty_dense_vector!`
-        # flushes it through [`write_packed_shard!`](@ref) so the on-disk shard is dual-format.
+        # Packed (sharded), or flat but not mapped (e.g. empty): hand the user an intermediate `Vector{T}` buffer.
+        # `format_filled_empty_dense_vector!` writes it through `write_dense_data!`, so a shard is dual-format.
         return (Vector{T}(undef, nelements), nothing)
     end
 end
@@ -1769,8 +1769,8 @@ function Formats.format_filled_empty_dense_vector!(
         # Flat: data was filled in place via the mmap view.
         finalize_chunk!(array, single_chunk_vector_suffix(array))
     else
-        # Packed (sharded): user filled the intermediate `Vector{T}` buffer; push it through the dual writer.
-        write_packed_shard!(array, filled)
+        # Packed (sharded), or flat but not mapped (e.g. empty): the user filled the intermediate `Vector{T}` buffer.
+        write_dense_data!(array, filled)
     end
     register_consolidated_node!(daf, "vectors/$(axis)/$(name)", Vector{UInt8}(JSON.json(array.metadata)))
     flush_consolidated_metadata!(daf)
@@ -2522,14 +2522,93 @@ end
 
 const REORDER_BACKUP_DIR = ".reorder.backup"
 
-function reorder_backup_root(daf::ZarrDaf)::String
-    return "$(daf.path)/$(REORDER_BACKUP_DIR)"
+# An in-memory store can't hold an empty directory, so its reorder backup starts with this marker.
+const REORDER_LOCK_KEY = ".lock"
+
+# Reordering backs up and restores the properties by their path from the root of the data set. A directory store links
+# their files, and an in-memory store shares the bytes of their entries, so neither copies the data. A zip-backed store
+# can't be reordered.
+
+# The key in the store of the data set of the `relative_path` from its root.
+function reorder_store_key(daf::ZarrDaf, relative_path::AbstractString)::String
+    return isempty(daf.root.path) ? String(relative_path) : rstrip(daf.root.path, '/') * '/' * relative_path
+end
+
+# Whether the `stored_key` is the `key`, or under it.
+function is_under_key(stored_key::AbstractString, key::AbstractString)::Bool
+    return stored_key == key || startswith(stored_key, key * "/")
+end
+
+# Whether the store holds anything at the `relative_path`.
+function has_reorder_store_path(daf::ZarrDaf, relative_path::AbstractString)::Bool
+    storage = daf.root.storage
+    key = reorder_store_key(daf, relative_path)
+    if storage isa Zarr.DirectoryStore
+        return isdir(joinpath(storage.folder, key))
+    elseif storage isa Zarr.DictStore
+        return any(stored_key -> is_under_key(stored_key, key), keys(storage.a))
+    else
+        # A zip-backed or remote store is never reordered, so it has no backup.
+        return false
+    end
+end
+
+# Link everything at the `source_path` to the same paths under the `destination_path`.
+function link_reorder_store_path!(daf::ZarrDaf, source_path::AbstractString, destination_path::AbstractString)::Nothing
+    storage = daf.root.storage
+    source_key = reorder_store_key(daf, source_path)
+    destination_key = reorder_store_key(daf, destination_path)
+    if storage isa Zarr.DirectoryStore
+        recursive_hardlink(joinpath(storage.folder, source_key), joinpath(storage.folder, destination_key))
+    else
+        @assert storage isa Zarr.DictStore
+        for stored_key in collect(keys(storage.a))
+            if is_under_key(stored_key, source_key)
+                storage.a[destination_key * stored_key[(ncodeunits(source_key) + 1):end]] = storage.a[stored_key]
+            end
+        end
+    end
+    return nothing
+end
+
+# The names directly under the `relative_path`.
+function reorder_store_children(daf::ZarrDaf, relative_path::AbstractString)::Vector{String}
+    storage = daf.root.storage
+    key = reorder_store_key(daf, relative_path)
+    if storage isa Zarr.DirectoryStore
+        return readdir(joinpath(storage.folder, key))
+    else
+        @assert storage isa Zarr.DictStore
+        prefix = key * "/"
+        return unique(
+            String(first(split(stored_key[(ncodeunits(prefix) + 1):end], '/'))) for
+            stored_key in keys(storage.a) if startswith(stored_key, prefix)
+        )
+    end
+end
+
+# Remove everything at the `relative_path`.
+function remove_reorder_store_path!(daf::ZarrDaf, relative_path::AbstractString)::Nothing
+    storage = daf.root.storage
+    key = reorder_store_key(daf, relative_path)
+    if storage isa Zarr.DirectoryStore
+        remove_written_files(joinpath(storage.folder, key); force = true, recursive = true)
+    else
+        @assert storage isa Zarr.DictStore
+        for stored_key in collect(keys(storage.a))
+            if is_under_key(stored_key, key)
+                delete!(storage.a, stored_key)
+            end
+        end
+    end
+    return nothing
 end
 
 # Open the `ZArray` (dense) or `ZGroup` (sparse) of a property in the reorder backup, given its path relative to the
 # data set root.
 function backup_property(daf::ZarrDaf, relative_path::AbstractString)::Union{ZArray, ZGroup}
-    return Zarr.zopen(Zarr.DirectoryStore(reorder_backup_root(daf)), "r"; path = relative_path)  # NOJET
+    path = reorder_store_key(daf, "$(REORDER_BACKUP_DIR)/$(relative_path)")
+    return Zarr.zopen(daf.root.storage, "r"; path)
 end
 
 function recursive_hardlink(src::AbstractString, dst::AbstractString)::Nothing
@@ -2569,46 +2648,49 @@ end
 
 function Reorder.format_lock_reorder!(daf::ZarrDaf, ::AbstractString)::Nothing
     @assert Formats.has_data_write_lock(daf)
-    backup_root = reorder_backup_root(daf)
-    @assert !isdir(backup_root)
-    mkdir(backup_root)
+    storage = daf.root.storage
+    if storage isa MmapZipStore
+        error("can't reorder a zip-backed ZarrDaf; the ZIP backend is append-only")
+    end
+    @assert !has_reorder_store_path(daf, REORDER_BACKUP_DIR)
+    if storage isa Zarr.DirectoryStore
+        mkdir(joinpath(storage.folder, reorder_store_key(daf, REORDER_BACKUP_DIR)))
+    else
+        @assert storage isa Zarr.DictStore
+        storage.a[reorder_store_key(daf, "$(REORDER_BACKUP_DIR)/$(REORDER_LOCK_KEY)")] = UInt8[]
+    end
     return nothing
 end
 
 function Formats.format_has_reorder_lock(daf::ZarrDaf)::Bool
     @assert Formats.has_data_read_lock(daf)
-    return isdir(reorder_backup_root(daf))
+    return has_reorder_store_path(daf, REORDER_BACKUP_DIR)
 end
 
 function Reorder.format_backup_reorder!(daf::ZarrDaf, plan::Reorder.FormatReorderPlan)::Nothing
     @assert Formats.has_data_write_lock(daf)
-    backup_root = reorder_backup_root(daf)
-    @assert isdir(backup_root)
+    @assert has_reorder_store_path(daf, REORDER_BACKUP_DIR)
 
     for (axis, _) in plan.planned_axes
-        src = "$(daf.path)/$(AXES)/$(axis)"
-        if isdir(src)
-            recursive_hardlink(src, "$(backup_root)/$(AXES)/$(axis)")
-        end
+        backup_reorder_property!(daf, "$(AXES)/$(axis)")
     end
 
     for planned in plan.planned_vectors
-        src = "$(daf.path)/$(VECTORS)/$(planned.axis)/$(planned.name)"
-        if isdir(src)
-            recursive_hardlink(src, "$(backup_root)/$(VECTORS)/$(planned.axis)/$(planned.name)")
-        end
+        backup_reorder_property!(daf, "$(VECTORS)/$(planned.axis)/$(planned.name)")
     end
 
     for planned in plan.planned_matrices
-        src = "$(daf.path)/$(MATRICES)/$(planned.rows_axis)/$(planned.columns_axis)/$(planned.name)"
-        if isdir(src)
-            recursive_hardlink(
-                src,
-                "$(backup_root)/$(MATRICES)/$(planned.rows_axis)/$(planned.columns_axis)/$(planned.name)",
-            )
-        end
+        backup_reorder_property!(daf, "$(MATRICES)/$(planned.rows_axis)/$(planned.columns_axis)/$(planned.name)")
     end
 
+    return nothing
+end
+
+# Link the property at the `relative_path` (if it exists) into the reorder backup.
+function backup_reorder_property!(daf::ZarrDaf, relative_path::AbstractString)::Nothing
+    if has_reorder_store_path(daf, relative_path)
+        link_reorder_store_path!(daf, relative_path, "$(REORDER_BACKUP_DIR)/$(relative_path)")
+    end
     return nothing
 end
 
@@ -2619,7 +2701,7 @@ function Reorder.format_replace_reorder!(
     crash_counter::Maybe{Ref{Int}},
 )::Nothing
     @assert Formats.has_data_write_lock(daf)
-    @assert isdir(reorder_backup_root(daf))
+    @assert has_reorder_store_path(daf, REORDER_BACKUP_DIR)
 
     for (axis, planned_axis) in plan.planned_axes
         if Formats.format_has_axis(daf, axis; for_change = false)
@@ -2692,53 +2774,52 @@ end
 
 function Reorder.format_cleanup_reorder!(daf::ZarrDaf)::Nothing
     @assert Formats.has_data_write_lock(daf)
-    backup_root = reorder_backup_root(daf)
-    @assert isdir(backup_root)
-    remove_written_files(backup_root; force = true, recursive = true)
+    @assert has_reorder_store_path(daf, REORDER_BACKUP_DIR)
+    remove_reorder_store_path!(daf, REORDER_BACKUP_DIR)
     return nothing
 end
 
 function Reorder.format_reset_reorder!(daf::ZarrDaf)::Bool
     @assert Formats.has_data_write_lock(daf)
-    backup_root = reorder_backup_root(daf)
-    if !isdir(backup_root)
+    if !has_reorder_store_path(daf, REORDER_BACKUP_DIR)
         return false
     end
 
-    axes_backup = "$(backup_root)/$(AXES)"
-    if isdir(axes_backup)
-        for axis in readdir(axes_backup)
+    axes_backup = "$(REORDER_BACKUP_DIR)/$(AXES)"
+    if has_reorder_store_path(daf, axes_backup)
+        for axis in reorder_store_children(daf, axes_backup)
             delete_child(axes_group(daf), axis)
-            recursive_hardlink("$(axes_backup)/$(axis)", "$(daf.path)/$(AXES)/$(axis)")
+            link_reorder_store_path!(daf, "$(axes_backup)/$(axis)", "$(AXES)/$(axis)")
             reopen_zgroup_child!(axes_group(daf), axis)
         end
     end
 
-    vectors_backup = "$(backup_root)/$(VECTORS)"
-    if isdir(vectors_backup)
-        for axis in readdir(vectors_backup)
+    vectors_backup = "$(REORDER_BACKUP_DIR)/$(VECTORS)"
+    if has_reorder_store_path(daf, vectors_backup)
+        for axis in reorder_store_children(daf, vectors_backup)
             parent = axis_vectors_group(daf, axis)
             axis_backup = "$(vectors_backup)/$(axis)"
-            for name in readdir(axis_backup)
+            for name in reorder_store_children(daf, axis_backup)
                 delete_child(parent, name)
-                recursive_hardlink("$(axis_backup)/$(name)", "$(daf.path)/$(VECTORS)/$(axis)/$(name)")
+                link_reorder_store_path!(daf, "$(axis_backup)/$(name)", "$(VECTORS)/$(axis)/$(name)")
                 reopen_zgroup_child!(parent, name)
             end
         end
     end
 
-    matrices_backup = "$(backup_root)/$(MATRICES)"
-    if isdir(matrices_backup)
-        for rows_axis in readdir(matrices_backup)
+    matrices_backup = "$(REORDER_BACKUP_DIR)/$(MATRICES)"
+    if has_reorder_store_path(daf, matrices_backup)
+        for rows_axis in reorder_store_children(daf, matrices_backup)
             rows_backup = "$(matrices_backup)/$(rows_axis)"
-            for columns_axis in readdir(rows_backup)
+            for columns_axis in reorder_store_children(daf, rows_backup)
                 parent = columns_axis_group(daf, rows_axis, columns_axis)
-                cols_backup = "$(rows_backup)/$(columns_axis)"
-                for name in readdir(cols_backup)
+                columns_backup = "$(rows_backup)/$(columns_axis)"
+                for name in reorder_store_children(daf, columns_backup)
                     delete_child(parent, name)
-                    recursive_hardlink(
-                        "$(cols_backup)/$(name)",
-                        "$(daf.path)/$(MATRICES)/$(rows_axis)/$(columns_axis)/$(name)",
+                    link_reorder_store_path!(
+                        daf,
+                        "$(columns_backup)/$(name)",
+                        "$(MATRICES)/$(rows_axis)/$(columns_axis)/$(name)",
                     )
                     reopen_zgroup_child!(parent, name)
                 end
@@ -2746,7 +2827,7 @@ function Reorder.format_reset_reorder!(daf::ZarrDaf)::Bool
         end
     end
 
-    remove_written_files(backup_root; force = true, recursive = true)
+    remove_reorder_store_path!(daf, REORDER_BACKUP_DIR)
     refresh_consolidated_metadata!(daf)
     return true
 end

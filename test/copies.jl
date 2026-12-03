@@ -1770,4 +1770,62 @@ nested_test("copies") do
             @test get_matrix(destination, "cell", "gene", "UMIs") == [1 2 0; 0 0 0]
         end
     end
+
+    # One axis of the source is a subset of the destination's, and the other a superset of it.
+    nested_test("mixed_relations") do
+        values = [1 2 3; 4 5 6]
+        for (source_cells, source_genes, destination_cells, destination_genes, expected) in (
+            (["A", "B"], ["X", "Y", "Z"], ["A", "B", "C"], ["Y", "Z"], [2 3; 5 6; 0 0]),
+            (["A", "B"], ["X", "Y", "Z"], ["B"], ["W", "X", "Y", "Z"], [0 4 5 6]),
+        )
+            mixed_source = MemoryDaf(; name = "mixed_source!")
+            add_axis!(mixed_source, "cell", source_cells)
+            add_axis!(mixed_source, "gene", source_genes)
+            set_matrix!(mixed_source, "cell", "gene", "UMIs", values; relayout = false)
+            mixed_destination = MemoryDaf(; name = "mixed_destination!")
+            add_axis!(mixed_destination, "cell", destination_cells)
+            add_axis!(mixed_destination, "gene", destination_genes)
+            copy_matrix!(;
+                destination = mixed_destination,
+                source = mixed_source,
+                rows_axis = "cell",
+                columns_axis = "gene",
+                name = "UMIs",
+                empty = 0,
+                relayout = false,
+            )
+            @test get_matrix(mixed_destination, "cell", "gene", "UMIs") == expected
+        end
+    end
+
+    nested_test("string_superset") do
+        string_source = MemoryDaf(; name = "string_source!")
+        add_axis!(string_source, "cell", ["A", "B"])
+        add_axis!(string_source, "gene", ["X", "Y"])
+        set_matrix!(string_source, "cell", "gene", "tag", ["a" "b"; "c" "d"]; relayout = false)
+        for is_copy_all in (false, true)
+            string_destination = MemoryDaf(; name = "string_destination!")
+            add_axis!(string_destination, "cell", ["A", "B", "C"])
+            add_axis!(string_destination, "gene", ["X", "Y"])
+            if is_copy_all
+                copy_all!(;
+                    destination = string_destination,
+                    source = string_source,
+                    empty = [("cell", "gene", "tag") => ""],
+                    relayout = false,
+                )
+            else
+                copy_matrix!(;
+                    destination = string_destination,
+                    source = string_source,
+                    rows_axis = "cell",
+                    columns_axis = "gene",
+                    name = "tag",
+                    empty = "",
+                    relayout = false,
+                )
+            end
+            @test get_matrix(string_destination, "cell", "gene", "tag") == ["a" "b"; "c" "d"; "" ""]
+        end
+    end
 end

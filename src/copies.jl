@@ -269,7 +269,7 @@ function locked_copy_vector!(;
     end
 
     if relation.kind == :destination_is_subset
-        value = as_named_vector(destination, reaxis, value.array[source_indices(relation, length(value))])
+        value = as_named_vector(destination, reaxis, value.array[source_indices(relation)])
         relation = SAME_AXIS
     end
 
@@ -354,7 +354,7 @@ end
         columns_reaxis::Maybe{AbstractString} = nothing,
         rename::Maybe{AbstractString} = nothing,
         eltype::Maybe{Type{<:StorageScalarBase}} = nothing,
-        default::Union{StorageScalar, StorageVector, Nothing, UndefInitializer} = undef,
+        default::Union{StorageScalar, StorageMatrix, Nothing, UndefInitializer} = undef,
         empty::Maybe{StorageScalar} = nothing,
         bestify::Bool = false,
         min_sparse_saving_fraction::AbstractFloat = $(DEFAULT.min_sparse_saving_fraction),
@@ -394,8 +394,8 @@ axis contains entries that do not exist in the target, they are discarded (not c
     columns_reaxis::Maybe{AbstractString} = nothing,
     rename::Maybe{AbstractString} = nothing,
     eltype::Maybe{Type{<:StorageScalarBase}} = nothing,
-    default::Union{StorageReal, StorageMatrix, Nothing, UndefInitializer} = undef,
-    empty::Maybe{StorageReal} = nothing,
+    default::Union{StorageScalar, StorageMatrix, Nothing, UndefInitializer} = undef,
+    empty::Maybe{StorageScalar} = nothing,
     bestify::Bool = false,
     min_sparse_saving_fraction::AbstractFloat = function_default(
         TanayLabUtilities.MatrixFormats.bestify,
@@ -448,8 +448,8 @@ function locked_copy_matrix!(;
     columns_reaxis::Maybe{AbstractString},
     rename::Maybe{AbstractString},
     eltype::Maybe{Type{<:StorageScalarBase}},
-    default::Union{StorageReal, StorageMatrix, Nothing, UndefInitializer},
-    empty::Maybe{StorageReal},
+    default::Union{StorageScalar, StorageMatrix, Nothing, UndefInitializer},
+    empty::Maybe{StorageScalar},
     bestify::Bool,
     min_sparse_saving_fraction::AbstractFloat,
     relayout::Bool,
@@ -551,17 +551,24 @@ function locked_copy_matrix!(;
         )
     end
 
-    if rows_relation.kind != :source_is_subset &&
-       columns_relation.kind != :source_is_subset &&
-       (rows_relation.kind == :destination_is_subset || columns_relation.kind == :destination_is_subset)
-        source_rows_indices = source_indices(rows_relation, size(value, 1))
-        if columns_relation.kind == :same
-            value = gathered_rows(parent(value), source_rows_indices)
+    # An axis whose destination is a subset of the source's is reduced to it first. An axis whose source is a subset of
+    # the destination's is embedded below.
+    is_rows_reduced = rows_relation.kind == :destination_is_subset
+    is_columns_reduced = columns_relation.kind == :destination_is_subset
+    if is_rows_reduced || is_columns_reduced
+        if !is_columns_reduced
+            value = gathered_rows(parent(value), source_indices(rows_relation))
+        elseif !is_rows_reduced
+            value = parent(value)[:, source_indices(columns_relation)]
         else
-            value = parent(value)[source_rows_indices, source_indices(columns_relation, size(value, 2))]
+            value = parent(value)[source_indices(rows_relation), source_indices(columns_relation)]
         end
-        rows_relation = SAME_AXIS
-        columns_relation = SAME_AXIS
+        if is_rows_reduced
+            rows_relation = SAME_AXIS
+        end
+        if is_columns_reduced
+            columns_relation = SAME_AXIS
+        end
     end
 
     concrete_eltype, _ = target_types(eltype === nothing ? Base.eltype(value) : eltype)
@@ -668,7 +675,7 @@ function locked_copy_matrix!(;
         dense .= empty
         dense[rows_indices, columns_indices] .= parent(copied_value)
         if concrete_eltype <: AbstractString
-            set_matrix!(  # UNTESTED
+            set_matrix!(
                 destination,
                 rows_reaxis,
                 columns_reaxis,
@@ -773,7 +780,7 @@ which exist in the destination but do not exist in the source. If a tensor matri
     columns_reaxis::Maybe{AbstractString} = nothing,
     rename::Maybe{AbstractString} = nothing,
     eltype::Maybe{Type{<:StorageScalarBase}} = nothing,
-    empty::Maybe{StorageReal} = nothing,
+    empty::Maybe{StorageScalar} = nothing,
     bestify::Bool = false,
     min_sparse_saving_fraction::AbstractFloat = function_default(
         TanayLabUtilities.MatrixFormats.bestify,
@@ -827,7 +834,7 @@ function locked_copy_tensor!(;
     columns_reaxis::Maybe{AbstractString},
     rename::Maybe{AbstractString},
     eltype::Maybe{Type{<:StorageScalarBase}},
-    empty::Maybe{StorageReal},
+    empty::Maybe{StorageScalar},
     bestify::Bool,
     min_sparse_saving_fraction::AbstractFloat,
     relayout::Bool,
@@ -1065,11 +1072,8 @@ function expand_tensors(;
     return new_data
 end
 
-# The indices in the source axis of the `n_entries` entries of the destination axis, which is the same or a subset.
-function source_indices(relation::AxisRelation, n_entries::Integer)::Union{UnitRange{Int}, Vector{Int}}
-    if relation.kind == :same
-        return 1:n_entries
-    end
+# The indices in the source axis of the entries of the destination axis, which is a subset of it.
+function source_indices(relation::AxisRelation)::Vector{Int}
     @assert relation.kind == :destination_is_subset
     return relation.source_index_per_destination_entry::Vector{Int}
 end

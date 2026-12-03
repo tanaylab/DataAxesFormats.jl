@@ -174,6 +174,7 @@ const COMBINATIONS_FORMATS = [
     "files" => path -> FilesDaf("$(path)/daf", "w"; name = "files!"),
     "h5df" => path -> H5df("$(path)/test.h5df", "w"; name = "h5df!"),
     "zarr" => path -> ZarrDaf("$(path)/test.daf.zarr", "w"; name = "zarr!"),
+    "zarr_memory" => path -> ZarrDaf(; name = "zarr_memory!"),
 ]
 
 # The size of the combination tests data set (see `populate_packed_round_trip!`).
@@ -202,9 +203,13 @@ function permuted_round_trip_expectations(
     )
 end
 
-# Every stored object of a data set: the relative path of each file of a FilesDaf or ZarrDaf, the path of each HDF5
-# object of an H5df, and each property key of a MemoryDaf. Used to verify a reset leaves no stray objects behind.
+# Every stored object of a data set: the relative path of each file of a FilesDaf or ZarrDaf, each key of an in-memory
+# ZarrDaf, the path of each HDF5 object of an H5df, and each property key of a MemoryDaf. Used to verify a reset leaves
+# no stray objects behind.
 function stored_objects(daf::Union{FilesDaf, ZarrDaf})::Set{String}
+    if daf isa ZarrDaf && daf.root.storage isa Zarr.DictStore
+        return Set{String}(keys(daf.root.storage.a))
+    end
     names = Set{String}()
     for (root, _, filenames) in walkdir(daf.path)
         for filename in filenames
@@ -248,6 +253,15 @@ function stored_objects(daf::MemoryDaf)::Set{String}
 end
 
 nested_test("reorder") do
+    nested_test("zarr_zip") do
+        mktempdir() do path
+            daf = ZarrDaf("$(path)/test.daf.zarr.zip", "w+"; name = "zarr_zip!")
+            add_axis!(daf, "cell", ["A", "B"])
+            @test_throws "can't reorder a zip-backed ZarrDaf" reorder_axes!(daf, Dict("cell" => [2, 1]))
+            @test !reset_reorder_axes!(daf)
+        end
+    end
+
     nested_test("reset_combinations") do
         axes_permutations = Dict(COMBINATIONS_PERMUTATIONS)["both"]
         for (format_name, create_daf) in COMBINATIONS_FORMATS

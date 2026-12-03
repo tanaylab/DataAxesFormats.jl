@@ -14,6 +14,24 @@ nested_test("concat") do
         return nothing
     end
 
+    nested_test("string_matrices") do
+        for source in sources
+            add_axis!(source, "gene", ["X", "Y"])
+        end
+        set_matrix!(sources[1], "gene", "cell", "tag", ["a" "b"; "c" "d"])
+
+        nested_test("all") do
+            set_matrix!(sources[2], "gene", "cell", "tag", ["e" "f" "g"; "h" "i" "j"])
+            concatenate!(destination, "cell", sources)
+            @test get_matrix(destination, "gene", "cell", "tag") == ["a" "b" "e" "f" "g"; "c" "d" "h" "i" "j"]
+        end
+
+        nested_test("empty") do
+            concatenate!(destination, "cell", sources; empty = [("gene", "cell", "tag") => ""])
+            @test get_matrix(destination, "gene", "cell", "tag") == ["a" "b" "" "" ""; "c" "d" "" "" ""]
+        end
+    end
+
     nested_test("!square") do
         set_matrix!(sources[1], "cell", "cell", "outgoing_edges", [1.0 0.0; 0.0 1.0])
         @test_throws chomp("""

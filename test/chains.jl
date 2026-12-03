@@ -37,6 +37,14 @@ nested_test("chains") do
         return nothing
     end
 
+    nested_test("string_fill") do
+        add_axis!(first, "cell", ["A", "B"])
+        add_axis!(first, "gene", ["X", "Y"])
+        chain = chain_writer([first, second]; name = "chain!")
+        set_matrix!(chain, "cell", "gene", "tag", "x"; relayout = false)
+        @test get_matrix(chain, "cell", "gene", "tag") == ["x" "x"; "x" "x"]
+    end
+
     nested_test("empty") do
         nested_test("name") do
             nested_test("reader") do
