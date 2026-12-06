@@ -387,6 +387,48 @@ function test_packed_relayout(create_daf::Function)::Nothing
     return nothing
 end
 
+function test_packed_lazy_relayout(create_daf::Function)::Nothing
+    # The relayout of a stored packed matrix reads it lazily, in bands of its rows. A 1,000 KB budget makes bands of
+    # 426 rows of the 2,000 x 600 matrix, the last of them partial. The default budget holds the whole matrix in one
+    # band, so the relayout allocates about the size of its result. A matrix whose values a caller holds in memory is
+    # read from them instead.
+    saved_target = DAF_PACKED_TARGET_CHUNK_KB
+    saved_budget = TanayLabUtilities.MatrixLayouts.RELAYOUT_BUDGET_KB
+    try
+        DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = 1
+        mktempdir() do path
+            n_rows = 2000
+            n_columns = 600
+            dense_matrix = Float32.(reshape(1:(n_rows * n_columns), n_rows, n_columns))
+            daf = create_daf(path; packed = true)
+            add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
+            add_axis!(daf, "col", ["c$(index)" for index in 1:n_columns])
+            set_matrix!(daf, "row", "col", "banded", dense_matrix; relayout = false)
+            set_matrix!(daf, "row", "col", "whole", dense_matrix; relayout = false)
+            set_matrix!(daf, "row", "col", "held", dense_matrix; relayout = false)
+
+            held_values = plain_array(get_matrix(daf, "row", "col", "held"; relayout = false))
+            relayout_matrix!(daf, "row", "col", "held")
+            @test get_matrix(daf, "col", "row", "held"; relayout = false) == transpose(held_values)
+
+            TanayLabUtilities.MatrixLayouts.RELAYOUT_BUDGET_KB = 1000
+            relayout_matrix!(daf, "row", "col", "banded")
+            verify_matrix_metadata(daf, "col", "row", "banded"; is_packed = true)
+            @test get_matrix(daf, "col", "row", "banded"; relayout = false) == transpose(dense_matrix)
+
+            TanayLabUtilities.MatrixLayouts.RELAYOUT_BUDGET_KB = saved_budget
+            n_allocated_bytes = @allocated relayout_matrix!(daf, "row", "col", "whole")
+            @test get_matrix(daf, "col", "row", "whole"; relayout = false) == transpose(dense_matrix)
+            @test n_allocated_bytes < 3 * sizeof(dense_matrix)
+            return nothing
+        end
+    finally
+        DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = saved_target
+        TanayLabUtilities.MatrixLayouts.RELAYOUT_BUDGET_KB = saved_budget
+    end
+    return nothing
+end
+
 function with_packed_streaming_dense_matrix_fill(
     action::Function,
     create_daf::Function;
@@ -1980,6 +2022,10 @@ nested_test("packed_format") do
                 return test_packed_relayout(create_daf)
             end
 
+            nested_test("lazy_relayout") do
+                return test_packed_lazy_relayout(create_daf)
+            end
+
             nested_test("empty_sparse") do
                 return test_packed_empty_sparse(create_daf)
             end
@@ -2292,6 +2338,10 @@ nested_test("packed_format") do
             return test_packed_relayout(files_factory)
         end
 
+        nested_test("lazy_relayout") do
+            return test_packed_lazy_relayout(files_factory)
+        end
+
         nested_test("empty_sparse") do
             return test_packed_empty_sparse(files_factory)
         end
@@ -2564,6 +2614,10 @@ nested_test("packed_format") do
             return test_packed_relayout(zip_factory)
         end
 
+        nested_test("lazy_relayout") do
+            return test_packed_lazy_relayout(zip_factory)
+        end
+
         nested_test("empty_sparse") do
             return test_packed_empty_sparse(zip_factory)
         end
@@ -2809,6 +2863,10 @@ nested_test("packed_format") do
 
         nested_test("relayout") do
             return test_packed_relayout(h5df_factory)
+        end
+
+        nested_test("lazy_relayout") do
+            return test_packed_lazy_relayout(h5df_factory)
         end
 
         nested_test("empty_sparse") do

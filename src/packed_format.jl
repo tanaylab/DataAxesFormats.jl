@@ -140,6 +140,7 @@ import ChunkCodecLibZlib.DeflateCodec
 import ChunkCodecLibZlib.DeflateEncodeOptions
 import ChunkCodecLibZlib.GzipCodec
 import ChunkCodecLibZstd.ZstdCodec
+import LinearAlgebra.Transpose
 import SparseArrays.indtype
 import ZipArchives.zip_crc32
 
@@ -1286,6 +1287,56 @@ function TanayLabUtilities.ParallelLoops.read_column!(
     require_unmodified(array)
     read_chunks!(array, scratch.column, (1:array.shape[1], column_index:column_index), scratch.read_scratch)
     return view(scratch.column, :, 1)
+end
+
+# A stored packed matrix is read in bands of its rows, which are the `destination` columns. Each band is read from all
+# the stored columns at once, so a chunk is decoded once for each band it overlaps, instead of once for each element.
+# The `RELAYOUT_BUDGET_KB` bounds the size of a band. A materialized matrix is read from its memory instead.
+function TanayLabUtilities.MatrixLayouts.unnamed_relayout(
+    destination::PackedDenseMatrix{T},
+    source::Transpose{T, ChunkedArray{T, 2}},
+)::AbstractMatrix where {T}
+    @assert size(destination) == size(source)
+    stored = parent(source)
+    require_unmodified(stored)
+    materialization = existing_materialization(stored.materialization_cell)
+    if materialization !== nothing
+        return TanayLabUtilities.MatrixLayouts.unnamed_relayout(destination, transpose(materialization))
+    end
+
+    n_destination_rows, n_destination_columns = size(destination)
+    budget_bytes = TanayLabUtilities.MatrixLayouts.RELAYOUT_BUDGET_KB * 1024
+    n_band_columns = clamp(div(budget_bytes, n_destination_rows * sizeof(T)), 1, n_destination_columns)
+    # Each column of the band values is a slice of a stored column, and each row is a band column.
+    band_values = Matrix{T}(undef, n_band_columns, n_destination_rows)
+    n_workers = max_worker_id(n_destination_rows)
+    read_scratch_per_worker = ChunkReadScratch{T, 2}[ChunkReadScratch(stored) for _ in 1:n_workers]
+    progress = DebugProgress(n_destination_columns; group = :daf_loops, desc = "PackedDenseMatrix.relayout")
+
+    for first_band_column in 1:n_band_columns:n_destination_columns
+        band_columns = first_band_column:min(first_band_column + n_band_columns - 1, n_destination_columns)
+        band_slices = view(band_values, 1:length(band_columns), :)
+        parallel_loop_wo_rng(1:n_destination_rows; name = "PackedDenseMatrix.relayout.read") do destination_row::Int
+            read_chunks!(
+                stored,
+                view(band_slices, :, destination_row:destination_row),
+                (band_columns, destination_row:destination_row),
+                read_scratch_per_worker[current_worker_id(destination_row, n_destination_rows)],
+            )
+            return nothing
+        end
+        parallel_loop_wo_rng(band_columns; name = "PackedDenseMatrix.relayout.write", progress) do destination_column
+            write_in_turn(destination, destination_column) do
+                fill_column!(destination, destination_column) do column_values
+                    copyto!(column_values, view(band_slices, destination_column - first_band_column + 1, :))
+                    return nothing
+                end
+                return nothing
+            end
+            return nothing
+        end
+    end
+    return destination
 end
 
 # A `ChunkedArray` rejects writes, so it needs no read-only wrapper. Without one, broadcasting, `view` and `similar` see
