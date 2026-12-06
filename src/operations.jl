@@ -2550,6 +2550,9 @@ function compute_grouped_columns_reduction!(
     @assert size(output) == (size(matrix, 1), length(column_indices_per_group))
     @assert all(!isempty(column_indices) for column_indices in column_indices_per_group)
 
+    # The groups read their columns out of order, so a memory-mapped matrix is first read in its order.
+    touch_mapped_pages(canonical_array(matrix))
+
     weight_per_group = n_values_per_group_of_columns(matrix, column_indices_per_group)
     column_reader_per_worker = new_column_reader_per_worker(matrix; n_positions = length(column_indices_per_group))
     with_result_type_check(operation, eltype(output)) do
