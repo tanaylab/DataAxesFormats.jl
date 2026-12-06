@@ -1,7 +1,7 @@
 # Round-trip helpers shared by per-backend packed-write tests (`test/zarr_packed.jl`, future `test/files_packed.jl`,
-# `test/h5df_packed.jl`, …). Each helper opens a writable daf via `create_daf(path; packed)`, writes a representative
+# `test/h5df_packed.jl`, etc.). Each helper opens a writable daf via `create_daf(path; packed)`, writes a representative
 # property at a fixed test shape, asserts the round-trip equality, then yields `(daf, path)` to the caller's `action`
-# block for backend-specific introspection (chunk shape on disk, compressor type, dataset-level marker file, …).
+# block for backend-specific introspection (chunk shape on disk, compressor type, dataset-level marker file, etc.).
 
 # A weak reference to the materialization of a lazy `array`. This is a separate function so that no local variable of
 # the caller keeps the materialization alive.
@@ -35,7 +35,7 @@ function new_destinations(path::AbstractString)::Vector{Tuple{String, Function}}
 end
 
 function with_packed_dense_matrix_round_trip(action::Function, create_daf::Function)::Nothing
-    # 4096 × 3 Float32: per-column 16 KB ≥ threshold; `chunks_for` returns `(2048, 1)` → 6 chunks.
+    # 4096 x 3 Float32: per-column 16 KB >= threshold; `chunks_for` returns `(2048, 1)`, so 6 chunks.
     mktempdir() do path
         n_rows = 4096
         n_cols = 3
@@ -97,7 +97,7 @@ function verify_lazy_dense_matrix_invalidation(daf::DafWriter)::Nothing
 end
 
 function with_packed_dense_vector_round_trip(action::Function, create_daf::Function)::Nothing
-    # 10 000-element Float32: 40 KB ≥ threshold; `chunks_for` returns `(2048,)` → 5 chunks.
+    # 10,000-element Float32: 40 KB >= threshold; `chunks_for` returns `(2048,)`, so 5 chunks.
     mktempdir() do path
         n_elements = 10_000
         original = Float32.(1:n_elements)
@@ -112,17 +112,18 @@ function with_packed_dense_vector_round_trip(action::Function, create_daf::Funct
 end
 
 function with_packed_sparse_matrix_round_trip(action::Function, create_daf::Function)::Nothing
-    # 8192 × 4 Float32 sparse matrix with one nonzero per row → `nnz = 32 768`. `nzval` (32 768 × 4 bytes = 128 KB)
+    # 8192 x 4 Float32 sparse matrix with one nonzero per row, so `nnz = 32,768`. `nzval` (32,768 x 4 bytes = 128 KB)
     # and `rowval` (same byte size at Int32) both clear the threshold and pack with `chunk_shape = (2048,)`; `colptr`
-    # (5 entries × 4 bytes = 20 bytes) stays flat.
+    # (5 entries x 4 bytes = 20 bytes) stays flat.
     mktempdir() do path
         n_rows = 8192
         n_cols = 4
         # Diagonal-like nonzero placement: each column gets the rows `[1, 2, ..., n_rows]` with values `column * row`.
         column_pointers = Int32[1 + (column_index - 1) * n_rows for column_index in 1:(n_cols + 1)]
         row_indices = Int32[((position - 1) % n_rows) + 1 for position in 1:(n_cols * n_rows)]
-        nz_values =
-            Float32[((position - 1) ÷ n_rows + 1) * (((position - 1) % n_rows) + 1) for position in 1:(n_cols * n_rows)]
+        nz_values = Float32[
+            (div(position - 1, n_rows) + 1) * (((position - 1) % n_rows) + 1) for position in 1:(n_cols * n_rows)
+        ]
         original = SparseMatrixCSC{Float32, Int32}(n_rows, n_cols, column_pointers, row_indices, nz_values)
         daf = create_daf(path; packed = true)
         add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
@@ -157,8 +158,8 @@ function verify_lazy_sparse_matrix_invalidation(daf::DafWriter)::Nothing
 end
 
 function with_packed_string_vector_round_trip(action::Function, create_daf::Function)::Nothing
-    # 30 000 strings × 16-byte estimate ≈ 480 KB ≥ threshold; `chunks_for` returns `(512,)` as the inner-chunk shape
-    # of the single sharded array.
+    # 30,000 strings x 16-byte estimate, about 480 KB >= threshold; `chunks_for` returns `(512,)` as the inner-chunk
+    # shape of the single sharded array.
     mktempdir() do path
         n_elements = 30_000
         gene_names = ["gene_$(index)" for index in 1:n_elements]
@@ -177,7 +178,7 @@ function populate_packed_round_trip!(
     n_rows::Int,
     n_cols::Int,
 )::Tuple{Dict{String, AbstractVector}, Dict{String, AbstractMatrix}}
-    # Shared property set used by the unzip↔zip equivalence tests. Writes every combination of number or string
+    # Shared property set used by the unzip and zip equivalence tests. Writes every combination of number or string
     # elements, dense or sparse storage, and packed or flat encoding, both as a vector on `row` and as a matrix on
     # (`row`, `col`). The name of each property is `<element>_<storage>_<encoding>`. Also writes a `Bool` sparse vector,
     # which stores no values. With `n_rows = 4096`, each packed property clears the packed threshold. The sparse strings
@@ -269,7 +270,7 @@ function test_metadata_leaf(create_daf::Function)::Nothing
 end
 
 function test_packed_strings(create_daf::Function)::Nothing
-    # 4096 rows: each dense string column (4096 × 16-byte estimate) and the 512 non-empty values of each mostly-empty
+    # 4096 rows: each dense string column (4096 x 16-byte estimate) and the 512 non-empty values of each mostly-empty
     # string column clear the packed threshold. One non-empty value in 8 is sparse enough to be stored sparse.
     mktempdir() do path
         n_rows = 4096
@@ -357,7 +358,7 @@ function test_packed_empty_sparse(create_daf::Function)::Nothing
 end
 
 function test_packed_relayout(create_daf::Function)::Nothing
-    # With a 1 KB threshold, each Float32 column of the 512 × 300 dense matrix (2 KB) and of its 300 × 512 relayout
+    # With a 1 KB threshold, each Float32 column of the 512 x 300 dense matrix (2 KB) and of its 300 x 512 relayout
     # (1.2 KB) clears it. So do the `nzval`s of the half-zero sparse matrix and of its relayout.
     saved_target = DAF_PACKED_TARGET_CHUNK_KB
     try
@@ -393,8 +394,8 @@ function with_packed_streaming_dense_matrix_fill(
     n_cols::Int = 3,
 )::Nothing
     # Streaming-fill round-trip: `empty_dense_matrix!(...; packed = true)` returns a `PackedDenseMatrix` wrapper that
-    # streams chunks to the per-property `.zip` file as columns finalize. Default 4096 × 3 Float32 hits the standard
-    # `chunk_shape = (2048, 1)`; pass `n_rows = 5000` to exercise the partial-tail tile (`n_rows % 2048 ≠ 0`) where the
+    # streams chunks to the per-property `.zip` file as columns finalize. Default 4096 x 3 Float32 hits the standard
+    # `chunk_shape = (2048, 1)`; pass `n_rows = 5000` to exercise the partial-tail tile (`n_rows % 2048 != 0`) where the
     # encoder pads the last tile to `n_chunk_rows` with `zero(T)` before submitting.
     mktempdir() do path
         original = Matrix{Float32}(reshape(Float32.(1:(n_rows * n_cols)), n_rows, n_cols))
@@ -481,7 +482,7 @@ function with_packed_empty_dense_vector_round_trip(action::Function, create_daf:
 end
 
 function with_below_threshold_matrix_round_trip(action::Function, create_daf::Function)::Nothing
-    # 100 × 100 Float32: per-column 400 bytes < threshold; `chunks_for` returns `nothing`. The writer falls back to the
+    # 100 x 100 Float32: per-column 400 bytes < threshold; `chunks_for` returns `nothing`. The writer falls back to the
     # flat single-chunk encoding even though `packed = true` was requested.
     mktempdir() do path
         n_rows = 100
@@ -520,7 +521,7 @@ function with_zarr_legacy_v1_0_round_trip(action::Function, create_daf::Function
     # Build a v1.0-marked ZarrDaf by temporarily setting `ZarrFormat.MINOR_VERSION = 0` during creation, restore the
     # global, drop the writable handle so the process-wide `MmapZipStore` weak cache (no-op for `DirectoryStore`)
     # releases it, then reopen read-only to exercise the new code's v1.0 read-compat path. The dataset's flat
-    # below-threshold layout is byte-equivalent between v1.0 and v1.1 — only the marker differs.
+    # below-threshold layout is byte-equivalent between v1.0 and v1.1. Only the marker differs.
     mktempdir() do path
         n_rows = 100
         n_cols = 5
@@ -676,50 +677,50 @@ nested_test("packed_format") do
             @test DataAxesFormats.PackedFormat.chunks_for((1_000_000, 30), Float32; is_packed = false) === nothing
         end
 
-        # Default threshold = 8 KB = 8192 bytes; Float32 → 2048 elements per chunk at threshold.
+        # Default threshold = 8 KB = 8192 bytes; Float32 gives 2048 elements per chunk at threshold.
         # Sanity table (also serves as the design's worked examples):
         nested_test("vector_at_5x_target") do
-            # 10000 × 4 = 40000 ≥ 8192 → pack; 5 chunks of 2048 elements.
+            # 10000 x 4 = 40000 >= 8192, so pack; 5 chunks of 2048 elements.
             @test DataAxesFormats.PackedFormat.chunks_for((10_000,), Float32; is_packed = true) == (2048,)
         end
 
         nested_test("vector_packed_as_single_chunk") do
-            # 2048 × 4 = 8192 = threshold → pack as one chunk that equals the shape.
+            # 2048 x 4 = 8192 = threshold, so pack as one chunk that equals the shape.
             @test DataAxesFormats.PackedFormat.chunks_for((2048,), Float32; is_packed = true) == (2048,)
         end
 
         nested_test("vector_below_threshold") do
-            # 2047 × 4 = 8188 < 8192 → flat.
+            # 2047 x 4 = 8188 < 8192, so flat.
             @test DataAxesFormats.PackedFormat.chunks_for((2047,), Float32; is_packed = true) === nothing
         end
 
         nested_test("typical_bio_matrix_shape") do
-            # 10000 × 30 Float32: per-column 40000 ≥ threshold → row-chunked.
+            # 10000 x 30 Float32: per-column 40000 >= threshold, so row-chunked.
             @test DataAxesFormats.PackedFormat.chunks_for((10_000, 30), Float32; is_packed = true) == (2048, 1)
         end
 
         nested_test("short_column_matrix_stays_flat") do
-            # 100 × 30000 Float32 (block × gene): per-column 400 < threshold; chunks of 400 bytes are not worth packing.
+            # 100 x 30000 Float32 (block x gene): per-column 400 < threshold; chunks of 400 bytes are not worth packing.
             @test DataAxesFormats.PackedFormat.chunks_for((100, 30_000), Float32; is_packed = true) === nothing
         end
 
         nested_test("single_row_matrix_stays_flat") do
-            # 1 × 2049 Float32: per-column 4 < threshold → flat. Avoids 2049 single-element chunks.
+            # 1 x 2049 Float32: per-column 4 < threshold, so flat. Avoids 2049 single-element chunks.
             @test DataAxesFormats.PackedFormat.chunks_for((1, 2049), Float32; is_packed = true) === nothing
         end
 
         nested_test("single_column_matrix_above_threshold") do
-            # 2049 × 1 Float32: per-column 8196 ≥ threshold → 2 chunks of (2048, 1) and (1, 1).
+            # 2049 x 1 Float32: per-column 8196 >= threshold, so 2 chunks of (2048, 1) and (1, 1).
             @test DataAxesFormats.PackedFormat.chunks_for((2049, 1), Float32; is_packed = true) == (2048, 1)
         end
 
         nested_test("string_vector_above_threshold") do
-            # 30000 strings × 16 (estimate) = 480000 ≥ threshold → 60 chunks of 512 strings each.
+            # 30000 strings x 16 (estimate) = 480000 >= threshold, so 60 chunks of 512 strings each.
             @test DataAxesFormats.PackedFormat.chunks_for((30_000,), String; is_packed = true) == (512,)
         end
 
         nested_test("string_vector_below_threshold") do
-            # 100 × 16 = 1600 < 8192 → flat.
+            # 100 x 16 = 1600 < 8192, so flat.
             @test DataAxesFormats.PackedFormat.chunks_for((100,), String; is_packed = true) === nothing
         end
 
@@ -734,7 +735,7 @@ nested_test("packed_format") do
             saved_target = DAF_PACKED_TARGET_CHUNK_KB
             try
                 DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = 16
-                # 16 KB = 16384 bytes; Float32 → 4096 elements at threshold.
+                # 16 KB = 16384 bytes; Float32 gives 4096 elements at threshold.
                 @test DataAxesFormats.PackedFormat.chunks_for((4095,), Float32; is_packed = true) === nothing
                 @test DataAxesFormats.PackedFormat.chunks_for((4096,), Float32; is_packed = true) == (4096,)
                 @test DataAxesFormats.PackedFormat.chunks_for((4097,), Float32; is_packed = true) == (4096,)
@@ -1768,7 +1769,8 @@ nested_test("packed_format") do
     # Packed strings stream into their file or reserved entry. The reserved entry is sized from the strings themselves,
     # so one very long string still fits. There are several chunks, the last one padded.
     nested_test("streamed_strings") do
-        values = [isodd(index) ? "" : ["a", "ä", "日本語", "x"^50][mod1(index ÷ 2, 4)] for index in 1:3001]
+        strings = ["a", "\u00e4", "\u65e5\u672c\u8a9e", "x"^50]
+        values = [isodd(index) ? "" : strings[mod1(div(index, 2), 4)] for index in 1:3001]
         values[1500] = Random.randstring(Random.MersenneTwister(1), 200_000)
         matrix_values = reshape(values[1:3000], 300, 10)
         mktempdir() do path
@@ -1932,7 +1934,7 @@ nested_test("packed_format") do
         end
     end
 
-    # Stock `Zarr.zopen` (no DataAxesFormats layer) on a `ZarrDaf` packed property's array path — confirms
+    # Stock `Zarr.zopen` (no DataAxesFormats layer) on a `ZarrDaf` packed property's array path. This confirms
     # the `:start`-index sharded shards we write are wire-compatible with foreign Zarr v3 readers.
     nested_test("foreign_zarr_zopen") do
         mktempdir() do path
@@ -1950,7 +1952,7 @@ nested_test("packed_format") do
     end
 
     nested_test("zarr") do
-        # In-memory `ZArray` lookup — works the same regardless of whether the daf is `DirectoryStore`-backed or
+        # In-memory `ZArray` lookup. It works the same regardless of whether the daf is `DirectoryStore`-backed or
         # `MmapZipStore`-backed.
         function zarr_array_at(daf::ZarrDaf, group_name::AbstractString, axes_and_name::AbstractString...)::Zarr.ZArray
             group = daf.root.groups[group_name]
@@ -2487,8 +2489,8 @@ nested_test("packed_format") do
         nested_test("packed_sparse_matrix_round_trip") do
             with_packed_sparse_matrix_round_trip(files_factory) do daf, path
                 base = joinpath(path, "test.daf", "matrices", "row", "col", "data")
-                @test isfile("$(base).colptr")  # 5 * 4 bytes = 20 bytes < threshold → flat
-                @test isfile("$(base).rowval.zip")  # 32 768 * 4 bytes = 128 KB ≥ threshold → packed
+                @test isfile("$(base).colptr")  # 5 * 4 bytes = 20 bytes < threshold, so flat
+                @test isfile("$(base).rowval.zip")  # 32,768 * 4 bytes = 128 KB >= threshold, so packed
                 @test isfile("$(base).nzval.zip")
                 json = JSON.parsefile("$(base).json")
                 @test get(json["colptr"], "packed_format", nothing) === nothing
@@ -2502,8 +2504,8 @@ nested_test("packed_format") do
         nested_test("packed_sparse_string_vector_round_trip") do
             mktempdir() do path
                 # 3 K nonempty strings out of 100 K elements (sparse enough that the sparse on-disk
-                # encoding wins); both components above threshold: nzind = 3 K × 4 bytes = 12 KB,
-                # nzval = 3 K × 16-byte estimate = 48 KB.
+                # encoding wins); both components above threshold: nzind = 3 K x 4 bytes = 12 KB,
+                # nzval = 3 K x 16-byte estimate = 48 KB.
                 n_elements = 100_000
                 original = Vector{String}(undef, n_elements)
                 fill!(original, "")
@@ -2532,8 +2534,8 @@ nested_test("packed_format") do
 
     # `ZipDaf` packed write / read paths mirror `FilesDaf`: the JSON sidecar lives at the same per-property entry name,
     # and the per-property `.zip` (or per-component `<comp>.zip`) bytes are byte-identical to FilesDaf's. The tests
-    # exercise each variant end-to-end (write → read), then validate byte-equivalence with FilesDaf for one canonical
-    # property to lock the cross-format invariant.
+    # exercise each variant end-to-end (write, then read), then validate byte-equivalence with FilesDaf for one
+    # canonical property to lock the cross-format invariant.
     nested_test("zip") do
         function zip_factory(
             path::AbstractString,
@@ -2671,7 +2673,7 @@ nested_test("packed_format") do
             end
         end
 
-        # Packed sparse Bool vector with all-`true` non-zeros on ZipDaf — exercises the eager read of a packed `nzind`
+        # Packed sparse Bool vector with all-`true` non-zeros on ZipDaf. Exercises the eager read of a packed `nzind`
         # and the `fill(true, nnz)` branch that skips reading `nzval` on disk.
         nested_test("packed_sparse_bool_all_true_vector_round_trip") do
             mktempdir() do path
@@ -2694,7 +2696,7 @@ nested_test("packed_format") do
             end
         end
 
-        # Packed sparse numeric vector on ZipDaf — exercises the lazy read arm that opens both `nzind` AND
+        # Packed sparse numeric vector on ZipDaf. Exercises the lazy read arm that opens both `nzind` AND
         # `nzval` sources (the `nzval_present` branch of the lazy ZipDaf sparse vector reader).
         nested_test("packed_sparse_numeric_vector_round_trip") do
             mktempdir() do path
@@ -2745,7 +2747,7 @@ nested_test("packed_format") do
 
         # `empty_sparse_vector!` / `empty_sparse_matrix!` round-trip on `ZipDaf`. The reserve-and-fill lifecycle is
         # the only path that exercises `format_filled_empty_sparse_*!` (and its supporting `packed_reserve_typed_*!`
-        # entry points) — `set_*!` writes the components in one shot.
+        # entry points), as `set_*!` writes the components in one shot.
         nested_test("empty_sparse_vector_lifecycle") do
             mktempdir() do path
                 daf = zip_factory(path)
@@ -2780,7 +2782,7 @@ nested_test("packed_format") do
 
     # `H5df` packed write / read paths use the same `chunks_for` decisions as `FilesDaf` / `ZipDaf` / `ZarrDaf` but
     # encode through HDF5's chunked-dataset layout with a registered filter pipeline (no `.zip` files; the bytes
-    # live inside the HDF5 file). The tests exercise each variant end-to-end (write → read), validate the on-disk
+    # live inside the HDF5 file). The tests exercise each variant end-to-end (write, then read), validate the on-disk
     # chunk shape via `HDF5.get_chunk`, and assert that packed datasets surface as `ChunkedArray` (dense) or
     # `LazySparseMatrix` over `ChunkedArray` sources (sparse) on read while flat datasets keep the mmap fast path.
     nested_test("h5df") do
@@ -2911,7 +2913,7 @@ nested_test("packed_format") do
                 colptr_dataset = h5df_dataset_at(daf, "matrices", "row", "col", "data", "colptr")
                 rowval_dataset = h5df_dataset_at(daf, "matrices", "row", "col", "data", "rowval")
                 nzval_dataset = h5df_dataset_at(daf, "matrices", "row", "col", "data", "nzval")
-                # 5 × Int32 = 20 bytes < threshold → flat. 32 768 × 4 bytes = 128 KB ≥ threshold → packed.
+                # 5 x Int32 = 20 bytes < threshold, so flat. 32,768 x 4 bytes = 128 KB >= threshold, so packed.
                 @test !HDF5.ischunked(colptr_dataset)
                 @test HDF5.iscontiguous(colptr_dataset)
                 @test HDF5.ischunked(rowval_dataset)
@@ -2962,7 +2964,7 @@ nested_test("packed_format") do
 
                 expected = sparse_vector([index <= nnz_count ? Float32(index) : 0.0f0 for index in 1:n_elements])
                 @test get_vector(daf, "elem", "data") == expected
-                # Both components above the byte threshold → packed datasets.
+                # Both components are above the byte threshold, so they are packed datasets.
                 nzind_dataset = h5df_dataset_at(daf, "vectors", "elem", "data", "nzind")
                 nzval_dataset = h5df_dataset_at(daf, "vectors", "elem", "data", "nzval")
                 @test HDF5.ischunked(nzind_dataset)
@@ -2994,7 +2996,7 @@ nested_test("packed_format") do
 
                 lazy_matrix = parent(parent(get_matrix(daf, "row", "col", "data")))
                 @test lazy_matrix isa LazySparseMatrix{Float32, Int32}
-                # `colptr` (5 × Int32 = 20 B) stays flat; `rowval` and `nzval` (4096 × 4 B = 16 KB ≥ threshold) pack.
+                # `colptr` (5 x Int32 = 20 B) stays flat; `rowval` and `nzval` (4096 x 4 B = 16 KB >= threshold) pack.
                 colptr_dataset = h5df_dataset_at(daf, "matrices", "row", "col", "data", "colptr")
                 rowval_dataset = h5df_dataset_at(daf, "matrices", "row", "col", "data", "rowval")
                 nzval_dataset = h5df_dataset_at(daf, "matrices", "row", "col", "data", "nzval")
@@ -3008,9 +3010,9 @@ nested_test("packed_format") do
         nested_test("packed_relayout_dense_matrix") do
             # `relayout = true` calls `format_relayout_matrix!` which (when the original direction packs) routes
             # through the streaming `PackedDenseMatrix` and must `flush_packed_dense_matrix!` to commit the bytes.
-            # The 4096 × 3 shape packs in the original direction (column byte-size 16 KB ≥ threshold) but the
-            # relayouted (3 × 4096) shape stays flat (`chunks_for` returns `nothing` because `shape[1] * sizeof(T)
-            # < target_bytes` — the 3-row direction has only 12 bytes per "column"). Dual-packed relayout would
+            # The 4096 x 3 shape packs in the original direction (column byte-size 16 KB >= threshold) but the
+            # relayouted (3 x 4096) shape stays flat (`chunks_for` returns `nothing` because `shape[1] * sizeof(T)
+            # < target_bytes`, as the 3-row direction has only 12 bytes per "column"). Dual-packed relayout would
             # require `relayout!` to support a `PackedDenseMatrix` destination, which it currently doesn't (latent
             # gap shared with `FilesDaf` / `ZarrDaf` / `ZipDaf`).
             mktempdir() do path
@@ -3033,8 +3035,8 @@ nested_test("packed_format") do
         end
 
         nested_test("packed_relayout_dense_matrix_dual_packed") do
-            # Both directions cross the byte threshold: original (2048 × 2048) Float32 and relayouted
-            # (2048 × 2048) Float32 — column byte-size 8 KB ≥ DAF_PACKED_TARGET_CHUNK_KB. The relayouted
+            # Both directions cross the byte threshold: original (2048 x 2048) Float32 and relayouted
+            # (2048 x 2048) Float32, with column byte-size 8 KB >= DAF_PACKED_TARGET_CHUNK_KB. The relayouted
             # destination is allocated as a `PackedDenseMatrix` streaming wrapper, and `relayout!` must walk
             # `MatrixLayouts.unnamed_relayout(::PackedDenseMatrix, ::AbstractMatrix)` to populate it column-
             # by-column. Validates the dual-packed-relayout fix.
@@ -3063,7 +3065,8 @@ nested_test("packed_format") do
                 column_pointers = Int32[1 + (index - 1) * n_rows for index in 1:(n_cols + 1)]
                 row_indices = Int32[((position - 1) % n_rows) + 1 for position in 1:(n_cols * n_rows)]
                 nz_values = Float32[
-                    ((position - 1) ÷ n_rows + 1) * (((position - 1) % n_rows) + 1) for position in 1:(n_cols * n_rows)
+                    (div(position - 1, n_rows) + 1) * (((position - 1) % n_rows) + 1) for
+                    position in 1:(n_cols * n_rows)
                 ]
                 original = SparseMatrixCSC{Float32, Int32}(n_rows, n_cols, column_pointers, row_indices, nz_values)
                 daf = h5df_factory(path; packed = true)
@@ -3083,9 +3086,12 @@ nested_test("packed_format") do
 
         nested_test("hdf5_filters_for") do
             # `hdf5_filters_for` translates each user-facing `DAF_PACKED_COMPRESSION` symbol into the matching
-            # `HDF5.Filters.Filter` chain. Cover all five codecs at the function level — full end-to-end packed
+            # `HDF5.Filters.Filter` chain. Cover all five codecs at the function level. Full end-to-end packed
             # writes-per-codec are exercised indirectly by the default-codec tests above.
-            for_codec = DataAxesFormats.H5dfFormat.hdf5_filters_for ∘ DataAxesFormats.PackedFormat.compressor_for
+            for_codec = ComposedFunction(
+                DataAxesFormats.H5dfFormat.hdf5_filters_for,
+                DataAxesFormats.PackedFormat.compressor_for,
+            )
 
             blosc_zstd = for_codec(:blosc_zstd_bitshuffle)
             @test length(blosc_zstd) == 1
@@ -3115,7 +3121,7 @@ nested_test("packed_format") do
         nested_test("packed_sparse_bool_all_true_round_trip") do
             # Bool sparse properties whose non-zero values are all `true` skip writing `nzval` on disk; the read
             # path then materialises `nzval_source = fill(true, length(rowval_dataset))` inside the
-            # `LazySparseMatrix` arm. Need `rowval` packed to hit that arm: 2048 nonzeros × 4 B = 8 KB ≥ threshold.
+            # `LazySparseMatrix` arm. Need `rowval` packed to hit that arm: 2048 nonzeros x 4 B = 8 KB >= threshold.
             mktempdir() do path
                 n_rows = 8192
                 n_cols = 1
@@ -3131,7 +3137,7 @@ nested_test("packed_format") do
 
                 matrix_object = daf.root["matrices"]["row"]["col"]["data"]
                 @test matrix_object isa HDF5.Group
-                @test !haskey(matrix_object, "nzval")  # all-true → nzval skipped on disk
+                @test !haskey(matrix_object, "nzval")  # all-true, so nzval is skipped on disk
 
                 roundtripped = parent(parent(get_matrix(daf, "row", "col", "data")))
                 @test roundtripped isa LazySparseMatrix{Bool, Int32}
@@ -3149,7 +3155,7 @@ nested_test("packed_format") do
     nested_test("per_codec_round_trip") do
         # `system_unzip_supported` flags codecs whose ZIP method is widely supported by `unzip` (STORED
         # and DEFLATE). Method 93 (zstd) is newer than the InfoZip versions shipped on most platforms
-        # (e.g. macOS), so the daf round-trip alone exercises that codec — `unzip -tq` is skipped.
+        # (e.g. macOS), so the daf round-trip alone exercises that codec, and `unzip -tq` is skipped.
         for (codec_symbol, expected_codec_name, has_codec_json, system_unzip_supported) in (
             (:blosc_lz4_bitshuffle, "blosc", true, true),
             (:gzip_shuffle, "blosc", true, true),
@@ -3258,7 +3264,7 @@ nested_test("packed_format") do
                                 @test vec(buffer) == values[second_chunk_rows, 3]
                                 # zlib allocates its own decoder state (about 40 KB) for every gzip chunk.
                                 if compression != :gzip
-                                    @test n_allocated_bytes < sizeof(buffer) ÷ 2
+                                    @test n_allocated_bytes < div(sizeof(buffer), 2)
                                 end
                                 return nothing
                             end
@@ -3310,20 +3316,22 @@ nested_test("packed_format") do
                         lazy = get_matrix(daf, "row", "column", name; relayout = false).array
                         expected_sums = vec(sum(values; dims = 1))
                         @test column_scratch(lazy) !== nothing
-                        @test column_sums(lazy, 1:n_columns) ≈ expected_sums
+                        @test isapprox(column_sums(lazy, 1:n_columns), expected_sums)
                         n_few_bytes = @allocated column_sums(lazy, 1:4)
                         n_many_bytes = @allocated column_sums(lazy, 1:n_columns)
                         @test (n_many_bytes - n_few_bytes) / (n_columns - 4) < 4096
                         for rows in (:, 1:2:n_rows)
-                            @test column_sums(view(lazy, rows, 1:n_columns), 1:n_columns) ≈
-                                  vec(sum(values[rows, :]; dims = 1))
+                            @test isapprox(
+                                column_sums(view(lazy, rows, 1:n_columns), 1:n_columns),
+                                vec(sum(values[rows, :]; dims = 1)),
+                            )
                             n_few_bytes = @allocated column_sums(view(lazy, rows, 1:4), 1:4)
                             n_many_bytes = @allocated column_sums(view(lazy, rows, 1:n_columns), 1:n_columns)
                             @test (n_many_bytes - n_few_bytes) / (n_columns - 4) < 4096
                         end
                         materialization = plain_array(lazy)
                         @test column_scratch(lazy) === nothing
-                        @test column_sums(lazy, 1:n_columns) ≈ expected_sums
+                        @test isapprox(column_sums(lazy, 1:n_columns), expected_sums)
                         @test materialization == values
                     end
                     return nothing
@@ -3560,7 +3568,7 @@ nested_test("packed_format") do
                     @test json["format"] == "sparse"
                 end
 
-                # Mimic `zip -r bundled.daf.zip source.daf/` — every file in the FilesDaf tree becomes a zip entry
+                # Mimic `zip -r bundled.daf.zip source.daf/`. Every file in the FilesDaf tree becomes a zip entry
                 # whose name is the path relative to the daf root. ZipDaf strips the FilesDaf-only `metadata.json`
                 # sidecar on first writable open.
                 zip_path = joinpath(path, "bundled.daf.zip")
@@ -3594,7 +3602,7 @@ nested_test("packed_format") do
                 verify_packed_round_trip(zip_daf, expected)
                 GC.gc()
 
-                # Mimic `unzip source.daf.zip -d unbundled.daf/` — every zip entry becomes a file at the matching
+                # Mimic `unzip source.daf.zip -d unbundled.daf/`. Every zip entry becomes a file at the matching
                 # relative path. The unbundled directory has no `metadata.json` sidecar; FilesDaf rebuilds it on
                 # first writable open.
                 files_path = joinpath(path, "unbundled.daf")
@@ -3635,7 +3643,7 @@ nested_test("packed_format") do
     # and conversely `unzip foo.daf.zarr.zip` of a packed ZarrDaf-Zip produces a valid ZarrDaf-Directory. The two
     # backends share Zarr.jl so the per-property `zarr.json` and chunk files are byte-identical between formats; the
     # only divergence is the inline `consolidated_metadata` field that the `DirectoryStore` backend embeds in the
-    # root `zarr.json` and the ZIP backend does not — `ensure_consolidated_metadata!` rebuilds it on first writable
+    # root `zarr.json` and the ZIP backend does not. `ensure_consolidated_metadata!` rebuilds it on first writable
     # open of the unbundled tree.
     nested_test("zarr_unzip_zip_equivalence") do
         nested_test("zip_zarrdir_then_open_as_zarrzip") do

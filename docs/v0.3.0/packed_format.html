@@ -369,7 +369,7 @@
 </p>
 <p>A packed property is stored as a single 
 <em>shard
-</em> — one file (
+</em>. This is one file (
 <code>&lt;name&gt;.zip
 </code> in 
 <a href="files_format.html#DataAxesFormats.FilesFormat">
@@ -386,7 +386,7 @@
 <ul>
 <li>a valid 
 <strong>Zarr v3 sharded array
-</strong> (ZEP-0002) — a shard index at file offset 
+</strong> (ZEP-0002). A shard index at file offset 
 <code>0
 </code> maps each inner chunk to a 
 <code>(offset, n_bytes)
@@ -394,7 +394,7 @@
 </li>
 <li>a valid 
 <strong>ZIP archive
-</strong> — a central directory at the file tail lists one entry per inner chunk, so a ZIP reader (and this package&#39;s 
+</strong>. A central directory at the file tail lists one entry per inner chunk, so a ZIP reader (and this package&#39;s 
 <code>FilesDaf
 </code> / 
 <code>ZipDaf
@@ -424,13 +424,13 @@
 <code>ZipDaf
 </code> descriptor with 
 <code>&quot;packed_format&quot; =&gt; &quot;zipped&quot;
-</code> — a ZIP-only archive of chunks with no leading Zarr index; or
+</code>, for a ZIP-only archive of chunks with no leading Zarr index; or
 </li>
 <li>a 
 <code>ZarrDaf
 </code> array with no 
 <code>daf_packed_format
-</code> attribute — a Zarr-only sharded array with no ZIP framing (conceptually &quot;indexed&quot;; there is no literal 
+</code> attribute, for a Zarr-only sharded array with no ZIP framing (conceptually &quot;indexed&quot;; there is no literal 
 <code>&quot;indexed&quot;
 </code> value, the absence of the attribute is the signal).
 </li>
@@ -443,7 +443,7 @@
 <strong>fixed-length and written in chunk order
 </strong>, so a chunk&#39;s entry is located by index arithmetic (
 <code>cd_offset + chunk_index * cd_entry_size
-</code>) without scanning the directory. This is a hard requirement of the format — readers assert it and a 3rd-party producer must honor it. The fixed length implies a fixed inner-chunk entry-name width: for STORED / ZSTD shards the name is 
+</code>) without scanning the directory. This is a hard requirement of the format. Readers assert it, and a 3rd-party producer must honor it. The fixed length implies a fixed inner-chunk entry-name width: for STORED / ZSTD shards the name is 
 <code>c/&lt;i_N&gt;/.../&lt;i_1&gt;
 </code> with each dimension zero-padded to a fixed width; for DEFLATE shards the name field is repurposed (see below).
 </p>
@@ -456,13 +456,13 @@
 <ul>
 <li>
 <strong>zstd
-</strong> → ZIP method 
+</strong> uses ZIP method 
 <code>93
 </code>. The entry data is the raw zstd frame, which is exactly what the Zarr zstd codec consumes, so both readers share it directly.
 </li>
 <li>
 <strong>gzip
-</strong> → ZIP method 
+</strong> uses ZIP method 
 <code>8
 </code> (DEFLATE). A ZIP method-8 entry needs a raw DEFLATE payload, but a Zarr gzip codec needs a full gzip stream (
 <code>[header][DEFLATE][trailer]
@@ -472,16 +472,16 @@
 </li>
 <li>
 <strong>blosc, or any codec with no matching ZIP method
-</strong> → method 
+</strong>, uses method 
 <code>0
 </code> (STORED). The entry data is the codec output verbatim, which a generic ZIP tool cannot decode. For these shards a final 
 <code>codec.json
 </code> entry (after the last chunk, before the central directory) records the inner codec pipeline as a Zarr v3 codec list, so an external tool with a Zarr v3 codec implementation can decode the otherwise-opaque STORED bytes. This package&#39;s own readers ignore 
 <code>codec.json
-</code> — they recover the codec from the descriptor — and the Zarr shard index has slots only for the inner chunks, so it is invisible to that read path too.
+</code>, as they recover the codec from the descriptor. The Zarr shard index has slots only for the inner chunks, so it is invisible to that read path too.
 </li>
 </ul>
-<p>On read, the chunk decoder validates that a chunk&#39;s ZIP method matches what its descriptor codec implies and errors otherwise — a STORED entry under a zstd descriptor, for example, would be contradictory metadata.
+<p>On read, the chunk decoder validates that a chunk&#39;s ZIP method matches what its descriptor codec implies, and errors otherwise. For example, a STORED entry under a zstd descriptor would be contradictory metadata.
 </p>
 </div>
 </section>
@@ -507,7 +507,7 @@
 </p>
 <p>Default 
 <code>8
-</code> (8 KB) — page-sized, enabling sub-column slice access (the common K-marker query pattern fetches the first page of each of K columns rather than the full column). Small enough to keep network slice fetches cheap, but large enough that compression codecs still produce reasonable ratios.
+</code> (8 KB). This is page-sized, enabling sub-column slice access (the common K-marker query pattern fetches the first page of each of K columns rather than the full column). Small enough to keep network slice fetches cheap, but large enough that compression codecs still produce reasonable ratios.
 </p>
 <p>Kilobytes are binary (1 KB = 1024 bytes), matching OS page size and the conventions of 
 <a href="packed_format.html#DataAxesFormats.PackedFormat.DAF_PACKED_LOCAL_CACHE_KB">
@@ -787,7 +787,7 @@
 <code>zlib
 </code>). Default 
 <code>5
-</code>, the standard Blosc clevel default — a balanced speed-vs-ratio choice for the default 
+</code>, the standard Blosc clevel default. This is a balanced speed-vs-ratio choice for the default 
 <code>:blosc_zstd_bitshuffle
 </code> codec.
 </p>
@@ -797,11 +797,11 @@
 <code>1
 </code>) are faster to write at the cost of larger files.
 </p>
-<p>The numeric meaning of the level varies per codec — Blosc and 
+<p>The numeric meaning of the level varies per codec. Blosc and 
 <code>zlib
 </code> use a 
 <code>1:9
-</code> scale, 
+</code> scale, and 
 <code>zstd
 </code> uses a 
 <code>1:22
@@ -914,14 +914,14 @@
 </code> bytes between them, the path issues one Range GET covering 
 <code>[c1_start, c2_end)
 </code> if 
-<code>g ≤ DAF_HTTP_MAX_COALESCE_GAP_KB * 1024
+<code>g &lt;= DAF_HTTP_MAX_COALESCE_GAP_KB * 1024
 </code>, otherwise two separate Range GETs.
 </p>
 <p>Default matches 
 <a href="packed_format.html#DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB">
 <code>DAF_PACKED_TARGET_CHUNK_KB
 </code>
-</a> — i.e., coalesce across at most one chunk&#39;s worth of unneeded bytes per gap.
+</a>, that is, coalesce across at most one chunk&#39;s worth of unneeded bytes per gap.
 </p>
 <p>Kilobytes are binary (1 KB = 1024 bytes).
 </p>

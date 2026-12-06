@@ -32,14 +32,14 @@ one thread reading a lazy array while another thread modifies its property witho
 
 # Dual-format shard layout
 
-A packed property is stored as a single *shard* — one file (`<name>.zip` in
+A packed property is stored as a single *shard*. This is one file (`<name>.zip` in
 [`FilesFormat`](@ref DataAxesFormats.FilesFormat), one archive entry per property in
 [`ZipFormat`](@ref DataAxesFormats.ZipFormat)) holding all of the property's inner chunks. A shard written by this
 package is *dual-format*: the same bytes are simultaneously
 
-  - a valid **Zarr v3 sharded array** (ZEP-0002) — a shard index at file offset `0` maps each inner chunk to a
+  - a valid **Zarr v3 sharded array** (ZEP-0002). A shard index at file offset `0` maps each inner chunk to a
     `(offset, n_bytes)` byte range, so a Zarr reader decodes chunks by index lookup; and
-  - a valid **ZIP archive** — a central directory at the file tail lists one entry per inner chunk, so a ZIP reader
+  - a valid **ZIP archive**. A central directory at the file tail lists one entry per inner chunk, so a ZIP reader
     (and this package's `FilesDaf` / `ZipDaf` / `HttpDaf` backends) decodes chunks through the central directory.
 
 The two indices point into the same chunk bytes; the dead bytes each format ignores (the Zarr index for ZIP readers,
@@ -48,16 +48,16 @@ the ZIP local file headers for Zarr readers) are tolerated by both. Which indice
 attribute on a `ZarrDaf` sharded array. This package writes `"indexed+zipped"` for the dual-format shard above in
 both places. A foreign source carries one of:
 
-  - a `FilesDaf` / `ZipDaf` descriptor with `"packed_format" => "zipped"` — a ZIP-only archive of chunks with no
+  - a `FilesDaf` / `ZipDaf` descriptor with `"packed_format" => "zipped"`, for a ZIP-only archive of chunks with no
     leading Zarr index; or
-  - a `ZarrDaf` array with no `daf_packed_format` attribute — a Zarr-only sharded array with no ZIP framing
+  - a `ZarrDaf` array with no `daf_packed_format` attribute, for a Zarr-only sharded array with no ZIP framing
     (conceptually "indexed"; there is no literal `"indexed"` value, the absence of the attribute is the signal).
 
 # Random-access central directory
 
 The ZIP central-directory entries are **fixed-length and written in chunk order**, so a chunk's entry is located by
 index arithmetic (`cd_offset + chunk_index * cd_entry_size`) without scanning the directory. This is a hard
-requirement of the format — readers assert it and a 3rd-party producer must honor it. The fixed length implies a
+requirement of the format. Readers assert it, and a 3rd-party producer must honor it. The fixed length implies a
 fixed inner-chunk entry-name width: for STORED / ZSTD shards the name is `c/<i_N>/.../<i_1>` with each dimension
 zero-padded to a fixed width; for DEFLATE shards the name field is repurposed (see below).
 
@@ -66,22 +66,22 @@ zero-padded to a fixed width; for DEFLATE shards the name field is repurposed (s
 Each chunk entry is stamped, where possible, with the ZIP compression method that matches its codec, so that a
 generic ZIP tool which recognises the method decompresses the chunk to its uncompressed bytes automatically:
 
-  - **zstd** → ZIP method `93`. The entry data is the raw zstd frame, which is exactly what the Zarr zstd codec
+  - **zstd** uses ZIP method `93`. The entry data is the raw zstd frame, which is exactly what the Zarr zstd codec
     consumes, so both readers share it directly.
-  - **gzip** → ZIP method `8` (DEFLATE). A ZIP method-8 entry needs a raw DEFLATE payload, but a Zarr gzip codec
+  - **gzip** uses ZIP method `8` (DEFLATE). A ZIP method-8 entry needs a raw DEFLATE payload, but a Zarr gzip codec
     needs a full gzip stream (`[header][DEFLATE][trailer]`). Both are satisfied at once: the 10-byte gzip header is
     placed in the entry's *name* field (binary but NUL-free), the entry data is the raw DEFLATE payload, and the
     8-byte gzip trailer follows as dead bytes. A single contiguous Zarr range from the name start spans a valid gzip
     stream, while the ZIP entry points only at the DEFLATE payload.
-  - **blosc, or any codec with no matching ZIP method** → method `0` (STORED). The entry data
+  - **blosc, or any codec with no matching ZIP method**, uses method `0` (STORED). The entry data
     is the codec output verbatim, which a generic ZIP tool cannot decode. For these shards a final `codec.json`
     entry (after the last chunk, before the central directory) records the inner codec pipeline as a Zarr v3 codec
     list, so an external tool with a Zarr v3 codec implementation can decode the otherwise-opaque STORED bytes.
-    This package's own readers ignore `codec.json` — they recover the codec from the descriptor — and the Zarr
-    shard index has slots only for the inner chunks, so it is invisible to that read path too.
+    This package's own readers ignore `codec.json`, as they recover the codec from the descriptor. The Zarr shard
+    index has slots only for the inner chunks, so it is invisible to that read path too.
 
-On read, the chunk decoder validates that a chunk's ZIP method matches what its descriptor codec implies and errors
-otherwise — a STORED entry under a zstd descriptor, for example, would be contradictory metadata.
+On read, the chunk decoder validates that a chunk's ZIP method matches what its descriptor codec implies, and errors
+otherwise. For example, a STORED entry under a zstd descriptor would be contradictory metadata.
 """
 module PackedFormat
 
@@ -157,9 +157,9 @@ this value get the flat (mmap-friendly single-chunk uncompressed) on-disk path o
 `packed=true`. (The HTTP backend uses the same threshold to gate stripe-synthesized fetches versus single-`GET`
 fetches; see the HTTP backend documentation.)
 
-Default `8` (8 KB) — page-sized, enabling sub-column slice access (the common K-marker query pattern fetches the first
-page of each of K columns rather than the full column). Small enough to keep network slice fetches cheap, but large
-enough that compression codecs still produce reasonable ratios.
+Default `8` (8 KB). This is page-sized, enabling sub-column slice access (the common K-marker query pattern fetches
+the first page of each of K columns rather than the full column). Small enough to keep network slice fetches cheap,
+but large enough that compression codecs still produce reasonable ratios.
 
 Kilobytes are binary (1 KB = 1024 bytes), matching OS page size and the conventions of
 [`DAF_PACKED_LOCAL_CACHE_KB`](@ref) and [`DAF_PACKED_HTTP_CACHE_KB`](@ref).
@@ -168,7 +168,7 @@ To tune: `DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = 16` at the t
 """
 DAF_PACKED_TARGET_CHUNK_KB::Int = 8
 
-# Convert `DAF_PACKED_TARGET_CHUNK_KB` to bytes (binary kilobytes × `1024`). Internal helper for chunk-size
+# Convert `DAF_PACKED_TARGET_CHUNK_KB` to bytes (binary kilobytes times `1024`). Internal helper for chunk-size
 # calculations.
 function packed_target_chunk_bytes()::Int
     return DAF_PACKED_TARGET_CHUNK_KB * 1024
@@ -176,7 +176,7 @@ end
 
 # Assumed average bytes-per-element for non-bits-typed properties (e.g. `String`-valued vectors), used by
 # `effective_sizeof` and through it by `chunks_for` when sizing chunks for variable-length data. The value (16) reflects
-# typical bio-data axis labels (cell IDs, gene names) — it undersizes very long strings and oversizes short ones, but
+# typical bio-data axis labels (cell IDs, gene names). It undersizes very long strings and oversizes short ones, but
 # only nudges chunk shape, never correctness.
 const STRING_SIZEOF_ESTIMATE = 16
 
@@ -241,12 +241,12 @@ DAF_PACKED_COMPRESSION::Symbol = :blosc_zstd_bitshuffle
 
 """
 The compression level passed to the inner codec (`zstd` / `lz4` / `zlib`). Default `5`, the standard Blosc clevel
-default — a balanced speed-vs-ratio choice for the default `:blosc_zstd_bitshuffle` codec.
+default. This is a balanced speed-vs-ratio choice for the default `:blosc_zstd_bitshuffle` codec.
 
 Higher levels (e.g. `9`) produce smaller files at the cost of slower writes; reads are roughly unaffected by level.
 Lower levels (`1`) are faster to write at the cost of larger files.
 
-The numeric meaning of the level varies per codec — Blosc and `zlib` use a `1:9` scale, `zstd` uses a `1:22` scale.
+The numeric meaning of the level varies per codec. Blosc and `zlib` use a `1:9` scale, and `zstd` uses a `1:22` scale.
 The codec-specific valid range is enforced when the codec is resolved. Level `0` (which means "no compression" in Blosc
 and `zlib`, and "library default" in `zstd`) is excluded for all codecs because picking a packed codec implies you
 actually want compression applied.
@@ -287,17 +287,17 @@ DAF_PACKED_HTTP_CACHE_KB::Int = 1048576
 """
 The maximum gap (in kilobytes) between two needed byte ranges that the HTTP read path coalesces into a single
 Range GET. When materialising a slice that needs chunks `c1` and `c2` with an unneeded gap of `g` bytes between
-them, the path issues one Range GET covering `[c1_start, c2_end)` if `g ≤ DAF_HTTP_MAX_COALESCE_GAP_KB * 1024`,
+them, the path issues one Range GET covering `[c1_start, c2_end)` if `g <= DAF_HTTP_MAX_COALESCE_GAP_KB * 1024`,
 otherwise two separate Range GETs.
 
-Default matches [`DAF_PACKED_TARGET_CHUNK_KB`](@ref) — i.e., coalesce across at most one chunk's worth of
+Default matches [`DAF_PACKED_TARGET_CHUNK_KB`](@ref), that is, coalesce across at most one chunk's worth of
 unneeded bytes per gap.
 
 Kilobytes are binary (1 KB = 1024 bytes).
 """
 DAF_HTTP_MAX_COALESCE_GAP_KB::Int = DAF_PACKED_TARGET_CHUNK_KB
 
-# Convert `DAF_HTTP_MAX_COALESCE_GAP_KB` to bytes (binary kilobytes × `1024`). Internal helper for the HTTP read
+# Convert `DAF_HTTP_MAX_COALESCE_GAP_KB` to bytes (binary kilobytes times `1024`). Internal helper for the HTTP read
 # path's range-coalescing logic.
 function packed_http_max_coalesce_gap_bytes()::Int
     return DAF_HTTP_MAX_COALESCE_GAP_KB * 1024
@@ -378,14 +378,14 @@ function http_range_get_suffix(url::AbstractString, n_bytes::Integer)::Vector{UI
     return response.body
 end
 
-# Closure that captures `url` and resolves to [`http_range_get`](@ref) — the `byte_fetcher` shape the
+# Closure that captures `url` and resolves to [`http_range_get`](@ref), in the `byte_fetcher` shape the
 # `ChunkedArray` factories accept. Used by `HttpDaf` and `ZarrDaf`-over-HTTP to avoid repeating the same
 # two-line closure at every call site that wraps a URL into a fetcher.
 function url_byte_fetcher(url::AbstractString)::Function
     return (offset::Int, n_bytes::Int) -> http_range_get(url, offset, n_bytes)
 end
 
-# Closure that captures `url` and resolves to [`http_range_get_suffix`](@ref) — the `suffix_byte_fetcher` shape
+# Closure that captures `url` and resolves to [`http_range_get_suffix`](@ref), in the `suffix_byte_fetcher` shape
 # the `PackedDenseArray` factory accepts.
 function url_suffix_byte_fetcher(url::AbstractString)::Function
     return (n_bytes::Int) -> http_range_get_suffix(url, n_bytes)
@@ -459,10 +459,10 @@ end
 # uncompressed bytes (`shape[1] * effective_sizeof(T)`) is below `packed_target_chunk_bytes()`. The format-level writer
 # treats `nothing` as "use the flat single-chunk uncompressed encoding". Otherwise returns the packed chunk shape:
 # `(n_chunk_rows,)` for vectors and `(n_chunk_rows, 1)` for matrices, where
-# `n_chunk_rows = min(packed_target_chunk_bytes() ÷ effective_sizeof(T), shape[1])`. Internal helper for format-level
-# write paths. Only 1-D vectors and 2-D matrices are supported. The per-column threshold (rather than total bytes)
-# means matrices with short columns (e.g. `block × gene` shapes) stay flat even if they're large in total — chunks of
-# a few hundred bytes aren't worth the codec overhead.
+# `n_chunk_rows = min(div(packed_target_chunk_bytes(), effective_sizeof(T)), shape[1])`. Internal helper for
+# format-level write paths. Only 1-D vectors and 2-D matrices are supported. The per-column threshold (rather than total
+# bytes) means matrices with short columns (e.g. `block x gene` shapes) stay flat even if they're large in total.
+# Chunks of a few hundred bytes aren't worth the codec overhead.
 function chunks_for(shape::NTuple{N, Int}, ::Type{T}; is_packed::Bool)::Maybe{NTuple{N, Int}} where {N, T}
     @assert N == 1 || N == 2
     if !is_packed
@@ -473,7 +473,7 @@ function chunks_for(shape::NTuple{N, Int}, ::Type{T}; is_packed::Bool)::Maybe{NT
     if shape[1] * element_bytes < target_bytes
         return nothing
     end
-    n_chunk_rows = min(target_bytes ÷ element_bytes, shape[1])
+    n_chunk_rows = min(div(target_bytes, element_bytes), shape[1])
     if N == 1
         return (n_chunk_rows,)
     else
@@ -1078,7 +1078,7 @@ end
 
 # How a [`ChunkedArray`](@ref) reads chunks that are stored encoded in a byte stream, which the `byte_fetcher` closure
 # reads (HTTP range GETs, an mmap of a local file, the bytes of a ZIP entry, etc.). The missing chunks of a read are
-# coalesced into the smallest set of byte-contiguous fetches (gap ≤ [`DAF_HTTP_MAX_COALESCE_GAP_KB`](@ref)), and each
+# coalesced into the smallest set of byte-contiguous fetches (gap <= [`DAF_HTTP_MAX_COALESCE_GAP_KB`](@ref)), and each
 # fetched chunk is decoded through the configured pipeline.
 #
 # - `decode_chunk!(destination::AbstractArray{T, N}, encoded_bytes::AbstractVector{UInt8}, method::UInt16) -> Nothing`
@@ -1312,7 +1312,7 @@ end
 
 # `ChunkedArray` doesn't expose `strides` (chunked storage), so the default `MatrixLayouts.major_axis`
 # fallback returns `nothing` and breaks `assert_valid_matrix`. The wire format is column-major (flat matrices
-# decode column tiles directly; packed shards use chunk shape `(_, 1)` slabbed along columns) — declare it.
+# decode column tiles directly; packed shards use chunk shape `(_, 1)` slabbed along columns), so this declares it.
 function TanayLabUtilities.MatrixLayouts.major_axis(::ChunkedArray{T, 2})::Maybe{Int8} where {T}
     return TanayLabUtilities.MatrixLayouts.Columns
 end
@@ -1376,8 +1376,8 @@ function read_chunks!(
     ranges::NTuple{N, <:AbstractUnitRange},
     scratch::Maybe{ChunkReadScratch{T, N}},
 )::Nothing where {T, N}
-    first_chunk_coords = ntuple(dim -> (first(ranges[dim]) - 1) ÷ array.chunk_shape[dim] + 1, Val(N))
-    last_chunk_coords = ntuple(dim -> (last(ranges[dim]) - 1) ÷ array.chunk_shape[dim] + 1, Val(N))
+    first_chunk_coords = ntuple(dim -> div(first(ranges[dim]) - 1, array.chunk_shape[dim]) + 1, Val(N))
+    last_chunk_coords = ntuple(dim -> div(last(ranges[dim]) - 1, array.chunk_shape[dim]) + 1, Val(N))
     chunk_range = CartesianIndices(ntuple(dim -> first_chunk_coords[dim]:last_chunk_coords[dim], Val(N)))
 
     if scratch === nothing
@@ -1569,7 +1569,7 @@ function copy_chunk_into_destination!(
     return nothing
 end
 
-# Sort missing chunks by byte offset, group consecutive ones into byte-contiguous Range GET spans (gap ≤
+# Sort missing chunks by byte offset, group consecutive ones into byte-contiguous Range GET spans (gap <=
 # `DAF_HTTP_MAX_COALESCE_GAP_KB`), fetch each span, and decode each chunk via `chunk_reader.decode_chunk!` into the
 # `destination` slice of the requested `ranges`. Empty chunks (those for which `chunk_reader.chunk_byte_range` returns
 # `nothing`, i.e. packed fill chunks) become tiles of the fill value without any HTTP traffic.
@@ -1901,12 +1901,12 @@ function ZipShardArray(
     cd_buffer = OncePerProcess{Vector{UInt8}}() do
         eocd_region = suffix_byte_fetcher(TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE)
         # ZIP64 EOCD record sits first in the EOCD region; its signature is at byte 1 and the CD's absolute
-        # offset is at byte 49 (skipping signature, record size, version-made, version-needed, disk numbers,
-        # entries-on-disk, total entries, and CD size — 48 preceding bytes).
+        # offset is at byte 49 (skipping the 48 bytes of the signature, record size, version-made, version-needed,
+        # disk numbers, entries-on-disk, total entries, and CD size).
         @assert read_little_endian_uint32(eocd_region, 1) == ZIP64_END_OF_CENTRAL_DIRECTORY_SIGNATURE
         cd_offset = read_little_endian_uint64(eocd_region, 1 + 48)
         # A concrete `Vector{UInt8}` keeps every `chunk_byte_range`'s `parse_zip_central_directory_entry` calls
-        # type-stable. An abstract container boxes every `getindex` (measured ~1800× slowdown + N allocations per read
+        # type-stable. An abstract container boxes every `getindex` (measured ~1800x slowdown + N allocations per read
         # on the hot path).
         return bytes_as_vector(byte_fetcher(Int(cd_offset), Int(prod(chunks_per_shard) * cd_entry_size)))
     end
@@ -1960,7 +1960,7 @@ function parse_zip_central_directory_entry(
     compressed_size = read_little_endian_uint64(cd_region_bytes, extra_position + 12)
     lfh_offset = read_little_endian_uint64(cd_region_bytes, extra_position + 20)
     # DEFLATE entries omit the ZIP64 extra from their LFH (the writer places the gzip header in
-    # the name field, which must end exactly at the DEFLATE payload start — no extra fields allowed
+    # the name field, which must end exactly at the DEFLATE payload start, with no extra fields allowed
     # in between). Every other method's LFH carries the standard ZIP64 extra.
     lfh_extra_size = compression_method == DEFLATE_COMPRESSION_METHOD ? 0 : ZIP64_LOCAL_FILE_HEADER_EXTRA_SIZE
     lfh_size = UInt64(LOCAL_FILE_HEADER_FIXED_SIZE) + UInt64(name_length) + UInt64(lfh_extra_size)
@@ -1973,9 +1973,9 @@ end
 # ZstdV3Codec produces. Method 8 (DEFLATE) entries hold a raw DEFLATE payload (the gzip header sits
 # in the LFH name field and the trailer as dead bytes after the entry). Numbers are decoded by
 # [`decode_packed_chunk!`](@ref). Strings go through the pipeline; for DEFLATE, we decompress the
-# payload manually and then run only the array→bytes step of the pipeline.
+# payload manually and then run only the array-to-bytes step of the pipeline.
 #
-# The CD-declared method must match what the descriptor codec implies — STORED iff descriptor has
+# The CD-declared method must match what the descriptor codec implies. That is STORED iff the descriptor has
 # no bytes-bytes codec, DEFLATE iff gzip, ZSTD iff zstd. Anything else is a contradiction between
 # the two layers of metadata (e.g. STORED + zstd descriptor would claim "uncompressed" entry bytes
 # that are actually a zstd frame).
@@ -2049,7 +2049,10 @@ function encode_packed_chunk(codec::Zarr.Codecs.V3Codecs.V3Codec, raw_bytes::Vec
     return Zarr.Codecs.V3Codecs.codec_encode(codec, raw_bytes)
 end
 
-function encode_packed_chunk(codec::Zarr.Codecs.V3Codecs.BloscV3Codec, raw_bytes::Vector{UInt8})::Vector{UInt8}  # UNTESTED
+function encode_packed_chunk(  # UNTESTED
+    codec::Zarr.Codecs.V3Codecs.BloscV3Codec,
+    raw_bytes::Vector{UInt8},
+)::Vector{UInt8}
     encoded = Vector{UInt8}(undef, length(raw_bytes) + MAX_OVERHEAD)
     encoded_size = GC.@preserve encoded blosc_encode!(codec, pointer(encoded), length(encoded), raw_bytes)
     return resize!(encoded, encoded_size)
@@ -2188,7 +2191,7 @@ function Zarr.Codecs.V3Codecs.codec_decode(
     return output
 end
 
-# Type piracy on `Base.sizeof` is bounded — `sizeof(::Type{String})` is otherwise undefined in Julia and is
+# Type piracy on `Base.sizeof` is bounded. `sizeof(::Type{String})` is otherwise undefined in Julia and is
 # virtually never called outside the Zarr.jl 0.10 v3 metadata-parse code path that needs this shim.
 Base.sizeof(::Type{String}) = 1
 
@@ -2414,7 +2417,7 @@ struct HeldShardBlock
     entries::Vector{Maybe{ShardChunkEntry}}
 end
 
-# Streaming writer for dual-format shards — simultaneously a valid Zarr v3 sharded-array byte stream AND a
+# Streaming writer for dual-format shards, each simultaneously a valid Zarr v3 sharded-array byte stream AND a
 # valid ZIP archive whose entries are the per-inner-chunk byte blobs. Layout: `[Zarr index | LFH 0 | chunk 0
 # bytes | LFH 1 | chunk 1 bytes | ... | CD entries | ZIP64 EOCD region]`. The Zarr index lives at offset 0
 # (placeholder reserved at construction; written on `finalize_shard!` after all chunks); the EOCD owns the
@@ -2779,18 +2782,18 @@ function encode_zip64_shard_entry!(
 end
 
 # Inner-chunk ZIP entry name for the chunk at the linear `chunk_index` (1-based, column-major over
-# `chunks_per_shard` — matches both `CartesianIndices` iteration and Zarr.jl's `encode_shard_index`
+# `chunks_per_shard`, which matches both `CartesianIndices` iteration and Zarr.jl's `encode_shard_index`
 # linearisation). The on-disk shape is shard-codec-dependent (per-shard fixed-stride is preserved
 # either way, so the CD random-access invariant holds):
 #
-#   - For ZIP method DEFLATE (gzip codec): the name is the 10-byte gzip header. Bytes 0–3 are the
-#     gzip magic and flags (`1f 8b 08 01` — FTEXT to avoid a NUL in byte 3); bytes 4–7 carry the
+#   - For ZIP method DEFLATE (gzip codec): the name is the 10-byte gzip header. Bytes 0-3 are the
+#     gzip magic and flags (`1f 8b 08 01`, with FTEXT to avoid a NUL in byte 3); bytes 4-7 carry the
 #     chunk index as 4-char Base64 (24-bit cap, asserted); byte 8 is `0x02` (xfl=max compression)
 #     and byte 9 is `0xff` (OS=unknown), both non-NUL. The bytes look like binary garbage to ZIP
 #     listing tools but are a valid C string, and the Zarr shard-index range covers
-#     `[name (= gzip header)][DEFLATE payload][8B trailer]` — a contiguous valid gzip stream.
-#   - For every other method (STORED, ZSTD 93, …): the name is `c/<i_N>/.../<i_1>` (dims reversed
-#     Julia→C-order, matching Zarr's `ChunkKeyEncoding('/', true)` ordering), with each dim
+#     `[name (= gzip header)][DEFLATE payload][8B trailer]`, a contiguous valid gzip stream.
+#   - For every other method (STORED, ZSTD 93, etc.): the name is `c/<i_N>/.../<i_1>` (dims reversed
+#     from Julia to C order, matching Zarr's `ChunkKeyEncoding('/', true)` ordering), with each dim
 #     component zero-padded to `ndigits(chunks_per_shard[d] - 1)`. Per-shard fixed-stride.
 function inner_chunk_name_bytes(chunks_per_shard::Tuple, chunk_index::Int, method::UInt16)::Vector{UInt8}
     name_bytes = Vector{UInt8}(undef, inner_chunk_name_length(chunks_per_shard, method))
@@ -2829,7 +2832,7 @@ function all_inner_chunk_name_bytes(
     if method == DEFLATE_COMPRESSION_METHOD
         # The 10-byte gzip header doubles as the LFH name. `chunk_index` rides in the `mtime` field as
         # 4 Base64 chars (24-bit cap, asserted) so per-chunk names are distinct in `unzip -l` listings;
-        # bytes 0–3 / 8 / 9 are non-NUL constants so the name is a valid C string.
+        # bytes 0-3 / 8 / 9 are non-NUL constants so the name is a valid C string.
         @assert 1 <= chunk_index <= (1 << 24) "chunk_index $(chunk_index) exceeds 2^24 (gzip-header naming cap)"
         mtime = chunk_index - 1
         return is_expected(1, 0x1f) &&
@@ -2859,7 +2862,7 @@ function all_inner_chunk_name_bytes(
             if !is_expected(offset + digit_offset, UInt8('0') + UInt8(remaining_value % 10))
                 return false
             end
-            remaining_value ÷= 10
+            remaining_value = div(remaining_value, 10)
         end
         offset += width
     end
@@ -2881,7 +2884,7 @@ function inner_chunk_name_length(chunks_per_shard::Tuple, method::UInt16)::Int
     return name_length
 end
 
-# Render a ZIP entry's name bytes for display in error messages. Printable ASCII (0x20–0x7e, except
+# Render a ZIP entry's name bytes for display in error messages. Printable ASCII (0x20-0x7e, except
 # `\` which is escaped to avoid ambiguity with the escape sequences) is emitted as-is; every other byte
 # is shown as `\xNN`. Gzip-codec names (10-byte binary headers) come out as e.g. `\x1f\x8b\x08\x01AAAB\x02\xff`.
 function format_zip_entry_name(bytes::AbstractVector{UInt8})::String
@@ -2937,7 +2940,7 @@ const CODEC_JSON_NAME_BYTES = Vector{UInt8}("codec.json")
 # (codecs whose entry data is the codec-encoded bytes, i.e. blosc) so that an external tool
 # with a Zarr v3 codec implementation can decode the chunks given only the ZIP archive. The entry is a
 # regular STORED ZIP entry; daf's reader never reads it (the codec is recovered from the descriptor). The
-# Zarr shard index ignores it too — it has slots only for the `chunks_per_shard` inner chunks.
+# Zarr shard index ignores it too, as it has slots only for the `chunks_per_shard` inner chunks.
 function write_codec_json_entry!(writer::IncrementalShardWriter)::Nothing
     codecs_list = Any[JSON.lower(writer.inner_pipeline.array_bytes)]
     for bytes_codec in writer.inner_pipeline.bytes_bytes
@@ -3028,7 +3031,7 @@ end
 const BLOSC_SHUFFLE = 1
 const BLOSC_BITSHUFFLE = 2
 
-# Translate a `PackedCodec` descriptor to the bytes→bytes codec tuple of a v3 codec pipeline. Shared by the
+# Translate a `PackedCodec` descriptor to the bytes-to-bytes codec tuple of a v3 codec pipeline. Shared by the
 # `ZarrDaf` and `FilesDaf` packed write/read paths. For non-bits eltypes (e.g. any `AbstractString`),
 # `typesize` is `1` because the in-memory representation has no fixed bit width and isn't meaningful for
 # blosc bitshuffle. Zarr v3 has no standard shuffle codec, so `:gzip_shuffle` is Blosc's `zlib` with byte shuffle.
@@ -3050,7 +3053,8 @@ function v3_bytes_codecs_for(codec::PackedCodec, ::Type{T})::Tuple where {T}
     end
 end
 
-# Inverse of [`v3_bytes_codecs_for`](@ref): map a Zarr.jl v3 bytes→bytes codec instance back to a [`PackedCodec`](@ref).
+# Inverse of [`v3_bytes_codecs_for`](@ref): map a Zarr.jl v3 bytes-to-bytes codec instance back to a
+# [`PackedCodec`](@ref).
 # Used by `zarr_convert.jl` when copying packed-property metadata from a `ZarrDaf` source to a `FilesDaf` JSON sidecar.
 # Only the codec instances [`v3_bytes_codecs_for`](@ref) emits are recognised; anything else errors out.
 function packed_codec_from_v3_codec(codec)::PackedCodec
@@ -3071,10 +3075,10 @@ function packed_codec_from_v3_codec(codec)::PackedCodec
 end
 
 # ZIP compression method that `IncrementalShardWriter` stamps on each entry for the given inner-pipeline's
-# bytes→bytes codec. For `:zstd` the entry data is a raw zstd frame which matches ZIP method 93, so generic
+# bytes-to-bytes codec. For `:zstd` the entry data is a raw zstd frame which matches ZIP method 93, so generic
 # ZIP tools auto-decompress it. For `:gzip` the entry data is a raw DEFLATE payload (the gzip header sits in
-# the LFH's name field, the gzip trailer sits as dead bytes after the entry data — see
-# [`submit_shard_chunk!`](@ref)) which matches ZIP method 8. Everything else is STORED — the entry data is
+# the LFH's name field, and the gzip trailer sits as dead bytes after the entry data; see
+# [`submit_shard_chunk!`](@ref)) which matches ZIP method 8. Everything else is STORED. Then the entry data is
 # the codec-encoded bytes and foreign ZIP tools see opaque bytes (daf's reader recovers the chunk via the
 # descriptor's codec pipeline).
 function zip_method_for_pipeline(inner_pipeline::Zarr.AbstractCodecPipeline)::UInt16
@@ -3139,9 +3143,9 @@ function build_shard_metadata(
     )
 end
 
-# Build the inner-pipeline of a packed-array shard: the array→bytes step is `BytesCodec` for numeric
+# Build the inner-pipeline of a packed-array shard: the array-to-bytes step is `BytesCodec` for numeric
 # `T` or `VLenUTF8V3Codec` for `T <: AbstractString` (strings round-trip through Zarr.jl's
-# `vlen-utf8` v3 wire format), followed by the caller-supplied bytes→bytes codec chain (compression).
+# `vlen-utf8` v3 wire format), followed by the caller-supplied bytes-to-bytes codec chain (compression).
 function build_inner_pipeline(::Type{T}, bytes_bytes_codecs::Tuple)::Zarr.V3Pipeline where {T}
     array_bytes_codec = T <: AbstractString ? VLenUTF8V3Codec() : Zarr.Codecs.V3Codecs.BytesCodec(:little)
     return Zarr.V3Pipeline((), array_bytes_codec, bytes_bytes_codecs)
@@ -3183,7 +3187,7 @@ end
 
 # Parse a sparse JSON descriptor into `(eltype_name, indtype_name)`. Accepts both the v1.0 schema (top-level `eltype`
 # / `indtype` keys) and the v1.1 per-property schema (top-level `colptr` / `rowval` / `nzval` for matrices or
-# `nzind` / `nzval` for vectors, each holding a dense-vector descriptor). The shapes are mutually exclusive — old
+# `nzind` / `nzval` for vectors, each holding a dense-vector descriptor). The shapes are mutually exclusive. Old
 # code wrote the v1.0 form, new code emits only v1.1, but a v1.1 dataset may legally still contain v1.0 sparse files
 # written by earlier code that have not been rewritten since the version bump. When the v1.1 `nzval` field is
 # omitted (writer skipped the file for a Bool all-`true` property), the `eltype` is `"Bool"` by construction.
@@ -3205,7 +3209,7 @@ function parse_sparse_descriptor(json::AbstractDict, indtype_property::AbstractS
 end
 
 # Build the JSON object string for a single dense component nested inside a sparse-property descriptor.
-# `chunk_shape === nothing` ⇒ flat (`{format,eltype,n_elements}`); otherwise packed
+# If `chunk_shape === nothing` it is flat (`{format,eltype,n_elements}`); otherwise packed
 # (`{format,eltype,n_elements,packed,chunk_shape,compression,compression_level,index_location}`). `n_elements` lets
 # the reader size each component without falling back to `filesize / sizeof(T)`, which doesn't work for packed
 # components (the on-disk file is the compressed shard, not the raw data). The optional `codec` argument lets the
@@ -3231,14 +3235,14 @@ function component_descriptor_json(
 end
 
 # v1.1 dense flat sidecar: `{format,eltype}`. The bytes-returning form lets every backend route the result through
-# its own storage layer (the FilesDaf write helpers wrap `write(path, …)`, the ZipDaf write paths put the bytes into
+# its own storage layer (the FilesDaf write helpers wrap `write(path, ...)`, the ZipDaf write paths put the bytes into
 # a zip entry, and so on).
 function dense_array_json_bytes(eltype::Type{<:StorageScalarBase})::Vector{UInt8}
     return Vector{UInt8}("{\"format\":\"dense\",\"eltype\":\"$(json_eltype_name(eltype))\"}\n")
 end
 
-# v1.1 dense packed sidecar: `{format,eltype,packed_format,chunk_shape,compression,compression_level,index_location}`. The
-# bytes describe the inner-pipeline parameters of the corresponding `<name>.zip` (or per-component shard).
+# v1.1 dense packed sidecar: `{format,eltype,packed_format,chunk_shape,compression,compression_level,index_location}`.
+# The bytes describe the inner-pipeline parameters of the corresponding `<name>.zip` (or per-component shard).
 function packed_array_json_bytes(
     eltype::Type{<:StorageScalarBase},
     chunk_shape::NTuple{N, Int},
@@ -3255,7 +3259,7 @@ end
 
 # v1.1 sparse vector sidecar: `{format,nzind,nzval}` where each component is a `component_descriptor_json` (flat or
 # packed depending on its `*_chunk_shape` argument). The `nzval` field is omitted when the writer skips storing the
-# `nzval` file on disk (Bool all-`true` optimisation) — readers gate on `haskey(json, "nzval")` to synthesise the
+# `nzval` file on disk (Bool all-`true` optimisation). Readers gate on `haskey(json, "nzval")` to synthesise the
 # `nzval` source. Per-component `*_codec` overrides default to `compressor_for()`; `zarr_convert.jl` passes
 # explicit codecs so the linked bytes stay decodable when the destination's global compressor setting differs.
 function sparse_vector_json_bytes(
@@ -3420,7 +3424,7 @@ end
 
 # Decode the ZIP-only byte stream at `source_path` via its central directory (no Zarr index present) and
 # re-encode it as a dual-format shard at `destination_path`. Used by `zarr_convert` when a FilesDaf-side
-# source carries `packed_format == "zipped"` — a foreign FilesDaf-style producer wrote a ZIP archive of
+# source carries `packed_format == "zipped"`. Then a foreign FilesDaf-style producer wrote a ZIP archive of
 # chunks without prepending the Zarr index, so the source cannot be hard-linked into a ZarrDaf
 # destination (which reads through the index).
 function rewrite_zip_only_as_dual_format_shard(
@@ -3449,7 +3453,7 @@ end
 
 # Return one inner chunk's `AbstractArray{T, N}` view for `chunk_index` (1-based linear over
 # `chunks_per_shard`). When the chunk grid does not divide `size(data)` evenly, the trailing-edge chunks are
-# padded with `fill_value` so every submitted chunk has exactly `inner_chunk_shape` — the v3 reader expects
+# padded with `fill_value` so every submitted chunk has exactly `inner_chunk_shape`. The v3 reader expects
 # every inner chunk to be of the declared shape and crops to the array bounds at access time. `Val(N)` keeps
 # `ntuple` type-stable so the per-dim tuple accesses are statically resolvable. If `padded_bytes` is given, a padded
 # chunk of a bits type is built in it, so it is valid until the buffer is next used.
@@ -3485,7 +3489,7 @@ function extract_inner_chunk(
 end
 
 # Build an `IncrementalShardWriter` over the caller-supplied `sink`. The sink can be anything that implements the
-# `position_in_sink` / `write_to_sink!` / `seek_in_sink!` interface plus `Base.close` — typically an `IOStream`
+# `position_in_sink` / `write_to_sink!` / `seek_in_sink!` interface plus `Base.close`, typically an `IOStream`
 # (FilesDaf) or an [`MmapShardRegion`](@ref) (ZipDaf, ZarrDaf-Zip). The inner pipeline is reconstructed for `T`
 # from `bytes_bytes_codecs` so the on-disk shard bytes match what the equivalent `ZarrDaf` write would produce
 # for the same content under the same codec. `chunks_per_shard` is the inner-chunk grid shape (column-major over
@@ -3545,7 +3549,7 @@ end
 # without fetching data files. `key` is the property's logical relative key (e.g. `vectors/cell/batch`, no `.json`
 # suffix); `descriptor` is the JSON bytes that the corresponding sidecar holds (with or without a trailing newline).
 # `FilesDaf` appends one entry to `metadata.json` via byte surgery; `ZipDaf` is a no-op (the zip's central directory
-# is the index, and we strip any stale `metadata.json` entry on append — see `src/zip_files.jl`).
+# is the index, and we strip any stale `metadata.json` entry on append; see `src/zip_files.jl`).
 function packed_register_metadata!(daf::PackedDaf, ::AbstractString, ::AbstractVector{UInt8})::Nothing  # UNTESTED
     return error("packed_register_metadata! not implemented for $(typeof(daf))")
 end
@@ -3866,8 +3870,8 @@ end
 
 # Write a sparse numeric vector property as the descriptor JSON at `vectors/<axis>/<name>.json` plus per-component
 # shard / flat blobs (`nzind`, optionally `nzval`). The `nzval` blob is omitted whenever `eltype == Bool` and all
-# nonzeros are `true` — the v1.1 reader synthesizes the values in that one case. `is_packed` selects flat (`chunk_shape
-# == nothing`) versus packed (`chunk_shape !== nothing`) per-component layout via [`chunks_for`](@ref).
+# nonzeros are `true`, as the v1.1 reader synthesizes the values in that one case. `is_packed` selects flat
+# (`chunk_shape == nothing`) versus packed (`chunk_shape !== nothing`) per-component layout via [`chunks_for`](@ref).
 function packed_format_write_sparse_numeric_vector!(
     daf::PackedDaf,
     axis::AbstractString,
@@ -4014,7 +4018,7 @@ function packed_read_json(daf::PackedDaf, ::AbstractString)::AbstractDict  # UNT
     return error("packed_read_json not implemented for $(typeof(daf))")
 end
 
-# Open one sparse-property component as an eager `Vector{T}` — flat (mmap- or memory-backed via
+# Open one sparse-property component as an eager `Vector{T}`, flat (mmap- or memory-backed via
 # [`packed_read_typed_vector`](@ref)) or packed (decoded once via [`packed_open_array`](@ref)). Resolves the
 # component descriptor (v1.1 nested per-component dict) or synthesizes one from the v1.0 top-level `eltype` /
 # `indtype`. Returns `(vector, n_elements, cache_group)`.
@@ -4105,7 +4109,7 @@ function packed_format_property_metadata(
     )
 end
 
-# Open one sparse-property component as a lazy `AbstractVector{T}` source — a `ChunkedArray`
+# Open one sparse-property component as a lazy `AbstractVector{T}` source. This is a `ChunkedArray`
 # for packed components (chunks decode on demand), or a flat-backed `Vector{T}` (mmap or memory) for unpacked
 # components. Used by the lazy sparse-read path: the caller wraps the resulting sources in a
 # [`LazySparse.LazySparseMatrix`](@ref) and defers materialisation until a consumer asks for one of the
@@ -4466,10 +4470,10 @@ function packed_format_filled_streaming_sparse_matrix!(
 end
 
 # Build the streaming wrapper for a packed dense matrix. The streaming contract fills one column at a time, but the
-# on-disk inner-chunk shape is whatever `chunks_for(...)` picked — the `(n_chunk_rows, 1)` shape from the byte-target
-# heuristic, same as the non-streaming `set_matrix!` path. The encoder slices the just-filled column buffer into
-# `n_row_tiles` row-tile slices and submits each as a separate inner chunk. Partial-edge tiles (when `nrows` doesn't
-# divide evenly into `n_chunk_rows`) are padded (see [`extract_inner_chunk`](@ref)). The whole matrix lives in a
+# on-disk inner-chunk shape is whatever `chunks_for(...)` picked. That is the `(n_chunk_rows, 1)` shape from the
+# byte-target heuristic, same as the non-streaming `set_matrix!` path. The encoder slices the just-filled column buffer
+# into `n_row_tiles` row-tile slices and submits each as a separate inner chunk. Partial-edge tiles (when `nrows`
+# doesn't divide evenly into `n_chunk_rows`) are padded (see [`extract_inner_chunk`](@ref)). The whole matrix lives in a
 # single `<name>.zip` entry written incrementally as columns finalize.
 function packed_format_streaming_dense_matrix(
     daf::PackedDaf,

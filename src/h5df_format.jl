@@ -67,12 +67,11 @@ is **not** compatible with `h5ad`):
     at read time for zero-copy access. Packed (chunked + compressed) properties (`packed = true`, uncompressed size
     at or above [`DAF_PACKED_TARGET_CHUNK_KB`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB)) are
     stored chunked + compressed via the codec resolved from
-    [`DAF_PACKED_COMPRESSION`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION) (HDF5's only mechanism for
-    applying a filter pipeline is its chunked-dataset layout — often a single chunk for properties just above the
-    threshold, multiple chunks once the property is large enough that the chunk-shape heuristic splits it).
-    Sparse properties pack each component (`nzind` / `nzval` for vectors; `colptr` / `rowval` / `nzval` for
-    matrices) independently — `colptr` typically stays flat (a few bytes), while `rowval` and `nzval` pack once
-    they cross the byte threshold.
+    [`DAF_PACKED_COMPRESSION`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION). HDF5 applies a filter
+    pipeline only to a chunked dataset. A property just above the threshold often has a single chunk, and a larger
+    one has several, as the chunk-shape heuristic splits it. Sparse properties pack each component (`nzind` /
+    `nzval` for vectors; `colptr` / `rowval` / `nzval` for matrices) independently. The `colptr` typically stays
+    flat (a few bytes), while `rowval` and `nzval` pack once they cross the byte threshold.
 
     For packed properties the chunk shape is `(n_chunk_rows,)` for 1-D and `(n_chunk_rows, 1)` for 2-D (one
     column per chunk, possibly multiple row tiles per column when `nrows > n_chunk_rows`); `n_chunk_rows` is
@@ -100,8 +99,8 @@ is **not** compatible with `h5ad`):
     load via [`H5Zblosc`](https://github.com/JuliaIO/HDF5.jl/tree/master/filters/H5Zblosc) and
     [`H5Zzstd`](https://github.com/JuliaIO/HDF5.jl/tree/master/filters/H5Zzstd); the built-in `Deflate` and
     `Shuffle` filters cover `:gzip` and `:gzip_shuffle`. A foreign HDF5 reader (e.g. `h5py`) needs the matching
-    plugin shared library on its filter search path to read packed datasets — the corresponding plugin is named
-    after the filter id (`libh5zblosc.so`, `libh5zzstd.so`, …) and is shipped by the HDF5 plugin distribution.
+    plugin shared library on its filter search path to read packed datasets. Each plugin is named after its filter
+    id (`libh5zblosc.so`, `libh5zzstd.so`, etc.) and is shipped by the HDF5 plugin distribution.
 
 That's all there is to it. Due to the above restrictions on types and layout, the metadata provided by HDF5 for each
 "dataset" is sufficient to fully describe the data, and one should be able to directly access it using any HDF5 API in
@@ -111,28 +110,28 @@ the data.
 Example HDF5 structure:
 
     example-daf-dataset-root-group/
-    ├─ daf
-    ├─ scalars/
-    │  └─ version
-    ├─ axes/
-    │  ├─ cell
-    │  └─ gene
-    ├─ vectors/
-    │  ├─ cell/
-    │  │  └─ batch
-    │  └─ gene/
-    │     └─ is_marker
-    └─ matrices/
-       ├─ cell/
-       │   ├─ cell/
-       │   └─ gene/
-       │      └─ UMIs/
-       │         ├─ colptr
-       │         ├─ rowval
-       │         └─ nzval
-       └─ gene/
-          ├─ cell/
-          └─ gene/
+    |-- daf
+    |-- scalars/
+    |   `-- version
+    |-- axes/
+    |   |-- cell
+    |   `-- gene
+    |-- vectors/
+    |   |-- cell/
+    |   |   `-- batch
+    |   `-- gene/
+    |       `-- is_marker
+    `-- matrices/
+        |-- cell/
+        |   |-- cell/
+        |   `-- gene/
+        |       `-- UMIs/
+        |           |-- colptr
+        |           |-- rowval
+        |           `-- nzval
+        `-- gene/
+            |-- cell/
+            `-- gene/
 
 !!! note
 
@@ -155,7 +154,7 @@ Example HDF5 structure:
     `HDF5.jl` writes dataset dimensions in the reverse of the Julia matrix shape so that the raw bytes match Julia's
     native column-major layout. A `Daf` matrix whose `(rows_axis, columns_axis)` are `(cell, gene)` (a Julia
     `(n_cells, n_genes)` matrix) is therefore written with an HDF5 dataspace of shape `[n_genes, n_cells]`. A client
-    using a different HDF5 binding — most notably Python's `h5py` — will see `dset.shape == (n_genes, n_cells)` and
+    using a different HDF5 binding (most notably Python's `h5py`) will see `dset.shape == (n_genes, n_cells)` and
     load it into a C-contiguous NumPy array of that shape, which is the **transpose** of the Julia view. The bytes
     on disk are identical; only the shape labels are swapped. To obtain the `Daf`-canonical `(cell, gene)`
     orientation in Python, apply `.T` (a zero-copy view) to the loaded array. This affects only dense matrices
@@ -926,7 +925,12 @@ function create_empty_sparse_vector_in(
     return (nzind_vector, nzval_vector)
 end
 
-function Formats.format_delete_vector!(h5df::H5df, axis::AbstractString, name::AbstractString; for_set::Bool)::Nothing  # NOLINT
+function Formats.format_delete_vector!(
+    h5df::H5df,
+    axis::AbstractString,
+    name::AbstractString;
+    for_set::Bool,  # NOLINT
+)::Nothing
     @assert Formats.has_data_write_lock(h5df)
     vectors_group = h5df.root["vectors"]
     @assert vectors_group isa HDF5.Group
@@ -2286,7 +2290,7 @@ function write_packed_dense_dataset!(
 end
 
 # Translate a [`PackedCodec`](@ref) into the `Vector{<:HDF5.Filters.Filter}` chain that
-# `HDF5.create_dataset(...; filters = …)` accepts.
+# `HDF5.create_dataset(...; filters = ...)` accepts.
 function hdf5_filters_for(codec::PackedCodec)::Vector{HDF5.Filters.Filter}
     compression = codec.compression
     compression_level = codec.compression_level

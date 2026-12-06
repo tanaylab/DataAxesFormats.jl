@@ -511,7 +511,7 @@
 <a href="packed_format.html#DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION">
 <code>DAF_PACKED_COMPRESSION
 </code>
-</a> (HDF5&#39;s only mechanism for applying a filter pipeline is its chunked-dataset layout — often a single chunk for properties just above the threshold, multiple chunks once the property is large enough that the chunk-shape heuristic splits it). Sparse properties pack each component (
+</a>. HDF5 applies a filter pipeline only to a chunked dataset. A property just above the threshold often has a single chunk, and a larger one has several, as the chunk-shape heuristic splits it. Sparse properties pack each component (
 <code>nzind
 </code> / 
 <code>nzval
@@ -521,7 +521,7 @@
 <code>rowval
 </code> / 
 <code>nzval
-</code> for matrices) independently — 
+</code> for matrices) independently. The 
 <code>colptr
 </code> typically stays flat (a few bytes), while 
 <code>rowval
@@ -597,11 +597,11 @@
 <code>:gzip_shuffle
 </code>. A foreign HDF5 reader (e.g. 
 <code>h5py
-</code>) needs the matching plugin shared library on its filter search path to read packed datasets — the corresponding plugin is named after the filter id (
+</code>) needs the matching plugin shared library on its filter search path to read packed datasets. Each plugin is named after its filter id (
 <code>libh5zblosc.so
 </code>, 
 <code>libh5zzstd.so
-</code>, …) and is shipped by the HDF5 plugin distribution.
+</code>, etc.) and is shipped by the HDF5 plugin distribution.
 </p>
 </li>
 </ul>
@@ -613,28 +613,28 @@
 </p>
 <pre>
 <code class="language-julia hljs">example-daf-dataset-root-group/
-├─ daf
-├─ scalars/
-│  └─ version
-├─ axes/
-│  ├─ cell
-│  └─ gene
-├─ vectors/
-│  ├─ cell/
-│  │  └─ batch
-│  └─ gene/
-│     └─ is_marker
-└─ matrices/
-   ├─ cell/
-   │   ├─ cell/
-   │   └─ gene/
-   │      └─ UMIs/
-   │         ├─ colptr
-   │         ├─ rowval
-   │         └─ nzval
-   └─ gene/
-      ├─ cell/
-      └─ gene/
+|-- daf
+|-- scalars/
+|   `-- version
+|-- axes/
+|   |-- cell
+|   `-- gene
+|-- vectors/
+|   |-- cell/
+|   |   `-- batch
+|   `-- gene/
+|       `-- is_marker
+`-- matrices/
+    |-- cell/
+    |   |-- cell/
+    |   `-- gene/
+    |       `-- UMIs/
+    |           |-- colptr
+    |           |-- rowval
+    |           `-- nzval
+    `-- gene/
+        |-- cell/
+        `-- gene/
 </code>
 </pre>
 <div class="admonition is-info" id="Note-bb8b945d96d27c5a">
@@ -673,9 +673,9 @@
 </p>
 </div>
 </div>
-<div class="admonition is-info" id="Note-e5786972617a475a">
+<div class="admonition is-info" id="Note-67f89f1a5e5532b2">
 <header class="admonition-header">Note
-<a class="admonition-anchor" href="#Note-e5786972617a475a" title="Permalink">
+<a class="admonition-anchor" href="#Note-67f89f1a5e5532b2" title="Permalink">
 </a>
 </header>
 <div class="admonition-body">
@@ -691,9 +691,9 @@
 <code>(n_cells, n_genes)
 </code> matrix) is therefore written with an HDF5 dataspace of shape 
 <code>[n_genes, n_cells]
-</code>. A client using a different HDF5 binding — most notably Python&#39;s 
+</code>. A client using a different HDF5 binding (most notably Python&#39;s 
 <code>h5py
-</code> — will see 
+</code>) will see 
 <code>dset.shape == (n_genes, n_cells)
 </code> and load it into a C-contiguous NumPy array of that shape, which is the 
 <strong>transpose
