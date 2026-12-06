@@ -1582,6 +1582,95 @@ nested_test("copies") do
         end
     end
 
+    # A copy keeps the packing of each source property, unless `packed` overrides it. A value filled from the `default`
+    # gets the packing default of the destination. With a 1 KB threshold, the 512 cells (2 KB) and the 300 genes
+    # (1.2 KB) of a column of either layout clear it.
+    nested_test("packed_of_source") do
+        saved_target = DAF_PACKED_TARGET_CHUNK_KB
+        try
+            DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = 1
+            mktempdir() do path
+                n_cells = 512
+                n_genes = 300
+                cell_names = ["c$(index)" for index in 1:n_cells]
+                gene_names = ["g$(index)" for index in 1:n_genes]
+                mixed = FilesDaf("$(path)/mixed", "w+"; name = "mixed!", packed = true)
+                @test add_axis!(mixed, "cell", cell_names) === nothing
+                @test add_axis!(mixed, "gene", gene_names) === nothing
+                @test set_vector!(mixed, "cell", "packed_value", Float32.(1:n_cells)) === nothing
+                @test set_vector!(mixed, "cell", "flat_value", Float32.(1:n_cells); packed = false) === nothing
+                umis = Float32.(reshape(1:(n_cells * n_genes), n_cells, n_genes))
+                @test set_matrix!(mixed, "cell", "gene", "packed_UMIs", umis; relayout = false) === nothing
+                @test set_matrix!(mixed, "cell", "gene", "flat_UMIs", umis; relayout = false, packed = false) ===
+                      nothing
+                flat = FilesDaf("$(path)/flat", "w+"; name = "flat!")
+                @test add_axis!(flat, "cell", cell_names) === nothing
+                @test add_axis!(flat, "gene", gene_names) === nothing
+
+                function copy_value(name::AbstractString; packed::Maybe{Bool} = nothing)::Nothing
+                    return copy_vector!(; source = mixed, destination = flat, axis = "cell", name, packed)
+                end
+
+                function copy_umis(name::AbstractString; packed::Maybe{Bool} = nothing)::Nothing
+                    return copy_matrix!(;
+                        source = mixed,
+                        destination = flat,
+                        rows_axis = "cell",
+                        columns_axis = "gene",
+                        name,
+                        relayout = false,
+                        packed,
+                    )
+                end
+
+                nested_test("kept") do
+                    @test copy_value("packed_value") === nothing
+                    @test copy_value("flat_value") === nothing
+                    @test copy_umis("packed_UMIs") === nothing
+                    @test copy_umis("flat_UMIs") === nothing
+                    @test vector_metadata(flat, "cell", "packed_value").is_packed
+                    @test !vector_metadata(flat, "cell", "flat_value").is_packed
+                    @test matrix_metadata(flat, "cell", "gene", "packed_UMIs").is_packed
+                    @test !matrix_metadata(flat, "cell", "gene", "flat_UMIs").is_packed
+                    @test get_vector(flat, "cell", "packed_value") == Float32.(1:n_cells)
+                    @test get_matrix(flat, "cell", "gene", "packed_UMIs"; relayout = false) == umis
+                end
+
+                nested_test("overridden") do
+                    @test copy_value("packed_value"; packed = false) === nothing
+                    @test copy_umis("flat_UMIs"; packed = true) === nothing
+                    @test !vector_metadata(flat, "cell", "packed_value").is_packed
+                    @test matrix_metadata(flat, "cell", "gene", "flat_UMIs").is_packed
+                end
+
+                nested_test("default") do
+                    @test copy_vector!(;
+                        source = mixed,
+                        destination = flat,
+                        axis = "cell",
+                        name = "missing",
+                        default = Float32(1),
+                    ) === nothing
+                    @test !vector_metadata(flat, "cell", "missing").is_packed
+                end
+
+                nested_test("all") do
+                    @test copy_all!(; source = mixed, destination = flat) === nothing
+                    @test vector_metadata(flat, "cell", "packed_value").is_packed
+                    @test !vector_metadata(flat, "cell", "flat_value").is_packed
+                    @test matrix_metadata(flat, "cell", "gene", "packed_UMIs").is_packed
+                    @test matrix_metadata(flat, "gene", "cell", "packed_UMIs").is_packed
+                    @test !matrix_metadata(flat, "cell", "gene", "flat_UMIs").is_packed
+                    @test !matrix_metadata(flat, "gene", "cell", "flat_UMIs").is_packed
+                end
+
+                return nothing
+            end
+        finally
+            DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = saved_target
+        end
+    end
+
     # An axis with the same entries in another order is a permutation, so each value is copied to its entry.
     nested_test("permuted_axis") do
         @test add_axis!(source, "cell", ["A", "B", "C"]) === nothing

@@ -180,6 +180,9 @@ If `bestify` is set, then `bestify` the data before writing it, using `min_spars
 This requires the axis of one data set is the same, or is a superset of, or a subset of, the other. If the target axis
 contains entries that do not exist in the source, then `empty` must be specified to fill the missing values. If the
 source axis contains entries that do not exist in the target, they are discarded (not copied).
+
+If `packed` is non-`nothing`, it decides whether the copy is packed. Otherwise the copy keeps the packing of the
+source's vector. A vector filled from the `default` gets the per-daf `packed` default of the `destination`.
 """
 @logged :daf_ops @documented function copy_vector!(;
     destination::DafWriter,
@@ -217,7 +220,7 @@ source axis contains entries that do not exist in the target, they are discarded
                 min_sparse_saving_fraction,
                 overwrite,
                 insist,
-                packed,
+                explicit_packed = packed,
                 relation,
             )
         end
@@ -241,11 +244,16 @@ function locked_copy_vector!(;
     min_sparse_saving_fraction::AbstractFloat,
     overwrite::Bool,
     insist::Bool,
-    packed::Maybe{Bool},
+    explicit_packed::Maybe{Bool},
     relation::Maybe{AxisRelation},
 )::Nothing
     reaxis = new_name(reaxis, axis)
     rename = new_name(rename, name)
+    packed = if explicit_packed !== nothing || !has_vector(source, axis, name)
+        explicit_packed
+    else
+        vector_metadata(source, axis, name).is_packed
+    end
 
     if !overwrite && !insist && has_vector(destination, reaxis, rename)
         return nothing  # UNTESTED
@@ -378,6 +386,10 @@ This requires each axis of one data set is the same, or is a superset of, or a s
 contains entries that do not exist in the source, then `empty` must be specified to fill the missing values. If a source
 axis contains entries that do not exist in the target, they are discarded (not copied).
 
+If `packed` is non-`nothing`, it decides whether the copy is packed. Otherwise each copied layout keeps the packing of
+the source's matrix in that layout, or in the flipped layout if only that one is stored. A matrix filled from the
+`default` gets the per-daf `packed` default of the `destination`.
+
 !!! note
 
     When copying a matrix from a subset to a superset, if the `empty` value is zero, then we create a sparse matrix in
@@ -427,7 +439,7 @@ axis contains entries that do not exist in the target, they are discarded (not c
                 relayout,
                 overwrite,
                 insist,
-                packed,
+                explicit_packed = packed,
                 rows_relation,
                 columns_relation,
             )
@@ -455,7 +467,7 @@ function locked_copy_matrix!(;
     relayout::Bool,
     overwrite::Bool,
     insist::Bool,
-    packed::Maybe{Bool},
+    explicit_packed::Maybe{Bool},
     rows_relation::Maybe{AxisRelation},
     columns_relation::Maybe{AxisRelation},
 )::Nothing
@@ -463,6 +475,16 @@ function locked_copy_matrix!(;
     rows_reaxis = new_name(rows_reaxis, rows_axis)
     columns_reaxis = new_name(columns_reaxis, columns_axis)
     rename = new_name(rename, name)
+    # The packing of the source's matrix in this layout, or in the flipped layout if only that is stored.
+    packed = if explicit_packed !== nothing
+        explicit_packed
+    elseif has_matrix(source, rows_axis, columns_axis, name; relayout = false)
+        matrix_metadata(source, rows_axis, columns_axis, name).is_packed
+    elseif has_matrix(source, columns_axis, rows_axis, name; relayout = false)
+        matrix_metadata(source, columns_axis, rows_axis, name).is_packed
+    else
+        nothing
+    end
 
     if !overwrite && !insist && has_matrix(destination, rows_reaxis, columns_reaxis, rename; relayout)
         return nothing  # UNTESTED
@@ -517,7 +539,7 @@ function locked_copy_matrix!(;
             relayout = false,
             overwrite,
             insist,
-            packed,
+            packed = explicit_packed,
             rows_relation = columns_relation,
             columns_relation = rows_relation,
         )
@@ -767,7 +789,8 @@ If `bestify` is set, then `bestify` the data before writing it, using `min_spars
 This is basically a loop that calls [`copy_matrix!`](@ref) for each of the tensor matrices, based on the entries of the
 `main_axis` in the `destination`. This will create an matrix full of the `empty` value for any entries of the main axis
 which exist in the destination but do not exist in the source. If a tensor matrix already exists in the target, if
-`overwrite`, it will be replaced; otherwise, if not `insist`, skip the copy; otherwise, fail.
+`overwrite`, it will be replaced; otherwise, if not `insist`, skip the copy; otherwise, fail. The `packed` is passed to
+each [`copy_matrix!`](@ref).
 """
 @logged :daf_ops @documented function copy_tensor!(;
     destination::DafWriter,
@@ -950,6 +973,9 @@ If the `source` is a stored repository resting on bases (see [`get_base_daf_link
 DataAxesFormats.Chains.get_base_daf_links)), the `destination` will rest on the same bases. This requires the
 `destination` to be a stored repository with no bases of its own. A chain or a view has no bases of its own, so copying
 it gives a repository holding all its data.
+
+If `packed` is non-`nothing`, it decides whether every copied vector and matrix is packed. Otherwise each copy keeps the
+packing of its source property (see [`copy_vector!`](@ref) and [`copy_matrix!`](@ref)).
 """
 @logged :daf_ops function copy_all!(;
     destination::DafWriter,
