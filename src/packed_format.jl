@@ -1245,8 +1245,10 @@ end
 
 # Reusable buffers for reading chunks of a `ChunkedArray` with no allocation: one stored chunk, for the chunks a read
 # uses only part of, and the lists of the chunks a read needs. The `held_chunk_coords` are the coordinates of the chunk
-# the stored chunk holds, if any.
-mutable struct ChunkReadScratch{T, N}
+# the stored chunk holds, if any. The `chunk_reader` is the array's, with its concrete type `R`, so a read through the
+# scratch calls it without boxing its arguments.
+mutable struct ChunkReadScratch{T, N, R}
+    const chunk_reader::R
     const chunk::Array{T, N}
     held_chunk_coords::Maybe{CartesianIndex{N}}
     const missing_chunk_coords::Vector{CartesianIndex{N}}
@@ -1255,7 +1257,9 @@ mutable struct ChunkReadScratch{T, N}
 end
 
 function ChunkReadScratch(array::ChunkedArray{T, N})::ChunkReadScratch{T, N} where {T, N}
-    return ChunkReadScratch{T, N}(
+    chunk_reader = array.chunk_reader
+    return ChunkReadScratch{T, N, typeof(chunk_reader)}(
+        chunk_reader,
         Array{T, N}(undef, array.chunk_shape),
         nothing,
         CartesianIndex{N}[],
@@ -1275,7 +1279,7 @@ function TanayLabUtilities.ParallelLoops.column_scratch(array::ChunkedArray{T, 2
 end
 
 function TanayLabUtilities.ParallelLoops.read_column!(
-    scratch::NamedTuple{(:column, :read_scratch), Tuple{Matrix{T}, ChunkReadScratch{T, 2}}},
+    scratch::NamedTuple{(:column, :read_scratch), <:Tuple{Matrix{T}, ChunkReadScratch{T, 2}}},
     array::ChunkedArray{T, 2},
     column_index::Integer,
 )::AbstractVector{T} where {T}
@@ -1400,7 +1404,7 @@ function read_chunks!(
         end
     end
 
-    chunk_reader = array.chunk_reader
+    chunk_reader = scratch === nothing ? array.chunk_reader : scratch.chunk_reader
     if chunk_reader isa EncodedChunkReader
         fetch_chunks_coalesced!(array, chunk_reader, missing_chunk_coords, destination, ranges, scratch)
     else

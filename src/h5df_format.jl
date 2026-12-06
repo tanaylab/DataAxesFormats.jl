@@ -89,6 +89,13 @@ is **not** compatible with `h5ad`):
     lazy `rowval` / `nzval`, with `colptr` read eagerly (it is small, and reading a subset of the columns needs it).
     Sparse vectors are at most one axis long, so they are always read eagerly into a `SparseVector`.
 
+    Reading packed data is less efficient here than in the other formats, because HDF5 reads one chunk at a time.
+    HDF5.jl takes one global lock around every call into `libhdf5`. Also, `libhdf5` itself (as of 2.3) protects
+    reading, decompressing and scattering chunks with a mutex. So parallel readers (e.g., the threads of
+    `parallel_foreach_column_wo_rng`, or the bands reading through `read_stored_entries!`) decode the chunks one at a
+    time. In addition, each HDF5 read of a chunk allocates about half a KB. The other formats decode chunks in parallel,
+    and their reads through a scratch allocate nothing.
+
   - The HDF5 filter ids needed to read packed datasets (`32001` Blosc, `32015` Zstandard) are registered at module
     load via [`H5Zblosc`](https://github.com/JuliaIO/HDF5.jl/tree/master/filters/H5Zblosc) and
     [`H5Zzstd`](https://github.com/JuliaIO/HDF5.jl/tree/master/filters/H5Zzstd); the built-in `Deflate` and

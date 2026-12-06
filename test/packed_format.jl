@@ -3332,6 +3332,101 @@ nested_test("packed_format") do
         end
     end
 
+    # `read_stored_entries!` reads ranges of the stored entries of a lazy sparse matrix, aligned or not, and allocates
+    # nothing once its scratch has read them. HDF5 allocates about half a KB per chunk it reads. A matrix of all-true
+    # `Bool`s stores no values, so its values source is a plain vector. While a caller holds the materialization, the
+    # matrix has no scratch.
+    nested_test("stored_entries") do
+        n_rows = 2 * 2048 + 100
+        n_columns = 40
+        sparse_values =
+            sparse(Float32[(row + column) % 3 == 0 ? row + column / 10 : 0 for row in 1:n_rows, column in 1:n_columns])
+        true_values = sparse([(row + column) % 3 == 0 for row in 1:n_rows, column in 1:n_columns])
+
+        function read_entries!(
+            rowval_buffer::AbstractVector{<:Integer},
+            nzval_buffer::AbstractVector,
+            scratch::Any,
+            lazy::AbstractMatrix,
+            entry_range::UnitRange{Int},
+        )::Int
+            n_entries = length(entry_range)
+            return @allocated read_stored_entries!(
+                view(rowval_buffer, 1:n_entries),
+                view(nzval_buffer, 1:n_entries),
+                scratch,
+                lazy,
+                entry_range,
+            )
+        end
+
+        # The number of chunks of a component source that a range of entries touches.
+        function n_chunks_touched(source::AbstractVector, entry_range::UnitRange{Int})::Int
+            if isempty(entry_range) || !(source isa DataAxesFormats.PackedFormat.ChunkedArray)
+                return 0
+            end
+            chunk_length = source.chunk_shape[1]
+            return div(last(entry_range) - 1, chunk_length) - div(first(entry_range) - 1, chunk_length) + 1
+        end
+
+        for (format_name, create_daf) in (
+            ("files", path -> FilesDaf(joinpath(path, "test.daf"), "w+"; name = "files!", packed = true)),
+            ("zip", path -> ZipDaf(joinpath(path, "test.daf.zip"), "w+"; name = "zip!", packed = true)),
+            ("zarr", path -> ZarrDaf(joinpath(path, "test.daf.zarr"), "w+"; name = "zarr!", packed = true)),
+            ("zarr_zip", path -> ZarrDaf(joinpath(path, "test.daf.zarr.zip"), "w+"; name = "zarr_zip!", packed = true)),
+            ("h5df", path -> H5df(joinpath(path, "test.h5df"), "w+"; name = "h5df!", packed = true)),
+        )
+            nested_test(format_name) do
+                mktempdir() do path
+                    daf = create_daf(path)
+                    add_axis!(daf, "row", ["r$(index)" for index in 1:n_rows])
+                    add_axis!(daf, "column", ["c$(index)" for index in 1:n_columns])
+                    set_matrix!(daf, "row", "column", "sparse", sparse_values; relayout = false)
+                    set_matrix!(daf, "row", "column", "true", true_values; relayout = false)
+                    for (name, values) in (("sparse", sparse_values), ("true", true_values))
+                        empty_cache!(daf)
+                        lazy = get_matrix(daf, "row", "column", name; relayout = false).array
+                        scratch = stored_entries_scratch(lazy)
+                        @test scratch !== nothing
+                        alignment = stored_entries_alignment(lazy)
+                        @test alignment > 1
+                        n_stored = nnz(values)
+                        @test n_stored > 3 * alignment
+                        rowval_buffer = Vector{SparseArrays.indtype(lazy)}(undef, n_stored)
+                        nzval_buffer = Vector{eltype(lazy)}(undef, n_stored)
+                        for entry_range in (
+                            1:n_stored,
+                            1:alignment,
+                            (alignment + 1):(3 * alignment),
+                            5:(alignment + 7),
+                            (alignment - 3):(alignment + 2),
+                            (n_stored - 10):n_stored,
+                            1:0,
+                        )
+                            read_entries!(rowval_buffer, nzval_buffer, scratch, lazy, entry_range)
+                            n_entries = length(entry_range)
+                            @test view(rowval_buffer, 1:n_entries) == rowvals(values)[entry_range]
+                            @test view(nzval_buffer, 1:n_entries) == nonzeros(values)[entry_range]
+                            n_bytes = read_entries!(rowval_buffer, nzval_buffer, scratch, lazy, entry_range)
+                            if format_name == "h5df"
+                                n_chunks =
+                                    n_chunks_touched(lazy.rowval_source, entry_range) +
+                                    n_chunks_touched(lazy.nzval_source, entry_range)
+                                @test n_bytes <= 1024 * n_chunks
+                            else
+                                @test n_bytes == 0
+                            end
+                        end
+                        materialization = plain_array(lazy)
+                        @test stored_entries_scratch(lazy) === nothing
+                        @test materialization == values
+                    end
+                    return nothing
+                end
+            end
+        end
+    end
+
     # All three ZIP-family backends (FilesDaf, ZipDaf, HttpDaf) read packed shards through the ZIP CD; a
     # shard labeled `packed_format == "zipped"` (foreign FilesDaf-style producer) is structurally
     # indistinguishable on read from the daf-written `"indexed+zipped"` shape. Verify each backend can open

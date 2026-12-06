@@ -563,6 +563,16 @@
 <code>SparseVector
 </code>.
 </p>
+<p>Reading packed data is less efficient here than in the other formats, because HDF5 reads one chunk at a time. HDF5.jl takes one global lock around every call into 
+<code>libhdf5
+</code>. Also, 
+<code>libhdf5
+</code> itself (as of 2.3) protects reading, decompressing and scattering chunks with a mutex. So parallel readers (e.g., the threads of 
+<code>parallel_foreach_column_wo_rng
+</code>, or the bands reading through 
+<code>read_stored_entries!
+</code>) decode the chunks one at a time. In addition, each HDF5 read of a chunk allocates about half a KB. The other formats decode chunks in parallel, and their reads through a scratch allocate nothing.
+</p>
 </li>
 <li>
 <p>The HDF5 filter ids needed to read packed datasets (

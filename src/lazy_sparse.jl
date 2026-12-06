@@ -266,6 +266,52 @@ function TanayLabUtilities.ParallelLoops.read_column!(
     return column
 end
 
+# `read_stored_entries!` reads ranges of the stored entries straight into the caller's buffers, through scratch chunks,
+# bypassing the pool. If a caller holds the materialization, the stored entries are read through `plain_array` instead.
+# The scratch holds the sources with their concrete types, so a read calls their methods without boxing its arguments.
+function TanayLabUtilities.ParallelLoops.stored_entries_scratch(matrix::LazySparseMatrix)::Maybe{NamedTuple}
+    if is_materialized(matrix)
+        return nothing
+    end
+    return (
+        rowval_source = matrix.rowval_source,
+        nzval_source = matrix.nzval_source,
+        rowval_scratch = source_read_scratch(matrix.rowval_source),
+        nzval_scratch = source_read_scratch(matrix.nzval_source),
+    )
+end
+
+function TanayLabUtilities.ParallelLoops.stored_entries_alignment(matrix::LazySparseMatrix)::Int
+    return lcm(source_alignment(matrix.rowval_source), source_alignment(matrix.nzval_source))
+end
+
+# The number of entries a component source decodes together.
+function source_alignment(source::ChunkedArray{T, 1})::Int where {T}
+    return source.chunk_shape[1]
+end
+
+function source_alignment(::AbstractVector)::Int
+    return 1
+end
+
+function TanayLabUtilities.ParallelLoops.read_stored_entries!(
+    rowval_buffer::AbstractVector{<:Integer},
+    nzval_buffer::AbstractVector,
+    scratch::NamedTuple,
+    matrix::LazySparseMatrix,
+    entry_range::AbstractUnitRange{<:Integer},
+)::Nothing
+    @assert scratch.rowval_source === matrix.rowval_source && scratch.nzval_source === matrix.nzval_source
+    @assert length(rowval_buffer) == length(entry_range)
+    @assert length(nzval_buffer) == length(entry_range)
+    if !isempty(entry_range)
+        source_range = Int(first(entry_range)):Int(last(entry_range))
+        read_source_range!(rowval_buffer, scratch.rowval_source, source_range, scratch.rowval_scratch)
+        read_source_range!(nzval_buffer, scratch.nzval_source, source_range, scratch.nzval_scratch)
+    end
+    return nothing
+end
+
 # Whether a row indexer selects every row, in order. A `NamedArray` passes `:` to its parent as `collect(1:n_rows)`.
 function is_all_rows(rows::AbstractVector{Bool}, n_rows::Int)::Bool
     return length(rows) == n_rows && all(rows)
