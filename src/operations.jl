@@ -5,6 +5,7 @@ and [`ReductionOperation`](@ref)s that reduce a matrix to a vector, or a vector 
 module Operations
 
 export Abs
+export Centered
 export Clamp
 export Convert
 export Count
@@ -970,37 +971,80 @@ Element-wise operation that converts every element to a given data type.
 
 **Parameters**
 
-`type` - The data type to convert to. There's no default.
+`type` - The data type to convert to: a number type (see [`parse_number_type_value`](@ref)), or `{S,s}tring`.
+Converting to `String` gives the `string` of each element (e.g., `"true"` and `"false"` for `Bool` elements). A sparse
+matrix converted to strings gives a dense matrix. There's no default.
 """
 struct Convert <: EltwiseOperation
     type::Type
 end
 @query_operation Convert
 
-function Convert(; type::Type{<:StorageReal})::Convert
+function Convert(; type::Union{Type{<:StorageReal}, Type{String}})::Convert
     return Convert(type)
 end
 
 function Convert(operation_name::Token, parameters_values::Dict{String, Token})::Convert
     type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", missing) do parameter_value
-        return parse_number_type_value(operation_name, "type", parameter_value)
+        type_name = parameter_value.value
+        if type_name == "String" || type_name == "string"
+            return String
+        end
+        number_type = get(DTYPE_BY_NAME, type_name, nothing)
+        if number_type === nothing
+            error_invalid_parameter_value(operation_name, "type", parameter_value, "a number type or String")
+        end
+        return number_type
     end
     return Convert(type)
 end
 
 function compute_eltwise(operation::Convert, input::StorageMatrix)::StorageMatrix
+    if operation.type === String
+        return strings_of_matrix(input)
+    end
     return compute_blind_eltwise(input, operation.type, "Convert") do output_values, input_values
         output_values .= input_values
         return nothing
     end
 end
 
-function compute_eltwise(operation::Convert, input::StorageVector{<:StorageReal})::StorageVector{<:StorageReal}
+# The `string` of every element of a matrix, in the same layout. A sparse matrix gives a dense result, since its zeros
+# become non-empty strings.
+function strings_of_matrix(input::StorageMatrix{<:StorageReal})::StorageMatrix{String}
+    if major_axis(input) == Rows
+        flipped_input = flip(input)
+        @assert flipped_input isa StorageMatrix{<:StorageReal}
+        return flip(strings_of_matrix(flipped_input))
+    end
+    output = Matrix{String}(undef, size(input))
+    zero_string = string(zero(eltype(input)))
+    parallel_foreach_column_wo_rng(input; name = "Convert") do _, column_index, column
+        if issparse(column)
+            @views output[:, column_index] .= zero_string
+            for (row_index, value) in zip(SparseArrays.nonzeroinds(column), nonzeros(column))
+                output[row_index, column_index] = string(value)
+            end
+        else
+            @views output[:, column_index] .= string.(column)
+        end
+        return nothing
+    end
+    return output
+end
+
+function compute_eltwise(operation::Convert, input::StorageVector{<:StorageReal})::StorageVector
+    if operation.type === String
+        return String[string(value) for value in plain_array(densify(input))]
+    end
     # Not `operation.type.(input)`, for the same reason as in `Round`.
     return map(operation.type, input)
 end
 
-function compute_eltwise(operation::Convert, input::StorageReal)::StorageReal
+function compute_eltwise(operation::Convert, input::StorageReal)::StorageScalar
+    if operation.type === String
+        return string(input)
+    end
     return operation.type(input)
 end
 
@@ -1061,6 +1105,137 @@ end
 
 function compute_eltwise(::Fraction, ::StorageReal)::StorageReal
     return error("applying Fraction eltwise operation to a scalar")
+end
+
+"""
+    Centered([; type::Type])
+
+Element-wise operation that subtracts the median from every element. The median is the one [`Median`](@ref) computes.
+
+For matrices, each entry has the median of its column subtracted from it. For vectors, each entry has the median of the
+vector subtracted from it. For scalars, this operation makes no sense so fails with an error.
+
+A sparse input whose medians are all zero (e.g., each column is more than half zeros) gives a sparse result, with the
+same stored entries. Otherwise, the result is dense.
+
+**Parameters**
+
+`type` - The default output data type is the [`float_type_for`](@ref) of the input data type.
+"""
+struct Centered <: EltwiseOperation
+    type::Maybe{Type}
+end
+@query_operation Centered
+
+function Centered(; type::Maybe{Type{<:AbstractFloat}} = nothing)::Centered
+    return Centered(type)
+end
+
+function Centered(operation_name::Token, parameters_values::Dict{String, Token})::Centered
+    type = parse_parameter_value(operation_name, "eltwise", parameters_values, "type", nothing) do parameter_value
+        return parse_float_type_value(operation_name, "type", parameter_value)
+    end
+    return Centered(type)
+end
+
+function compute_eltwise(operation::Centered, input::StorageMatrix)::StorageMatrix
+    type = float_type_for(eltype(input), operation.type)
+    return with_column_major(input) do column_major_input
+        if issparse(column_major_input)
+            return centered_sparse_matrix(plain_sparse_matrix(column_major_input), type)
+        else
+            return centered_dense_matrix(column_major_input, type)
+        end
+    end
+end
+
+# Each column of a column-major dense matrix minus its median, one column at a time.
+function centered_dense_matrix(input::StorageMatrix, ::Type{T})::Matrix{T} where {T <: AbstractFloat}
+    n_rows, n_columns = size(input)
+    output = Matrix{T}(undef, n_rows, n_columns)
+    buffer_per_worker = undef_vectors_per_worker(eltype(input), n_rows, max_worker_id(n_columns))
+    parallel_foreach_column_wo_rng(input; name = "Centered") do position, column_index, column
+        median = median_of_stored_values(column, n_rows, buffer_per_worker[current_worker_id(position, n_columns)])
+        @views output[:, column_index] .= column .- median
+        return nothing
+    end
+    return output
+end
+
+# Each column of a column-major sparse matrix minus its median. If all the medians are zero, the result is sparse, with
+# the stored entries of the input. Otherwise, it is dense.
+function centered_sparse_matrix(input::SparseMatrixCSC, ::Type{T})::StorageMatrix{T} where {T <: AbstractFloat}
+    n_rows, n_columns = size(input)
+    colptr = SparseArrays.getcolptr(input)
+    max_n_stored = maximum(column_index -> colptr[column_index + 1] - colptr[column_index], 1:n_columns; init = 0)
+
+    median_per_column = Vector{Float64}(undef, n_columns)
+    buffer_per_worker = undef_vectors_per_worker(eltype(input), max_n_stored, max_worker_id(n_columns))
+    parallel_foreach_column_wo_rng(input; name = "Centered.medians") do position, column_index, column
+        median_per_column[column_index] =
+            median_of_stored_values(nonzeros(column), n_rows, buffer_per_worker[current_worker_id(position, n_columns)])
+        return nothing
+    end
+    if all(iszero, median_per_column)
+        return sparse_with_values(input, Vector{T}(nonzeros(input)))
+    end
+
+    output = Matrix{T}(undef, n_rows, n_columns)
+    parallel_foreach_column_wo_rng(input; name = "Centered") do _, column_index, column
+        median = median_per_column[column_index]
+        @views output[:, column_index] .= -median
+        for (row_index, value) in zip(SparseArrays.nonzeroinds(column), nonzeros(column))
+            output[row_index, column_index] = value - median
+        end
+        return nothing
+    end
+    return output
+end
+
+# The median of `n_values` values, of which the `stored_values` are given and the others are zeros, as `Median` computes
+# it. The `buffer` holds at least as many values as the `stored_values`. The median of no values, or of more than half
+# zeros, is zero.
+function median_of_stored_values(
+    stored_values::AbstractVector{<:StorageReal},
+    n_values::Integer,
+    buffer::AbstractVector{<:StorageReal},
+)::Float64
+    n_implicit_zero = n_values - length(stored_values)
+    if n_values == 0 || 2 * n_implicit_zero > n_values
+        return 0.0
+    end
+    @views stored_buffer = buffer[1:length(stored_values)]
+    stored_buffer .= stored_values
+    return sparse_quantile!(stored_buffer, 0.5; n_implicit_zero)
+end
+
+function compute_eltwise(operation::Centered, input::StorageVector{<:StorageReal})::StorageVector{<:StorageReal}
+    type = float_type_for(eltype(input), operation.type)
+    n_values = length(input)
+    if issparse(input)
+        sparse_input = plain_array(input)
+        @assert sparse_input isa SparseVector
+        stored_values = nonzeros(sparse_input)
+        median = median_of_stored_values(stored_values, n_values, similar(stored_values))
+        if median == 0
+            return SparseVector(n_values, SparseArrays.nonzeroinds(sparse_input), Vector{type}(stored_values))
+        end
+        output = fill(type(-median), n_values)
+        for (index, value) in zip(SparseArrays.nonzeroinds(sparse_input), stored_values)
+            output[index] = value - median
+        end
+        return output
+    end
+
+    dense_input = plain_array(densify(input))
+    median = median_of_stored_values(dense_input, n_values, Vector{eltype(dense_input)}(undef, n_values))
+    output = similar(dense_input, type)
+    output .= dense_input .- median
+    return output
+end
+
+function compute_eltwise(::Centered, ::StorageReal)::StorageReal
+    return error("applying Centered eltwise operation to a scalar")
 end
 
 """

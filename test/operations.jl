@@ -28,6 +28,10 @@ function reference_quantile(values::AbstractVector, p::Real)::Float64
     return low_value + (position - low_position) * (sorted_values[high_position] - low_value)
 end
 
+function reference_centered(values::AbstractMatrix)::Matrix{Float64}
+    return reduce(hcat, [Float64.(column) .- reference_quantile(column, 0.5) for column in eachcol(values)])
+end
+
 function reference_mode(values::AbstractVector)::StorageScalar
     count_per_value = Dict{eltype(values), Int}()
     for value in values
@@ -87,6 +91,7 @@ nested_test("operations") do
             for (operation, expected) in (
                 (Fraction(), values ./ max.(sum(values; dims = 1), 1)),
                 (Significant(; high = 1.5, low = 0.5), significant_values),
+                (Centered(), reference_centered(values)),
             )
                 for input in (values, view(spaced_values, 1:2:80, :), sparse(values))
                     result = compute_eltwise(operation, input)
@@ -404,6 +409,62 @@ nested_test("operations") do
                 @test with_type(daf["@ cell @ gene :: value % Convert type Float32"]) ==
                       (Float32[0 -1.7 2.3; -3.3 4.7 5.2], Float32)
             end
+
+            nested_test("string") do
+                compute_eltwise = DataAxesFormats.Registry.compute_eltwise
+
+                nested_test("invalid") do
+                    @test_throws chomp("""
+                                 invalid value: "Text"
+                                 value must be: a number type or String
+                                 for the parameter: type
+                                 for the operation: Convert
+                                 in: @ cell : value % Convert type Text
+                                 at:                               ▲▲▲▲
+                                 """) daf["@ cell : value % Convert type Text"]
+                end
+
+                nested_test("scalar") do
+                    set_scalar!(daf, "value", true)
+                    @test with_type(daf[LookupScalar("value") |> Convert(; type = String)]) == ("true", String)
+                end
+
+                nested_test("vector") do
+                    nested_test("bool") do
+                        set_vector!(daf, "cell", "value", [true, false])
+                        @test with_type(daf["@ cell : value % Convert type String"]) == (["true", "false"], String)
+                    end
+
+                    nested_test("number") do
+                        set_vector!(daf, "cell", "value", [-1, 2])
+                        @test with_type(daf["@ cell : value % Convert type string"]) == (["-1", "2"], String)
+                    end
+
+                    nested_test("sparse") do
+                        @test compute_eltwise(Convert(; type = String), sparse([0, 3])) == ["0", "3"]
+                    end
+                end
+
+                nested_test("matrix") do
+                    nested_test("dense") do
+                        set_matrix!(daf, "cell", "gene", "value", [0 -1 2; -3 4 5])
+                        @test with_type(daf["@ cell @ gene :: value % Convert type String"]) ==
+                              (["0" "-1" "2"; "-3" "4" "5"], String)
+                    end
+
+                    nested_test("sparse") do
+                        result = compute_eltwise(Convert(; type = String), sparse(Bool[true false; false true]))
+                        @test !issparse(result)
+                        @test result == ["true" "false"; "false" "true"]
+                    end
+
+                    nested_test("rows") do
+                        result = compute_eltwise(Convert(; type = String), transpose([1 2; 3 4]))
+                        @test major_axis(result) == Rows
+                        @test result == ["1" "3"; "2" "4"]
+                    end
+                end
+            end
         end
 
         nested_test("fraction") do
@@ -457,6 +518,85 @@ nested_test("operations") do
                         @test result == [0 0 0.25; 0 0 0.75]
                         @test nnz(result) == 2
                     end
+                end
+            end
+        end
+
+        nested_test("centered") do
+            compute_eltwise = DataAxesFormats.Registry.compute_eltwise
+
+            nested_test("integer") do
+                @test_throws chomp("""
+                             invalid value: "Int32"
+                             value must be: a float type
+                             for the parameter: type
+                             for the operation: Centered
+                             in: @ cell : value % Centered type Int32
+                             at:                                ▲▲▲▲▲
+                             """) with_type(daf["@ cell : value % Centered type Int32"])
+            end
+
+            nested_test("scalar") do
+                set_scalar!(daf, "value", 1)
+                @test_throws "applying Centered eltwise operation to a scalar" daf[LookupScalar("value") |> Centered()]
+            end
+
+            nested_test("vector") do
+                nested_test("dense") do
+                    set_vector!(daf, "cell", "value", [1, 4])
+                    @test with_type(daf["@ cell : value % Centered"]) == ([-1.5, 1.5], Float64)
+                    @test with_type(daf["@ cell : value % Centered type Float32"]) == ([-1.5, 1.5], Float32)
+                end
+
+                nested_test("sparse") do
+                    nested_test("zero") do
+                        result = compute_eltwise(Centered(), sparse([0.0, 0.0, 0.0, 5.0]))
+                        @test issparse(result)
+                        @test result == [0, 0, 0, 5]
+                    end
+
+                    # Half the values are zeros, so the median is the mean of a zero and the smallest stored value.
+                    nested_test("half") do
+                        result = compute_eltwise(Centered(), sparse([0.0, 0.0, 1.0, 3.0]))
+                        @test !issparse(result)
+                        @test result == [-0.5, -0.5, 0.5, 2.5]
+                    end
+                end
+
+                nested_test("empty") do
+                    @test compute_eltwise(Centered(), Float64[]) == Float64[]
+                end
+            end
+
+            nested_test("matrix") do
+                nested_test("dense") do
+                    set_matrix!(daf, "cell", "gene", "value", [0 0 2; 1 0 6])
+                    @test with_type(daf["@ cell @ gene :: value % Centered"]) == ([-0.5 0 -2; 0.5 0 2], Float64)
+                    @test with_type(daf["@ cell @ gene :: value % Centered type Float32"]) ==
+                          ([-0.5 0 -2; 0.5 0 2], Float32)
+                end
+
+                nested_test("sparse") do
+                    nested_test("zero") do
+                        values = sparse([0.0 0.0 2.0; 0.0 0.0 0.0; 1.0 0.0 0.0])
+                        result = compute_eltwise(Centered(), values)
+                        @test issparse(result)
+                        @test result == values
+                        @test nnz(result) == 2
+                    end
+
+                    nested_test("!zero") do
+                        result = compute_eltwise(Centered(), sparse([1.0 0.0 2.0; 2.0 0.0 0.0; 3.0 0.0 0.0]))
+                        @test !issparse(result)
+                        @test result == [-1 0 2; 0 0 0; 1 0 0]
+                    end
+                end
+
+                nested_test("empty") do
+                    @test size(compute_eltwise(Centered(), zeros(0, 3))) == (0, 3)
+                    @test size(compute_eltwise(Centered(), zeros(3, 0))) == (3, 0)
+                    @test size(compute_eltwise(Centered(), sparse(zeros(0, 3)))) == (0, 3)
+                    @test size(compute_eltwise(Centered(), sparse(zeros(3, 0)))) == (3, 0)
                 end
             end
         end
@@ -580,6 +720,12 @@ nested_test("operations") do
                         packed["@ cell @ gene :: sparse % Fraction"],
                         sparse_values ./ sum(sparse_values; dims = 1),
                     )
+                    @test isapprox(
+                        packed["@ cell : value % Centered"],
+                        values[:, 1] .- reference_quantile(values[:, 1], 0.5),
+                    )
+                    @test isapprox(packed["@ cell @ gene :: value % Centered"], reference_centered(values))
+                    @test packed["@ cell @ gene :: sparse % Centered"] == sparse_values
                     @test packed["@ cell @ gene :: value % Significant high 4000 low 3000"] ==
                           map(value -> value < 3000 ? 0 : value, values)
                     @test packed["@ cell @ gene :: sparse % Significant high 4000 low 3000"] ==

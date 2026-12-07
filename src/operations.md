@@ -8,6 +8,7 @@ DataAxesFormats.Operations
 
 ```@docs
 DataAxesFormats.Operations.Abs
+DataAxesFormats.Operations.Centered
 DataAxesFormats.Operations.Clamp
 DataAxesFormats.Operations.Convert
 DataAxesFormats.Operations.Fraction

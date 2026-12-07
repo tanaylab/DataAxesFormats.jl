@@ -397,6 +397,48 @@
 </article>
 <article>
 <details class="docstring" open="true">
+<summary id="DataAxesFormats.Operations.Centered">
+<a class="docstring-binding" href="#DataAxesFormats.Operations.Centered">
+<code>DataAxesFormats.Operations.Centered
+</code>
+</a> — 
+<span class="docstring-category">Type
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">Centered([; type::Type])
+</code>
+</pre>
+<p>Element-wise operation that subtracts the median from every element. The median is the one 
+<a href="operations.html#DataAxesFormats.Operations.Median">
+<code>Median
+</code>
+</a> computes.
+</p>
+<p>For matrices, each entry has the median of its column subtracted from it. For vectors, each entry has the median of the vector subtracted from it. For scalars, this operation makes no sense so fails with an error.
+</p>
+<p>A sparse input whose medians are all zero (e.g., each column is more than half zeros) gives a sparse result, with the same stored entries. Otherwise, the result is dense.
+</p>
+<p>
+<strong>Parameters
+</strong>
+</p>
+<p>
+<code>type
+</code> - The default output data type is the 
+<a href="operations.html#DataAxesFormats.Operations.float_type_for">
+<code>float_type_for
+</code>
+</a> of the input data type.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
 <summary id="DataAxesFormats.Operations.Clamp">
 <a class="docstring-binding" href="#DataAxesFormats.Operations.Clamp">
 <code>DataAxesFormats.Operations.Clamp
@@ -471,7 +513,23 @@
 </p>
 <p>
 <code>type
-</code> - The data type to convert to. There&#39;s no default.
+</code> - The data type to convert to: a number type (see 
+<a href="operations.html#DataAxesFormats.Operations.parse_number_type_value">
+<code>parse_number_type_value
+</code>
+</a>), or 
+<code>{S,s}tring
+</code>. Converting to 
+<code>String
+</code> gives the 
+<code>string
+</code> of each element (e.g., 
+<code>&quot;true&quot;
+</code> and 
+<code>&quot;false&quot;
+</code> for 
+<code>Bool
+</code> elements). A sparse matrix converted to strings gives a dense matrix. There&#39;s no default.
 </p>
 </div>
 </section>
@@ -1577,6 +1635,12 @@
 <li>
 <a href="operations.html#DataAxesFormats.Operations.Abs">
 <code>DataAxesFormats.Operations.Abs
+</code>
+</a>
+</li>
+<li>
+<a href="operations.html#DataAxesFormats.Operations.Centered">
+<code>DataAxesFormats.Operations.Centered
 </code>
 </a>
 </li>
