@@ -1907,7 +1907,9 @@ end
 
 function Queries.verify_contract_query(contract_daf::ContractDaf, cache_key::CacheKey)::Nothing
     flame_timed("verify_contract_query") do
-        dependency_versions = get(contract_daf.internal.dependency_versions_of_cache_keys, cache_key, nothing)
+        dependency_versions = Formats.with_cache_read_lock(contract_daf, "for verify_contract_query:", cache_key) do
+            return get(contract_daf.internal.dependency_versions_of_cache_keys, cache_key, nothing)
+        end
         if dependency_versions === nothing
             return nothing
         end

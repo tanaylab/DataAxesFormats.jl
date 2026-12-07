@@ -1791,6 +1791,36 @@ nested_test("contracts") do
         @test verify_output(contract_daf) === nothing
     end
 
+    # Other tasks may change the dependencies of the cached queries, so the contract reads them under the cache lock.
+    nested_test("cached_query_dependencies_under_cache_lock") do
+        add_axis!(daf, "cell", ["A", "B"])
+        set_vector!(daf, "cell", "age", [1, 2])
+        get_query(daf, "@ cell : age")
+        contract = Contract(;
+            axes = ["cell" => (RequiredInput, "description")],
+            data = [("cell", "age") => (RequiredInput, Int64, "description")],
+        )
+        contract_daf = contractor("computation", contract, daf)
+        cache_key = (
+            DataAxesFormats.Formats.CachedQuery,
+            "$(DataAxesFormats.Queries.as_query_sequence("@ cell : age"))",
+            :value,
+        )
+        is_released = Threads.Atomic{Bool}(false)
+        did_wait = Threads.Atomic{Bool}(false)
+        verifier_task = DataAxesFormats.Formats.with_cache_write_lock(daf, "test") do
+            spawned_task = Threads.@spawn begin
+                DataAxesFormats.Queries.verify_contract_query(contract_daf, cache_key)
+                did_wait[] = is_released[]
+            end
+            timedwait(() -> istaskdone(spawned_task), 1.0)
+            is_released[] = true
+            return spawned_task
+        end
+        wait(verifier_task)
+        @test did_wait[]
+    end
+
     nested_test("expectation_names") do
         short = DataAxesFormats.Contracts.short
         @test short(RequiredInput) == "required"
