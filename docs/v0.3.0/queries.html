@@ -4525,7 +4525,7 @@ M412.08   │ 0.0
 </code>
 </a>), the final value is applied at the end of the lookup chain (
 <code>?? final-value : property-with-entries-of-axis : property-with-entries-of-other-axis : property-of-other-axis
-</code>). It is also applied after any element-wise operations that follow the lookups (see 
+</code>). Element-wise operations that follow the lookups apply to the final value like to any other value (see 
 <a href="queries.html#DataAxesFormats.Queries.IfNot">
 <code>IfNot
 </code>
@@ -11125,15 +11125,13 @@ end
 </p>
 <p>The 
 <code>final_value
-</code> is the final value of the entry. It is applied after any element-wise operations that follow the lookups (e.g., in 
+</code> is the value at the end of the lookup chain. Element-wise operations that follow the lookups apply to it like to any other value (e.g., in 
 <code>@ cell : type ?? 0 : age % Clamp min 1
-</code>, a cell with no type gets 0, not 1). It is converted to the element type of the result, so it must fit there (e.g., a negative 
+</code>, a cell with no type gets 1). It is converted to the element type of the looked up property, so it must fit there (e.g., a 
 <code>final_value
-</code> followed by 
-<code>% Abs
-</code> is an error, since 
-<code>Abs
-</code> returns unsigned values).
+</code> of 
+<code>0.5
+</code> for an integer property is an error).
 </p>
 </div>
 </section>

@@ -1251,21 +1251,35 @@ nested_test("queries") do
                     end
 
                     nested_test("eltwise") do
-                        # The final value replaces the result of the eltwise operation, not its input.
+                        # The eltwise operation applies to the final value like to any other value.
                         set_vector!(daf, "tag", "age", [5, 7, 9])
                         @test get_result(daf, "@ cell @ gene :: tag ?? 0 : age % Clamp min 6") == (
                             ("cell", "gene"),
                             [
-                                ("X", "A") => 0,
+                                ("X", "A") => 6,
                                 ("X", "B") => 7,
                                 ("X", "C") => 9,
-                                ("Y", "A") => 0,
+                                ("Y", "A") => 6,
                                 ("Y", "B") => 7,
                                 ("Y", "C") => 6,
                             ],
                         )
+                        set_vector!(daf, "tag", "age", [2, 4, 8]; overwrite = true)
+                        @test get_result(daf, "@ cell @ gene :: tag ?? 1 : age % Log base 2") == (
+                            ("cell", "gene"),
+                            [
+                                ("X", "A") => 0,
+                                ("X", "B") => 2,
+                                ("X", "C") => 3,
+                                ("Y", "A") => 0,
+                                ("Y", "B") => 2,
+                                ("Y", "C") => 1,
+                            ],
+                        )
                         set_vector!(daf, "cell", "tag", ["", "U"])
-                        @test get_result(daf, "@ cell : tag ?? 0 : age % Clamp min 6") == ("cell", ["X" => 0, "Y" => 6])
+                        @test get_result(daf, "@ cell : tag ?? 0 : age % Clamp min 6") == ("cell", ["X" => 6, "Y" => 6])
+                        @test get_result(daf, "@ cell : tag ?? 1 : age % Log base 2") == ("cell", ["X" => 0, "Y" => 1])
+                        @test get_result(daf, "@ cell : tag ?? 6 : age % Centered") == ("cell", ["X" => 2, "Y" => -2])
                     end
 
                     nested_test("!value") do

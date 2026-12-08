@@ -451,7 +451,7 @@ will be masked out of the result by prefixing the query with `??` (...vector... 
 `?? final-value : vector-property`, ...vector... `?? final-value :: matrix-property ...`). Since it is possible to chain
 lookup operations (see [`VECTOR_OPERATION`](@ref)), the final value is applied at the end of the lookup chain
 (`?? final-value : property-with-entries-of-axis : property-with-entries-of-other-axis : property-of-other-axis`).
-It is also applied after any element-wise operations that follow the lookups (see [`IfNot`](@ref)).
+Element-wise operations that follow the lookups apply to the final value like to any other value (see [`IfNot`](@ref)).
 
 [**Syntax diagram:**](assets/vector_lookup.svg)
 
@@ -2330,10 +2330,10 @@ another property of that axis. If the base property value is empty, then this is
 a `final_value` allows us to mask out that entry from the result instead. Specifying a `final_value` will use it for
 the final property value (since there may be an arbitrarily long chain of lookup operations).
 
-The `final_value` is the final value of the entry. It is applied after any element-wise operations that follow the
-lookups (e.g., in `@ cell : type ?? 0 : age % Clamp min 1`, a cell with no type gets 0, not 1). It is converted to the
-element type of the result, so it must fit there (e.g., a negative `final_value` followed by `% Abs` is an error, since
-`Abs` returns unsigned values).
+The `final_value` is the value at the end of the lookup chain. Element-wise operations that follow the lookups apply to
+it like to any other value (e.g., in `@ cell : type ?? 0 : age % Clamp min 1`, a cell with no type gets 1). It is
+converted to the element type of the looked up property, so it must fit there (e.g., a `final_value` of `0.5` for an
+integer property is an error).
 """
 struct IfNot <: QueryOperation
     final_value::Maybe{StorageScalar}
@@ -4315,6 +4315,8 @@ function eltwise_vector(
     vector_state::VectorState,
     eltwise_operation::EltwiseOperation,
 )::Nothing
+    finalize_vector_values!(query_state, vector_state)
+
     if query_state.what_for == :compute
         if eltype(vector_state.vector_values) <: AbstractString && !supports_strings(eltwise_operation)
             error_at_state(
@@ -4338,6 +4340,8 @@ function eltwise_matrix(
     matrix_state::MatrixState,
     eltwise_operation::EltwiseOperation,
 )::Nothing
+    finalize_matrix_values!(query_state, matrix_state)
+
     if query_state.what_for == :compute
         if eltype(matrix_state.matrix_values) <: AbstractString && !supports_strings(eltwise_operation)
             error_at_state(
