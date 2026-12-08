@@ -29,4 +29,4 @@ if manifest_path !== nothing && isfile(manifest_path)
 end
 
 println("Created: $(WORKTREE_DIRECTORY)")
-println("Remove it with: git worktree remove --force $(WORKTREE_DIRECTORY)")
+println("Remove it with: make remove_worktree TAG=$(TAG)")

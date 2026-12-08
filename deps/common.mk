@@ -46,6 +46,13 @@ fetch_tools:
 worktree:
 	deps/worktree.sh $(TAG) $(COMMIT)
 
+# Use `make remove_worktree TAG=<tag>` to remove a worktree of the package, and the cache files Julia compiled for its
+# projects. It refuses if the worktree has uncommitted changes, or commits on no branch. Add `FORCE=1` to remove it
+# anyway.
+.PHONY: remove_worktree
+remove_worktree:
+	deps/remove_worktree.sh $(TAG) $(if $(FORCE),--force)
+
 .PHONY: format
 format: deps/.did.format
 deps/.did.format: *.md */*.jl deps/format.sh deps/format.jl deps/reflow.py
