@@ -24,7 +24,7 @@ end
 
 The cache files, in the depots of the running Julia, which it compiled while one of the `project_files` was the active
 project. The project files needn't exist any more. A cache file this Julia can't read (another Julia build wrote it)
-is never listed.
+is never listed, and neither is one another process deleted during the scan.
 """
 function cache_files_of_projects(project_files::AbstractVector{<:AbstractString})::Vector{String}
     compiled_name = "v$(VERSION.major).$(VERSION.minor)"
@@ -38,10 +38,11 @@ function cache_files_of_projects(project_files::AbstractVector{<:AbstractString}
             for file in readdir(package_directory)
                 endswith(file, ".ji") || continue
                 cache_file = joinpath(package_directory, file)
+                # Another process may delete a cache file while this scans its directory.
                 header = try
                     Base.parse_cache_header(cache_file)
                 catch error
-                    error isa ArgumentError || rethrow()
+                    error isa ArgumentError || (error isa SystemError && !isfile(cache_file)) || rethrow()
                     continue
                 end
                 preferences_hash = header[6]
