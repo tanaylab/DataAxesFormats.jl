@@ -70,7 +70,7 @@ usual `FilesDaf` tree.
 If `name` is not specified and the remote data set defines a `name` scalar property, it is used as the name;
 otherwise, the `url` itself is used.
 
-The `packed` kwarg is accepted for API uniformity with the writable formats but has no effect — `HttpDaf` is
+The `packed` kwarg is accepted for API uniformity with the writable formats but has no effect. `HttpDaf` is
 read-only, and `packed` controls only the per-daf write default.
 
 !!! warning
@@ -157,9 +157,9 @@ function fetch_lines(http::HttpDaf, relative_path::AbstractString)::Vector{SubSt
     return lines
 end
 
-# Names of children under `parent_key` (one path segment beyond `parent_key/`) — i.e. keys whose form is
-# `parent_key/<name>` with `<name>` containing no further `/`. Used to enumerate scalars / vectors under a single axis
-# / matrices under a single (rows, columns) pair from the consolidated metadata dict.
+# Names of children under `parent_key`, that is, the `<name>` of each key `parent_key/<name>` where `<name>` contains
+# no further `/`. Used to enumerate scalars / vectors under a single axis / matrices under a single (rows, columns) pair
+# from the consolidated metadata dict.
 function names_under(http::HttpDaf, parent_key::AbstractString)::Set{String}
     names_set = Set{String}()
     prefix = "$(parent_key)/"
@@ -312,8 +312,8 @@ function read_sparse_string_nzval(
     end
 end
 
-# Read a sparse component (`colptr`, or string-eltype `nzind`) as a materialized `Vector{T}`. Used where the
-# consumer (`LazySparseMatrix.colptr_vector`; the string-eltype scatter loop) requires concrete storage.
+# Read a sparse component as a materialized `Vector{T}`, for the consumers that need concrete storage: the parts of a
+# sparse vector, the `colptr` of a sparse matrix, and the `rowval` and `nzval` of a sparse strings matrix.
 # `metadata.json` gives every sparse component in the v1.1 shape, with `descriptor["n_elements"]` and an optional
 # `descriptor["packed_format"]`.
 function read_sparse_component_materialized(
@@ -334,7 +334,8 @@ end
 
 # Synthetic `nzval` source for a Bool sparse matrix where every non-zero is `true` (so the writer skipped
 # storing `nzval`). For large `n_elements`, returns an `StripedVector{Bool}` backed by a fetcher that
-# manufactures `0x01` bytes — same code path as a real fetched vector, but no HTTP traffic and bounded memory.
+# manufactures `0x01` bytes. It takes the same code path as a real fetched vector, with no HTTP traffic and bounded
+# memory.
 # For small `n_elements`, materialises eagerly.
 function all_true_nzval_source(n_elements::Int)::AbstractVector{Bool}
     chunk_shape = chunks_for((n_elements,), Bool; is_packed = true)
@@ -345,10 +346,9 @@ function all_true_nzval_source(n_elements::Int)::AbstractVector{Bool}
     return StripedVector(Bool, n_elements, chunk_shape[1], fetcher)
 end
 
-# Read a sparse-matrix component (`rowval` / `nzval`) lazily when flat-and-large or packed. Returns
-# `AbstractVector{T}` — concrete `Vector{T}` for small flat components (below the chunk-byte threshold) so the
-# caller can fall through to `SparseMatrixCSC`, otherwise an `StripedVector` / packed-lazy wrapper for use
-# inside a `LazySparseMatrix`.
+# Read a sparse-matrix component (`rowval` / `nzval`) lazily when flat-and-large or packed. Returns a concrete
+# `Vector{T}` for small flat components (below the chunk-byte threshold), so the caller can fall through to
+# `SparseMatrixCSC`. Otherwise returns a `StripedVector` / packed-lazy wrapper for use inside a `LazySparseMatrix`.
 function read_sparse_component_possibly_lazy(
     http::HttpDaf,
     flat_base_path::AbstractString,

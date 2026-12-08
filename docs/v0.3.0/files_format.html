@@ -379,7 +379,7 @@
 <code>daf.json
 </code> (always) and 
 <code>metadata.json
-</code> (a consolidated index, regenerated on demand — see below).
+</code> (a consolidated index, regenerated on demand, see below).
 </p>
 </li>
 <li>
@@ -638,13 +638,13 @@
 <ul>
 <li>
 <code>&quot;indexed+zipped&quot;
-</code> — produced by this package&#39;s writer. The 
+</code> is produced by this package&#39;s writer. The 
 <code>.zip
 </code> payload is a dual-format shard: it is simultaneously a valid ZIP archive (central directory at the tail) and a valid Zarr v3 sharded array (shard index at offset 0), so the very same bytes are readable both ways.
 </li>
 <li>
 <code>&quot;zipped&quot;
-</code> — a ZIP archive of inner chunks with no leading shard index (e.g. written by a tool that only produced the ZIP framing).
+</code> is a ZIP archive of inner chunks with no leading shard index (e.g. written by a tool that only produced the ZIP framing).
 </li>
 </ul>
 <p>
@@ -699,33 +699,33 @@
 </p>
 <pre>
 <code class="language-julia hljs">example-daf-dataset-root-directory/
-├─ daf.json
-├─ metadata.json
-├─ scalars/
-│  └─ version.json
-├─ axes/
-│  ├─ cell.txt
-│  └─ gene.txt
-├─ vectors/
-│  ├─ cell/
-│  │  ├─ batch.json
-│  │  └─ batch.txt
-│  └─ gene/
-│     ├─ is_marker.json
-│     └─ is_marker.data
-└─ matrices/
-   ├─ cell/
-   │  ├─ cell/
-   │  └─ gene/
-   │     ├─ UMIs.json            # sparse, flat components
-   │     ├─ UMIs.colptr
-   │     ├─ UMIs.rowval
-   │     ├─ UMIs.nzval
-   │     ├─ fractions.json       # dense, packed
-   │     └─ fractions.zip
-   └─ gene/
-      ├─ cell/
-      └─ gene/
+|-- daf.json
+|-- metadata.json
+|-- scalars/
+|   `-- version.json
+|-- axes/
+|   |-- cell.txt
+|   `-- gene.txt
+|-- vectors/
+|   |-- cell/
+|   |   |-- batch.json
+|   |   `-- batch.txt
+|   `-- gene/
+|       |-- is_marker.json
+|       `-- is_marker.data
+`-- matrices/
+    |-- cell/
+    |   |-- cell/
+    |   `-- gene/
+    |       |-- UMIs.json            # sparse, flat components
+    |       |-- UMIs.colptr
+    |       |-- UMIs.rowval
+    |       |-- UMIs.nzval
+    |       |-- fractions.json       # dense, packed
+    |       `-- fractions.zip
+    `-- gene/
+        |-- cell/
+        `-- gene/
 </code>
 </pre>
 <div class="admonition is-info" id="Note-cd3b19b4767e5b54">
@@ -863,7 +863,7 @@
 <code>.daf
 </code> suffix (e.g. 
 <code>cells.daf/
-</code>), but this isn&#39;t enforced — any directory containing a 
+</code>), but this isn&#39;t enforced. Any directory containing a 
 <code>daf.json
 </code> is a valid 
 <code>FilesDaf

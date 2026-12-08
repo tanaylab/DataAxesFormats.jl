@@ -369,7 +369,7 @@
 <code>zarr
 </code> package, even if the chunks are chunked and/or compressed, subject to 
 <code>Zarr.jl
-</code>&#39;s support for data types, filters, and compressors). Remote object stores (S3, GCS, …) are not supported.
+</code>&#39;s support for data types, filters, and compressors). Remote object stores (S3, GCS, ...) are not supported.
 </p>
 <p>We use the following internal structure under some root Zarr group (which is 
 <strong>not
@@ -511,9 +511,9 @@
 <a href="packed_format.html#DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB">
 <code>DAF_PACKED_TARGET_CHUNK_KB
 </code>
-</a>) are stored as v3 sharded arrays (ZEP-0002) with one shard file per property — directory backend at 
+</a>) are stored as v3 sharded arrays (ZEP-0002) with one shard file per property (in the directory backend at 
 <code>&lt;name&gt;/c/0[/0]
-</code>, ZIP backend inside one archive entry per property — and chunked + compressed by the codec resolved from 
+</code>, in the ZIP backend inside one archive entry per property), chunked and compressed by the codec resolved from 
 <a href="packed_format.html#DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION">
 <code>DAF_PACKED_COMPRESSION
 </code>
@@ -536,7 +536,7 @@
 <ul>
 <li>
 <code>&quot;indexed+zipped&quot;
-</code> — produced by this package&#39;s writer: the shard bytes are simultaneously a valid Zarr v3 sharded array (with a shard index at offset 0) and a valid ZIP archive (with a central directory at the tail). The same shard bytes can hard-link between 
+</code> is produced by this package&#39;s writer. The shard bytes are simultaneously a valid Zarr v3 sharded array (with a shard index at offset 0) and a valid ZIP archive (with a central directory at the tail). The same shard bytes can hard-link between 
 <code>ZarrDaf
 </code> and 
 <code>FilesDaf
@@ -550,7 +550,7 @@
 <code>ZarrDaf
 </code> reads them via the Zarr shard index.
 </li>
-<li>attribute absent (or any other value) — produced by a foreign Zarr writer: the shard has only the index, no ZIP framing. 
+<li>An absent attribute (or any other value) means a foreign Zarr writer produced the shard. It has only the index, with no ZIP framing. 
 <code>ZarrDaf
 </code> still reads via the index; conversion to 
 <code>FilesDaf
@@ -565,7 +565,7 @@
 <code>zarr.json
 </code> carries a 
 <code>consolidated_metadata
-</code> field — an inline index of every per-node 
+</code> field. This is an inline index of every per-node 
 <code>zarr.json
 </code> under the root, so an open / HTTP-served reader does not have to issue one GET per node. Its content is bijective with the consolidated metadata that 
 <a href="files_format.html#DataAxesFormats.FilesFormat.FilesDaf">
@@ -587,13 +587,13 @@
 <code>zarr-python
 </code> 3.x writes, which informally tracks 
 <a href="https://github.com/zarr-developers/zarr-specs/pull/309">zarr-specs PR #309
-</a> (still open as of writing, so the spec PR is 
-<strong>not
-</strong> the authoritative reference — 
+</a> (still open as of writing). So the authoritative reference is 
 <code>zarr-python
 </code>&#39;s 
 <code>ConsolidatedMetadata
-</code> class is). The field lives at the top level of the root group&#39;s 
+</code> class, 
+<strong>not
+</strong> the spec PR. The field lives at the top level of the root group&#39;s 
 <code>zarr.json
 </code>, sibling to 
 <code>attributes
@@ -621,7 +621,7 @@
 <code>/zarr.json
 </code>) and the value is the verbatim parsed content of that node&#39;s 
 <code>zarr.json
-</code> — i.e. the same 
+</code>, that is, the same 
 <code>MetadataV3
 </code> that the per-node file holds, including its own 
 <code>attributes
@@ -663,11 +663,11 @@
 <code>zarr.json
 </code>; an array&#39;s chunk data lives under its 
 <code>c/
-</code> directory — 
+</code> directory (
 <code>c/0
 </code> for a 1D array, 
 <code>c/0/0
-</code> for a 2D array; the root group&#39;s 
+</code> for a 2D array); the root group&#39;s 
 <code>zarr.json
 </code> holds the 
 <code>daf
@@ -675,61 +675,61 @@
 </p>
 <pre>
 <code class="language-julia hljs">example-daf-dataset-root-directory.daf.zarr/
-├─ zarr.json                     # root group (attributes.daf = [1, 0], consolidated_metadata)
-├─ scalars/
-│  ├─ zarr.json
-│  └─ version/
-│     ├─ zarr.json
-│     └─ c/0
-├─ axes/
-│  ├─ zarr.json
-│  ├─ cell/
-│  │  ├─ zarr.json
-│  │  └─ c/0
-│  └─ gene/
-│     ├─ zarr.json
-│     └─ c/0
-├─ vectors/
-│  ├─ zarr.json
-│  ├─ cell/
-│  │  ├─ zarr.json
-│  │  └─ batch/
-│  │     ├─ zarr.json
-│  │     └─ c/0
-│  └─ gene/
-│     ├─ zarr.json
-│     └─ is_marker/
-│        ├─ zarr.json
-│        └─ c/0
-└─ matrices/
-   ├─ zarr.json
-   ├─ cell/
-   │  ├─ zarr.json
-   │  └─ gene/
-   │     ├─ zarr.json
-   │     ├─ UMIs/                # sparse → sub-group with one array per component
-   │     │  ├─ zarr.json
-   │     │  ├─ colptr/
-   │     │  │  ├─ zarr.json
-   │     │  │  └─ c/0
-   │     │  ├─ rowval/
-   │     │  │  ├─ zarr.json
-   │     │  │  └─ c/0
-   │     │  └─ nzval/
-   │     │     ├─ zarr.json
-   │     │     └─ c/0
-   │     └─ fractions/           # dense, packed → single v3 sharded array
-   │        ├─ zarr.json
-   │        └─ c/0/0
-   └─ gene/
-      ├─ zarr.json
-      ├─ cell/
-      └─ gene/
+|-- zarr.json                     # root group (attributes.daf = [1, 0], consolidated_metadata)
+|-- scalars/
+|   |-- zarr.json
+|   `-- version/
+|       |-- zarr.json
+|       `-- c/0
+|-- axes/
+|   |-- zarr.json
+|   |-- cell/
+|   |   |-- zarr.json
+|   |   `-- c/0
+|   `-- gene/
+|       |-- zarr.json
+|       `-- c/0
+|-- vectors/
+|   |-- zarr.json
+|   |-- cell/
+|   |   |-- zarr.json
+|   |   `-- batch/
+|   |       |-- zarr.json
+|   |       `-- c/0
+|   `-- gene/
+|       |-- zarr.json
+|       `-- is_marker/
+|           |-- zarr.json
+|           `-- c/0
+`-- matrices/
+    |-- zarr.json
+    |-- cell/
+    |   |-- zarr.json
+    |   `-- gene/
+    |       |-- zarr.json
+    |       |-- UMIs/                # sparse, a sub-group with one array per component
+    |       |   |-- zarr.json
+    |       |   |-- colptr/
+    |       |   |   |-- zarr.json
+    |       |   |   `-- c/0
+    |       |   |-- rowval/
+    |       |   |   |-- zarr.json
+    |       |   |   `-- c/0
+    |       |   `-- nzval/
+    |       |       |-- zarr.json
+    |       |       `-- c/0
+    |       `-- fractions/           # dense, packed, a single v3 sharded array
+    |           |-- zarr.json
+    |           `-- c/0/0
+    `-- gene/
+        |-- zarr.json
+        |-- cell/
+        `-- gene/
 </code>
 </pre>
-<div class="admonition is-info" id="Note-a438d01be574d66">
+<div class="admonition is-info" id="Note-d27d537938cfaeec">
 <header class="admonition-header">Note
-<a class="admonition-anchor" href="#Note-a438d01be574d66" title="Permalink">
+<a class="admonition-anchor" href="#Note-d27d537938cfaeec" title="Permalink">
 </a>
 </header>
 <div class="admonition-body">
@@ -753,9 +753,9 @@
 <code>zarr.json
 </code> containing 
 <code>&quot;shape&quot;: [n_genes, n_cells]
-</code>. A client using a different Zarr implementation — most notably Python&#39;s 
+</code>. A client using a different Zarr implementation (most notably Python&#39;s 
 <code>zarr
-</code> package — reads this as a C-contiguous NumPy array of shape 
+</code> package) reads this as a C-contiguous NumPy array of shape 
 <code>(n_genes, n_cells)
 </code>, which is the 
 <strong>transpose
@@ -871,32 +871,32 @@
 <ul>
 <li>
 <code>something.daf.zarr
-</code> — a Zarr directory containing a single 
+</code> is a Zarr directory containing a single 
 <code>Daf
 </code> data set at its root.
 </li>
 <li>
 <code>something.daf.zarr.zip
-</code> — a Zarr ZIP archive containing a single 
+</code> is a Zarr ZIP archive containing a single 
 <code>Daf
 </code> data set at its root.
 </li>
 <li>
 <code>something.dafs.zarr.zip#/group
-</code> — a Zarr ZIP archive containing 
+</code> is a Zarr ZIP archive containing 
 <code>Daf
 </code> data sets in sub-groups, addressed by 
 <code>group
 </code>.
 </li>
 <li>
-<code>http://…
+<code>http://...
 </code> or 
-<code>https://…
-</code> — a URL pointing at a remote Zarr directory that contains a 
+<code>https://...
+</code> is a URL pointing at a remote Zarr directory that contains a 
 <code>Daf
 </code> data set, served over HTTP (e.g. via a static file server, 
-<code>HTTP.serve(store, path, …)
+<code>HTTP.serve(store, path, ...)
 </code>, or 
 <code>xpublish
 </code>). Only 
@@ -913,7 +913,7 @@
 <code>consolidated_metadata
 </code> field (the on-disk shape 
 <code>zarr-python
-</code> 3.x writes — see the module docstring), and the served content 
+</code> 3.x writes, see the module docstring), and the served content 
 <strong>must
 </strong> be stable for the lifetime of the open handle: per-chunk GETs happen lazily, so if the underlying data set is rewritten or relocated while the handle is open, subsequent reads may see inconsistent bytes.
 </li>
@@ -1062,9 +1062,9 @@
 <code>w+
 </code> to open a sub-daf for writing without truncation.
 </p>
-<div class="admonition is-info" id="Note-8b5a0c489fd8174f">
+<div class="admonition is-info" id="Note-41485ab5b273aea4">
 <header class="admonition-header">Note
-<a class="admonition-anchor" href="#Note-8b5a0c489fd8174f" title="Permalink">
+<a class="admonition-anchor" href="#Note-41485ab5b273aea4" title="Permalink">
 </a>
 </header>
 <div class="admonition-body">
@@ -1084,7 +1084,7 @@
 </code>
 </a> and a single 
 <code>data_lock
-</code>, so that concurrent calls serialize correctly and the archive is never mmap-ed twice. The first such open determines the store&#39;s writability: a later open of the same archive that requests write access will raise an error if the first open was read-only. Release the read-only handle first, or open the writable instance first. The directory backend does not share a store — each open creates its own independent 
+</code>, so that concurrent calls serialize correctly and the archive is never mmap-ed twice. The first such open determines the store&#39;s writability: a later open of the same archive that requests write access will raise an error if the first open was read-only. Release the read-only handle first, or open the writable instance first. The directory backend does not share a store. Each open creates its own independent 
 <code>DirectoryStore
 </code> over the same filesystem tree.
 </p>
@@ -1178,7 +1178,7 @@
 <code>filesize
 </code> bytes; subsequent 
 <code>ftruncate
-</code> + re-overlay calls extend the accessible portion as the archive grows. The physical file stays at its real size — only VA is reserved. Defaults to 128 GiB, leaving plenty of room for concurrent live stores on platforms with ~128 TiB of user VA (Apple Silicon). Set to a larger value before opening a 
+</code> + re-overlay calls extend the accessible portion as the archive grows. The physical file stays at its real size. Only VA is reserved. Defaults to 128 GiB, leaving plenty of room for concurrent live stores on platforms with ~128 TiB of user VA (Apple Silicon). Set to a larger value before opening a 
 <code>ZarrDaf
 </code> whose ZIP archive might grow past this bound. An append that would cross the bound fails with an explicit error pointing back here.
 </p>

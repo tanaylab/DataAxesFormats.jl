@@ -529,10 +529,6 @@
 </code>
 </a> functions.
 </p>
-<p>The constructor will automatically call 
-<code>unique_name
-</code> to try and make the names unique for improved error messages.
-</p>
 </div>
 </section>
 </details>
@@ -1200,7 +1196,7 @@
     format::FormatReader,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-    name::AbstractString;
+    name::AbstractString
 )::Bool
 </code>
 </pre>
@@ -1212,9 +1208,7 @@
 <code>columns_axis
 </code> in 
 <code>format
-</code>. If 
-<code>cache
-</code> also checks whether the matrix exists in the cache.
+</code>.
 </p>
 <p>This trusts that we have a read lock on the data set, and that the 
 <code>rows_axis
@@ -2284,21 +2278,23 @@ where {T &lt;: StorageReal, I &lt;: StorageInteger}
 <code>name
 </code> matrix property does not exist for them.
 </p>
-<div class="admonition is-info" id="Note-751dfab0043b0024">
+<div class="admonition is-info" id="Note-7d536c8b4f5beab3">
 <header class="admonition-header">Note
-<a class="admonition-anchor" href="#Note-751dfab0043b0024" title="Permalink">
+<a class="admonition-anchor" href="#Note-7d536c8b4f5beab3" title="Permalink">
 </a>
 </header>
 <div class="admonition-body">
-<p>The return type of this function is always a 
+<p>Unless packed, the return type of this function is a 
 <strong>functionally
-</strong> dense vector, that is, it will have 
+</strong> dense matrix, that is, it will have 
 <code>strides
 </code> of 
 <code>(1,nrows)
 </code>, so that elements are consecutive in memory. However it need not be an actual 
 <code>DenseMatrix
-</code> because of Julia&#39;s type system&#39;s limitations.
+</code> because of Julia&#39;s type system&#39;s limitations. A packed buffer may instead be a write-only matrix that accepts only whole-column writes (e.g., 
+<code>PackedDenseMatrix
+</code>).
 </p>
 </div>
 </div>

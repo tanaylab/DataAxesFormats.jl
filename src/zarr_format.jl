@@ -23,7 +23,7 @@ packed chunks live inside one dual-format shard file per property (see the packe
 same archive. On the ZIP backend the archive is append-only: properties cannot be deleted and axes cannot be reordered.
 For read access, any Zarr v2 ZIP archive that matches the internal structure described below is accepted (including ones
 produced by foreign tools such as Python's `zarr` package, even if the chunks are chunked and/or compressed, subject to
-`Zarr.jl`'s support for data types, filters, and compressors). Remote object stores (S3, GCS, …) are not supported.
+`Zarr.jl`'s support for data types, filters, and compressors). Remote object stores (S3, GCS, ...) are not supported.
 
 We use the following internal structure under some root Zarr group (which is **not** compatible with any specific
 existing Zarr-based convention such as [`OME-NGFF`](https://ngff.openmicroscopy.org/)):
@@ -71,31 +71,31 @@ existing Zarr-based convention such as [`OME-NGFF`](https://ngff.openmicroscopy.
     the chunk file on disk is a raw binary image that we can memory-map. Packed properties (`packed = true`,
     uncompressed size at or above
     [`DAF_PACKED_TARGET_CHUNK_KB`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB)) are stored as v3
-    sharded arrays (ZEP-0002) with one shard file per property — directory backend at `<name>/c/0[/0]`, ZIP backend
-    inside one archive entry per property — and chunked + compressed by the codec resolved from
+    sharded arrays (ZEP-0002) with one shard file per property (in the directory backend at `<name>/c/0[/0]`, in the
+    ZIP backend inside one archive entry per property), chunked and compressed by the codec resolved from
     [`DAF_PACKED_COMPRESSION`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_COMPRESSION). Both encodings coexist
     within a single `Daf` data set without a version bump (`[1,0]` covers both).
 
     Daf-written packed shards carry a `daf_packed_format` attribute on each sharded `ZArray`. Its value drives the
     dispatch in [`zarr_convert`](@ref DataAxesFormats.ZarrConvert) (hard-link vs. re-encode) and in the read paths:
 
-      + `"indexed+zipped"` — produced by this package's writer: the shard bytes are simultaneously a valid Zarr v3
+      + `"indexed+zipped"` is produced by this package's writer. The shard bytes are simultaneously a valid Zarr v3
         sharded array (with a shard index at offset 0) and a valid ZIP archive (with a central directory at the tail).
         The same shard bytes can hard-link between `ZarrDaf` and `FilesDaf` directories, and `ZipDaf` / `FilesDaf` /
         `HttpDaf` read them via the ZIP central directory while `ZarrDaf` reads them via the Zarr shard index.
-      + attribute absent (or any other value) — produced by a foreign Zarr writer: the shard has only the index, no
-        ZIP framing. `ZarrDaf` still reads via the index; conversion to `FilesDaf` falls back to
+      + An absent attribute (or any other value) means a foreign Zarr writer produced the shard. It has only the index,
+        with no ZIP framing. `ZarrDaf` still reads via the index; conversion to `FilesDaf` falls back to
         `rewrite_index_only_as_dual_format_shard`.
 
-  - The root group's `zarr.json` carries a `consolidated_metadata` field — an inline index of every per-node
+  - The root group's `zarr.json` carries a `consolidated_metadata` field. This is an inline index of every per-node
     `zarr.json` under the root, so an open / HTTP-served reader does not have to issue one GET per node. Its
     content is bijective with the consolidated metadata that
     [`FilesDaf`](@ref DataAxesFormats.FilesFormat.FilesDaf) writes in its `metadata.json` (see the `FilesDaf`
     documentation for the formal mapping; [`zarr_to_files`](@ref DataAxesFormats.ZarrConvert.zarr_to_files) and
     [`files_to_zarr`](@ref DataAxesFormats.ZarrConvert.files_to_zarr) translate between them).
     The on-disk shape is the one `zarr-python` 3.x writes, which informally tracks
-    [zarr-specs PR #309](https://github.com/zarr-developers/zarr-specs/pull/309) (still open as of writing,
-    so the spec PR is **not** the authoritative reference — `zarr-python`'s `ConsolidatedMetadata` class is). The
+    [zarr-specs PR #309](https://github.com/zarr-developers/zarr-specs/pull/309) (still open as of writing).
+    So the authoritative reference is `zarr-python`'s `ConsolidatedMetadata` class, **not** the spec PR. The
     field lives at the top level of the root group's `zarr.json`, sibling to `attributes`:
 
     ```json
@@ -115,7 +115,7 @@ existing Zarr-based convention such as [`OME-NGFF`](https://ngff.openmicroscopy.
     ```
 
     where `<relative_path>` is each node's path relative to the root group (no leading slash, no trailing
-    `/zarr.json`) and the value is the verbatim parsed content of that node's `zarr.json` — i.e. the same
+    `/zarr.json`) and the value is the verbatim parsed content of that node's `zarr.json`, that is, the same
     `MetadataV3` that the per-node file holds, including its own `attributes`. `kind` is always `"inline"`;
     `must_understand` is always `false`. Order of keys inside `metadata` is not significant for interop;
     `zarr-python`'s writer happens to sort by (depth, casefolded NFKC name) but its reader does not require it.
@@ -127,68 +127,68 @@ existing Zarr-based convention such as [`OME-NGFF`](https://ngff.openmicroscopy.
     swallow-on-read-only-frozen-filesystem semantics as `FilesDaf`'s `metadata.json`.
 
 Example Zarr v3 directory structure (every group and every array has its own `zarr.json`; an array's chunk data lives
-under its `c/` directory — `c/0` for a 1D array, `c/0/0` for a 2D array; the root group's `zarr.json` holds the `daf`
+under its `c/` directory (`c/0` for a 1D array, `c/0/0` for a 2D array); the root group's `zarr.json` holds the `daf`
 attribute and the consolidated metadata):
 
     example-daf-dataset-root-directory.daf.zarr/
-    ├─ zarr.json                     # root group (attributes.daf = [1, 0], consolidated_metadata)
-    ├─ scalars/
-    │  ├─ zarr.json
-    │  └─ version/
-    │     ├─ zarr.json
-    │     └─ c/0
-    ├─ axes/
-    │  ├─ zarr.json
-    │  ├─ cell/
-    │  │  ├─ zarr.json
-    │  │  └─ c/0
-    │  └─ gene/
-    │     ├─ zarr.json
-    │     └─ c/0
-    ├─ vectors/
-    │  ├─ zarr.json
-    │  ├─ cell/
-    │  │  ├─ zarr.json
-    │  │  └─ batch/
-    │  │     ├─ zarr.json
-    │  │     └─ c/0
-    │  └─ gene/
-    │     ├─ zarr.json
-    │     └─ is_marker/
-    │        ├─ zarr.json
-    │        └─ c/0
-    └─ matrices/
-       ├─ zarr.json
-       ├─ cell/
-       │  ├─ zarr.json
-       │  └─ gene/
-       │     ├─ zarr.json
-       │     ├─ UMIs/                # sparse → sub-group with one array per component
-       │     │  ├─ zarr.json
-       │     │  ├─ colptr/
-       │     │  │  ├─ zarr.json
-       │     │  │  └─ c/0
-       │     │  ├─ rowval/
-       │     │  │  ├─ zarr.json
-       │     │  │  └─ c/0
-       │     │  └─ nzval/
-       │     │     ├─ zarr.json
-       │     │     └─ c/0
-       │     └─ fractions/           # dense, packed → single v3 sharded array
-       │        ├─ zarr.json
-       │        └─ c/0/0
-       └─ gene/
-          ├─ zarr.json
-          ├─ cell/
-          └─ gene/
+    |-- zarr.json                     # root group (attributes.daf = [1, 0], consolidated_metadata)
+    |-- scalars/
+    |   |-- zarr.json
+    |   `-- version/
+    |       |-- zarr.json
+    |       `-- c/0
+    |-- axes/
+    |   |-- zarr.json
+    |   |-- cell/
+    |   |   |-- zarr.json
+    |   |   `-- c/0
+    |   `-- gene/
+    |       |-- zarr.json
+    |       `-- c/0
+    |-- vectors/
+    |   |-- zarr.json
+    |   |-- cell/
+    |   |   |-- zarr.json
+    |   |   `-- batch/
+    |   |       |-- zarr.json
+    |   |       `-- c/0
+    |   `-- gene/
+    |       |-- zarr.json
+    |       `-- is_marker/
+    |           |-- zarr.json
+    |           `-- c/0
+    `-- matrices/
+        |-- zarr.json
+        |-- cell/
+        |   |-- zarr.json
+        |   `-- gene/
+        |       |-- zarr.json
+        |       |-- UMIs/                # sparse, a sub-group with one array per component
+        |       |   |-- zarr.json
+        |       |   |-- colptr/
+        |       |   |   |-- zarr.json
+        |       |   |   `-- c/0
+        |       |   |-- rowval/
+        |       |   |   |-- zarr.json
+        |       |   |   `-- c/0
+        |       |   `-- nzval/
+        |       |       |-- zarr.json
+        |       |       `-- c/0
+        |       `-- fractions/           # dense, packed, a single v3 sharded array
+        |           |-- zarr.json
+        |           `-- c/0/0
+        `-- gene/
+            |-- zarr.json
+            |-- cell/
+            `-- gene/
 
 !!! note
 
     `Zarr.jl` maps Julia's column-major arrays onto Zarr v3's row-major model by listing the `zarr.json` `shape` in the
     reverse of the `Daf` (Julia) matrix shape, so the raw chunk bytes match Julia's native column-major layout. A `Daf`
     matrix whose `(rows_axis, columns_axis)` are `(cell, gene)` (a Julia `(n_cells, n_genes)` matrix) is therefore
-    written with `zarr.json` containing `"shape": [n_genes, n_cells]`. A client using a different Zarr implementation —
-    most notably Python's `zarr` package — reads this as a C-contiguous NumPy array of shape `(n_genes, n_cells)`, which
+    written with `zarr.json` containing `"shape": [n_genes, n_cells]`. A client using a different Zarr implementation
+    (most notably Python's `zarr` package) reads this as a C-contiguous NumPy array of shape `(n_genes, n_cells)`, which
     is the **transpose** of the `Daf` (Julia) view. The bytes on disk are identical; only the shape labels are swapped.
     To obtain the `Daf`-canonical `(cell, gene)` orientation in Python, apply `.T` (a zero-copy view) to the loaded
     array. This affects only dense matrices (the `colptr`/`rowval`/`nzval` child arrays of sparse matrices are 1D
@@ -286,7 +286,7 @@ const AXES = "axes"
 const VECTORS = "vectors"
 const MATRICES = "matrices"
 
-# Build a v3 numeric ZArray under `group` at `name` with the given shape, inner-chunk shape, and bytes→bytes
+# Build a v3 numeric ZArray under `group` at `name` with the given shape, inner-chunk shape, and bytes-to-bytes
 # codec chain (empty for the single-chunk uncompressed encoding). Bypasses `Zarr.zcreate` so the metadata is
 # the only write per-array (Zarr.jl 0.10's `zcreate` always calls `writeattrs` after `writemetadata`, which
 # read-modify-writes `zarr.json` and is rejected by append-only stores like `MmapZipStore`).
@@ -356,9 +356,9 @@ end
 
 # Build a v3 ZArray under `group` at `name` as a single-shard sharded array per ZEP-0002: the outer chunk
 # shape equals the array shape (one shard covers the whole array), the inner chunks have shape `inner_chunks`,
-# and `bytes_bytes_codecs` is the bytes→bytes chain applied per inner chunk (compression, etc.). The shard's
-# index lives at the tail (`index_location = :end`) and is protected by CRC32c. For numeric `T` the inner
-# pipeline's array→bytes step is `BytesCodec`; for `T <: AbstractString` it's `VLenUTF8V3Codec`. Dispatch is
+# and `bytes_bytes_codecs` is the bytes-to-bytes chain applied per inner chunk (compression, etc.). The shard's
+# index lives at the head (`index_location = :start`) and is protected by CRC32c. For numeric `T` the inner
+# pipeline's array-to-bytes step is `BytesCodec`; for `T <: AbstractString` it's `VLenUTF8V3Codec`. Dispatch is
 # centralized in [`build_shard_metadata`](@ref).
 function sharded_zcreate(
     ::Type{T},
@@ -392,8 +392,8 @@ The virtual address reservation size used for writable [`MmapZipStore`](@ref
 DataAxesFormats.MmapZipStores.MmapZipStore) opens of a [`ZarrDaf`](@ref) (modes `r+`, `w+`, `w`).
 Each such open reserves this much virtual address space via a single anonymous `PROT_NONE` mapping
 and overlays the real file onto its first `filesize` bytes; subsequent `ftruncate` + re-overlay
-calls extend the accessible portion as the archive grows. The physical file stays at its real size
-— only VA is reserved. Defaults to 128 GiB, leaving plenty of room for concurrent live stores on
+calls extend the accessible portion as the archive grows. The physical file stays at its real size.
+Only VA is reserved. Defaults to 128 GiB, leaving plenty of room for concurrent live stores on
 platforms with ~128 TiB of user VA (Apple Silicon). Set to a larger value before opening a
 `ZarrDaf` whose ZIP archive might grow past this bound. An append that would cross the bound fails
 with an explicit error pointing back here.
@@ -412,14 +412,14 @@ Storage in a Zarr directory tree, Zarr ZIP archive, or remote HTTP(S) Zarr group
 
 The `path` is a filesystem path that follows one of these conventions:
 
-  - `something.daf.zarr` — a Zarr directory containing a single `Daf` data set at its root.
-  - `something.daf.zarr.zip` — a Zarr ZIP archive containing a single `Daf` data set at its root.
-  - `something.dafs.zarr.zip#/group` — a Zarr ZIP archive containing `Daf` data sets in sub-groups, addressed by
+  - `something.daf.zarr` is a Zarr directory containing a single `Daf` data set at its root.
+  - `something.daf.zarr.zip` is a Zarr ZIP archive containing a single `Daf` data set at its root.
+  - `something.dafs.zarr.zip#/group` is a Zarr ZIP archive containing `Daf` data sets in sub-groups, addressed by
     `group`.
-  - `http://…` or `https://…` — a URL pointing at a remote Zarr directory that contains a `Daf` data set, served over
-    HTTP (e.g. via a static file server, `HTTP.serve(store, path, …)`, or `xpublish`). Only `mode = "r"` is supported;
-    the HTTP backend is strictly read-only and returns a [`DafReadOnly`](@ref). The remote root `zarr.json` **must**
-    carry an inline `consolidated_metadata` field (the on-disk shape `zarr-python` 3.x writes — see the module
+  - `http://...` or `https://...` is a URL pointing at a remote Zarr directory that contains a `Daf` data set, served
+    over HTTP (e.g. via a static file server, `HTTP.serve(store, path, ...)`, or `xpublish`). Only `mode = "r"` is
+    supported; the HTTP backend is strictly read-only and returns a [`DafReadOnly`](@ref). The remote root `zarr.json`
+    **must** carry an inline `consolidated_metadata` field (the on-disk shape `zarr-python` 3.x writes, see the module
     docstring), and the served content **must** be stable for the lifetime of the open handle: per-chunk GETs
     happen lazily, so if the underlying data set is rewritten or relocated while the handle is open, subsequent
     reads may see inconsistent bytes.
@@ -461,7 +461,7 @@ error; use `r+` or `w+` to open a sub-daf for writing without truncation.
     `data_lock`, so that concurrent calls serialize correctly and the archive is never mmap-ed twice. The first such
     open determines the store's writability: a later open of the same archive that requests write access will raise
     an error if the first open was read-only. Release the read-only handle first, or open the writable instance first.
-    The directory backend does not share a store — each open creates its own independent `DirectoryStore` over the
+    The directory backend does not share a store. Each open creates its own independent `DirectoryStore` over the
     same filesystem tree.
 
 !!! note
@@ -490,7 +490,7 @@ mutable struct ZarrDaf <: DafWriter
     mode::AbstractString
     path::AbstractString
     # Cached serialized form of `consolidated_metadata.metadata` (the inner `{<relative_path>: <full v3 metadata
-    # blob>}` dict — see the module docstring). Mutated by `register_consolidated_metadata!` (byte-surgery append on
+    # blob>}` dict, see the module docstring). Mutated by `register_consolidated_node!` (byte-surgery append on
     # `set!`) and `refresh_consolidated_metadata!` (full rebuild on `delete!` / reorder). Always a valid JSON object
     # literal whose last byte is `}` so the byte-surgery insertion can locate the splice point in O(1). Empty for
     # backends that do not maintain consolidated metadata (`MmapZipStore`, `DictStore`).
@@ -683,9 +683,9 @@ function ZarrDaf(; name::Maybe{AbstractString} = nothing, packed::Bool = false):
 end
 
 # Parse the user-facing `path` into `(container_path, group_path, is_zip)`. Three valid forms:
-#   foo.daf.zarr              → (foo.daf.zarr,      nothing, false)  # directory
-#   foo.daf.zarr.zip          → (foo.daf.zarr.zip,  nothing, true)   # singular ZIP, no group
-#   foo.dafs.zarr.zip#/group  → (foo.dafs.zarr.zip, "group", true)   # plural ZIP, group required
+#   foo.daf.zarr              -> (foo.daf.zarr,      nothing, false)  # directory
+#   foo.daf.zarr.zip          -> (foo.daf.zarr.zip,  nothing, true)   # singular ZIP, no group
+#   foo.dafs.zarr.zip#/group  -> (foo.dafs.zarr.zip, "group", true)   # plural ZIP, group required
 # The two ZIP forms are recognized by `parse_zip_archive_path`, which also rejects the
 # cardinality near-misses with explicit errors: a `#/group` fragment on a `.daf.zarr.zip`
 # path, and a bare `.dafs.zarr.zip` path with no `#/group`. Only the directory form
@@ -768,7 +768,7 @@ end
 
 # Build a fresh `Daf` root group: a v3 Zarr group at `path` in `store` whose `daf` attribute marks it as
 # Daf-formatted, plus the four required sub-groups. The `daf` attribute is set at group-creation time so
-# the entire root metadata lands in a single store write — required for append-only stores like
+# the entire root metadata lands in a single store write. This is required for append-only stores like
 # `MmapZipStore`, which reject overwrites of the just-written `zarr.json`.
 function create_fresh_daf_group(store::Zarr.AbstractStore, path::AbstractString)::ZGroup
     attrs = Dict{String, Any}(DAF_KEY => [Int(MAJOR_VERSION), Int(MINOR_VERSION)])
@@ -900,8 +900,8 @@ function single_chunk_matrix_suffix(array::ZArray)::String
     return Zarr.citostring(array.metadata.chunk_key_encoding, CartesianIndex(1, 1))
 end
 
-# Create a Zarr array for a dense property. Falls back to a single-chunk uncompressed encoding when `chunks_for`
-# returns `nothing` or `T` is non-bits (e.g. `String`); otherwise applies the codec from `DAF_PACKED_COMPRESSION` /
+# Create a Zarr array for a dense property, numeric or `String`. Falls back to a single-chunk uncompressed encoding when
+# `chunks_for` returns `nothing`; otherwise applies the codec from `DAF_PACKED_COMPRESSION` /
 # `DAF_PACKED_COMPRESSION_LEVEL`. Callers fill data into the returned `ZArray` afterward.
 function dense_zcreate(
     ::Type{T},
@@ -1122,8 +1122,8 @@ end
 
 # Register every node in a freshly-written subtree rooted at `prefix` (a `ZGroup` whose ancestors already exist in the
 # cache). Used by sparse property writes (sub-group + `nzind`/`nzval` sub-arrays) and `add_axis` (one new group per
-# axis, recursive into the matrices cross-product). Cache-only — caller invokes [`flush_consolidated_metadata!`](@ref)
-# once at the end.
+# axis, recursive into the matrices cross-product). This only updates the cache. The caller invokes
+# [`flush_consolidated_metadata!`](@ref) once at the end.
 function register_consolidated_subtree!(daf::ZarrDaf, prefix::AbstractString, group::ZGroup)::Nothing
     storage = daf.root.storage
     if !(storage isa Zarr.DirectoryStore)
@@ -1152,7 +1152,7 @@ function flush_consolidated_metadata!(daf::ZarrDaf)::Nothing
 end
 
 # Walk the in-memory ZGroup tree and emit a JSON object literal mapping each child node's relative path to its full
-# v3 metadata blob — the on-disk shape that `zarr-python`'s `ConsolidatedMetadata.from_dict` expects under
+# v3 metadata blob. This is the on-disk shape that `zarr-python`'s `ConsolidatedMetadata.from_dict` expects under
 # `consolidated_metadata.metadata`. Group entries carry `{"zarr_format":3,"node_type":"group","attributes":<...>}`;
 # array entries serialize the underlying `Zarr.MetadataV3` directly (which `JSON.print` already encodes as the
 # canonical v3 array zarr.json shape). Sort order is not required for interop; we visit in `pairs(...)` order.
@@ -1232,11 +1232,11 @@ function write_root_zarr_json!(daf::ZarrDaf)::Nothing
 end
 
 # Lazy bootstrap of inline consolidated metadata on every `ZarrDaf` open, mirroring `FilesFormat.ensure_metadata_json!`.
-# Only the `DirectoryStore` backend has a root `zarr.json` that we rewrite — the ZIP backend's central directory plays
-# the same enumeration role, and `DictStore` lives in memory — so this is a no-op for every other backend. Always
+# Only the `DirectoryStore` backend has a root `zarr.json` that we rewrite. The ZIP backend's central directory plays
+# the same enumeration role, and `DictStore` lives in memory, so this is a no-op for every other backend. Always
 # populates `daf.consolidated_metadata_bytes` from the in-memory ZGroup tree so the byte-surgery `register_*` helpers
 # observe the correct prior state on the first `set!`. Only writes the on-disk root `zarr.json` if the existing file
-# lacks a structurally valid `consolidated_metadata.metadata` field — read-only opens of a directory whose field is
+# lacks a structurally valid `consolidated_metadata.metadata` field, so read-only opens of a directory whose field is
 # already present do not mutate the filesystem. If the existing field is missing or torn (e.g. a crashed write or a
 # `zip -r`-bundled directory unzipped fresh), the rebuild is best-effort: it fails silently for read-only mode (so a
 # frozen filesystem still opens) and rethrows for writable mode.
@@ -1367,8 +1367,8 @@ function single_chunk_suffix(array::ZArray{T, N})::String where {T, N}
     end
 end
 
-# Wrap a flat single-chunk uncompressed `Zarr.HTTPStore`-backed array in an `StripedVector` —
-# same machinery `HttpDaf` uses for its flat striped path. Returns `nothing` when the property is below the
+# Wrap a flat single-chunk uncompressed `Zarr.HTTPStore`-backed array in a `StripedVector`, the same machinery
+# `HttpDaf` uses for its flat striped path. Returns `nothing` when the property is below the
 # chunk-byte threshold (the caller falls through to [`zarr_chunked_array`](@ref)).
 function try_http_striped_vector(array::ZArray{T})::Maybe{AbstractVector{T}} where {T}
     n_elements = length(array)
@@ -1451,8 +1451,8 @@ end
 # Whether `array_as_vector` / `array_as_matrix` would return a wrapper that defers reads (chunked / packed-Range /
 # striped-Range) versus an eagerly readable view (mmap or whole-property GET). Used by the sparse matrix read path to
 # decide between `LazySparseMatrix` and the concrete `SparseMatrixCSC` construction. The cases (is_packed, mmap, HTTP,
-# on-disk-chunked-non-packed) are mutually exclusive — a v3 sharded array is never mmap-eligible, an `HTTPStore`-backed
-# array is never mmap-eligible, etc. — so check order is purely cost-driven (cheapest predicate first).
+# on-disk-chunked-non-packed) are mutually exclusive (a v3 sharded array is never mmap-eligible, an `HTTPStore`-backed
+# array is never mmap-eligible, etc.), so check order is purely cost-driven (cheapest predicate first).
 function is_lazy_source(array::ZArray{T})::Bool where {T}
     if isempty(array)
         return false
@@ -2450,7 +2450,7 @@ function property_matrix(
     is_nzval_packed = nzval_array !== nothing && is_lazy_source(nzval_array)
     if is_rowval_packed || is_nzval_packed
         # `colptr` is always materialised at read time even when it lives on disk in packed form: it is small
-        # (`sizeof(eltype(colptr)) × (n_columns + 1)` bytes) and slicing needs random access to it.
+        # (`sizeof(eltype(colptr)) * (n_columns + 1)` bytes) and slicing needs random access to it.
         colptr_vector, _ = array_as_materialized_vector(daf, colptr_array)
         rowval_source, _ = array_as_vector(daf, rowval_array)
         nzval_source = if nzval_array === nothing

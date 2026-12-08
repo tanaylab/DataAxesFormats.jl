@@ -266,8 +266,6 @@ end
 
 Internal data we need to keep in any concrete [`FormatReader`](@ref). This has to be available as a `.internal` data
 member of the concrete format. This enables all the high-level [`DafReader`](@ref) and [`DafWriter`](@ref) functions.
-
-The constructor will automatically call `unique_name` to try and make the names unique for improved error messages.
 """
 struct Internal
     cache::Dict{CacheKey, CacheEntry}
@@ -705,11 +703,11 @@ function format_vector_metadata end
         format::FormatReader,
         rows_axis::AbstractString,
         columns_axis::AbstractString,
-        name::AbstractString;
+        name::AbstractString
     )::Bool
 
 Implement checking whether a matrix property with some `name` exists for the `rows_axis` and the `columns_axis` in
-`format`. If `cache` also checks whether the matrix exists in the cache.
+`format`.
 
 This trusts that we have a read lock on the data set, and that the `rows_axis` and the `columns_axis` exist in `format`.
 """
@@ -759,9 +757,10 @@ This trusts we have a write lock on the data set, that the `rows_axis` and `colu
 
 !!! note
 
-    The return type of this function is always a **functionally** dense vector, that is, it will have `strides` of
-    `(1,nrows)`, so that elements are consecutive in memory. However it need not be an actual `DenseMatrix` because of
-    Julia's type system's limitations.
+    Unless packed, the return type of this function is a **functionally** dense matrix, that is, it will have
+    `strides` of `(1,nrows)`, so that elements are consecutive in memory. However it need not be an actual
+    `DenseMatrix` because of Julia's type system's limitations. A packed buffer may instead be a write-only matrix that
+    accepts only whole-column writes (e.g., `PackedDenseMatrix`).
 """
 function format_get_empty_dense_matrix! end
 
@@ -1570,8 +1569,8 @@ function put_cached_dependency_key!(format::FormatReader, cache_key::CacheKey, d
 end
 
 # Whether a storage array read from a format is lazy: it reads its data from storage on demand. A lazy array must be
-# told when its property is modified, so it won't mix old cached data with the new storage. The formats that return lazy
-# arrays add methods to this, to `invalidate_lazy_array!` and to `purge_lazy_array!`.
+# told when its property is modified, so it won't mix old cached data with the new storage. Each lazy array type adds
+# methods to this, to `invalidate_lazy_array!` and to `purge_lazy_array!`.
 function is_lazy_array(::AbstractArray)::Bool
     return false
 end
@@ -1585,6 +1584,7 @@ function purge_lazy_array! end
 # Remember a lazy storage array read for a cache key, so `invalidate_cached!` of that key invalidates it, even after
 # `empty_cache!` dropped it from the cache. Must be called under the cache write lock.
 function register_lazy_array!(format::FormatReader, cache_key::CacheKey, array::AbstractArray)::Nothing
+    @assert has_write_lock(format.internal.cache_lock)
     if is_lazy_array(array)
         weak_references = get!(Vector{WeakRef}, format.internal.lazy_arrays_of_cache_keys, cache_key)
         filter!(weak_reference -> weak_reference.value !== nothing, weak_references)
@@ -1769,6 +1769,7 @@ end
 
 # Increment the version counter of a cache key. Must be called under the cache write lock.
 function increment_version_counter!(format::FormatReader, cache_key::CacheKey)::Nothing
+    @assert has_write_lock(format.internal.cache_lock)
     format.internal.version_counters[cache_key] = get(format.internal.version_counters, cache_key, UInt32(0)) + 1
     return nothing
 end

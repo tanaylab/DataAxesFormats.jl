@@ -34,7 +34,7 @@ format is more opaque - one can't really access it other than through a Zarr lib
 We use multiple files to store `Daf` data, under some root directory, as follows:
 
   - The directory will contain 4 sub-directories: `scalars`, `axes`, `vectors`, and `matrices`, and two files at the
-    root: `daf.json` (always) and `metadata.json` (a consolidated index, regenerated on demand — see below).
+    root: `daf.json` (always) and `metadata.json` (a consolidated index, regenerated on demand, see below).
 
   - The `daf.json` signifies that the directory contains `Daf` data. In this file, there should be a mapping with a
     `version` key whose value is an array of two integers. The first is the major version number and the second is the
@@ -121,10 +121,10 @@ We use multiple files to store `Daf` data, under some root directory, as follows
 
   - Packed (chunked + compressed) properties carry an extra `"packed_format"` key in their JSON descriptor:
 
-      + `"indexed+zipped"` — produced by this package's writer. The `.zip` payload is a dual-format shard: it is
+      + `"indexed+zipped"` is produced by this package's writer. The `.zip` payload is a dual-format shard: it is
         simultaneously a valid ZIP archive (central directory at the tail) and a valid Zarr v3 sharded array (shard
         index at offset 0), so the very same bytes are readable both ways.
-      + `"zipped"` — a ZIP archive of inner chunks with no leading shard index (e.g. written by a tool that only
+      + `"zipped"` is a ZIP archive of inner chunks with no leading shard index (e.g. written by a tool that only
         produced the ZIP framing).
 
     `FilesDaf` reads packed properties through the ZIP central directory in both cases. We require the central
@@ -155,33 +155,33 @@ We use multiple files to store `Daf` data, under some root directory, as follows
 Example directory structure:
 
     example-daf-dataset-root-directory/
-    ├─ daf.json
-    ├─ metadata.json
-    ├─ scalars/
-    │  └─ version.json
-    ├─ axes/
-    │  ├─ cell.txt
-    │  └─ gene.txt
-    ├─ vectors/
-    │  ├─ cell/
-    │  │  ├─ batch.json
-    │  │  └─ batch.txt
-    │  └─ gene/
-    │     ├─ is_marker.json
-    │     └─ is_marker.data
-    └─ matrices/
-       ├─ cell/
-       │  ├─ cell/
-       │  └─ gene/
-       │     ├─ UMIs.json            # sparse, flat components
-       │     ├─ UMIs.colptr
-       │     ├─ UMIs.rowval
-       │     ├─ UMIs.nzval
-       │     ├─ fractions.json       # dense, packed
-       │     └─ fractions.zip
-       └─ gene/
-          ├─ cell/
-          └─ gene/
+    |-- daf.json
+    |-- metadata.json
+    |-- scalars/
+    |   `-- version.json
+    |-- axes/
+    |   |-- cell.txt
+    |   `-- gene.txt
+    |-- vectors/
+    |   |-- cell/
+    |   |   |-- batch.json
+    |   |   `-- batch.txt
+    |   `-- gene/
+    |       |-- is_marker.json
+    |       `-- is_marker.data
+    `-- matrices/
+        |-- cell/
+        |   |-- cell/
+        |   `-- gene/
+        |       |-- UMIs.json            # sparse, flat components
+        |       |-- UMIs.colptr
+        |       |-- UMIs.rowval
+        |       |-- UMIs.nzval
+        |       |-- fractions.json       # dense, packed
+        |       `-- fractions.zip
+        `-- gene/
+            |-- cell/
+            `-- gene/
 
 !!! note
 
@@ -317,7 +317,7 @@ MINOR_VERSION::UInt8 = 2
 
 Storage in disk files in some directory.
 
-By convention the root directory name carries the `.daf` suffix (e.g. `cells.daf/`), but this isn't enforced — any
+By convention the root directory name carries the `.daf` suffix (e.g. `cells.daf/`), but this isn't enforced. Any
 directory containing a `daf.json` is a valid `FilesDaf`. The matching single-file ZIP form lives under
 [`ZipDaf`](@ref DataAxesFormats.ZipFormat.ZipDaf), with the `.daf.zip` and `.dafs.zip#/group` path conventions.
 
@@ -1042,7 +1042,7 @@ function Formats.format_get_matrix(
         @assert ind_type !== nothing
 
         # `colptr` is always materialised at read time even if it lives on disk in packed form: it is small
-        # (`sizeof(ind_type) × (n_columns + 1)` bytes) and slicing needs random access to it.
+        # (`sizeof(ind_type) * (n_columns + 1)` bytes) and slicing needs random access to it.
         colptr_vector, _, colptr_cache =
             packed_format_open_sparse_component_eager(files, base_key, "colptr", ind_type, json, ncols + 1)
         cache_group = max(cache_group, colptr_cache)
@@ -1453,7 +1453,7 @@ function metadata_json_descriptor(base_path::AbstractString, sidecar::AbstractDi
 end
 
 # Ensure `metadata.json` exists and parses; rebuild if missing or torn. Any error in read-only mode is silently
-# swallowed so a FilesDaf on a read-only filesystem still opens cleanly — HTTP serving from such a directory then
+# swallowed so a FilesDaf on a read-only filesystem still opens cleanly. HTTP serving from such a directory then
 # requires one open on a writable filesystem to seed the sidecar.
 function ensure_metadata_json!(files::FilesDaf)::Nothing
     metadata_path = "$(files.path)/$(METADATA_JSON)"
@@ -1463,7 +1463,7 @@ function ensure_metadata_json!(files::FilesDaf)::Nothing
             JSON.parsefile(metadata_path)
             is_parseable = true
         catch  # ONLY SEEMS UNTESTED
-            # Torn write or corruption — fall through to rebuild.
+            # A torn write or corruption falls through to the rebuild.
         end
         if is_parseable
             return nothing

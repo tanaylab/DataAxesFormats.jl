@@ -499,7 +499,7 @@
 </summary>
 <section>
 <div>
-<p>The target uncompressed size in kilobytes for a single chunk (page) of a packed property. Doubles as the threshold below which a property is stored or fetched flat instead of being chunked. Properties whose uncompressed size is below this value get the flat (mmap-friendly single-chunk uncompressed) on-disk path on every backend regardless of 
+<p>The target uncompressed size in kilobytes for a single chunk (page) of a packed property. Doubles as the threshold below which a property is stored or fetched flat instead of being chunked. Properties whose uncompressed column (or whole vector) is below this value get the flat (mmap-friendly single-chunk uncompressed) on-disk path on every backend regardless of 
 <code>packed=true
 </code>. (The HTTP backend uses the same threshold to gate stripe-synthesized fetches versus single-
 <code>GET
@@ -1063,11 +1063,11 @@
 <code>suffix_byte_fetcher
 </code> abstract over the source (HTTP range GETs, an mmap of a local file, the in-memory bytes of an outer-ZIP entry).
 </p>
-<p>The EOCD region (a fixed-size tail block) is fetched once on first read to learn the CD&#39;s absolute offset; each chunk&#39;s CD entry is then random-accessed by 
-<code>cd_offset + (chunk_index - 1) * cd_entry_size
+<p>On first read, the EOCD region (a fixed-size tail block) is fetched to learn the CD&#39;s absolute offset, and then the whole CD is fetched in one read. Each chunk&#39;s CD entry is located in it at 
+<code>(chunk_index - 1) * cd_entry_size
 </code> (fixed-size entries, see 
 <code>inner_chunk_name_bytes
-</code>) and parsed on demand. No code walks the whole CD. Per-chunk reads coalesce adjacent byte ranges and decode through 
+</code>) and parsed on demand, so no code walks the CD. Per-chunk reads coalesce adjacent byte ranges and decode through 
 <code>decode_zip_entry!
 </code>.
 </p>

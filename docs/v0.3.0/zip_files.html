@@ -333,7 +333,7 @@
 </p>
 <p>The encoding is the 
 <code>FilesDaf
-</code> encoding — every entry name inside the archive is the relative path of the matching 
+</code> encoding. Every entry name inside the archive is the relative path of the matching 
 <code>FilesDaf
 </code> file (
 <code>daf.json
@@ -362,7 +362,7 @@
 <a href="http_format.html#DataAxesFormats.HttpFormat.HttpDaf">
 <code>HttpDaf
 </code>
-</a> enumeration — it is rebuilt automatically by 
+</a> enumeration. It is rebuilt automatically by 
 <code>FilesDaf.ensure_metadata_json!
 </code> on the first local open on a writable filesystem (of each separate files repository, if there is more than one).
 </li>
@@ -374,7 +374,7 @@
 <code>ZipDaf
 </code>. Since the source directory may hold a (possible stale, ignored) 
 <code>metadata.json
-</code>, that entry can get bundled inside the archive too — 
+</code>, that entry can get bundled inside the archive too. 
 <code>ZipDaf
 </code> strips it from the central directory on every writable open to ensure stale metadata is not retained. After unzipping such a stripped archive, the next writable 
 <code>FilesDaf
@@ -410,13 +410,13 @@
 <ul>
 <li>
 <code>something.daf.zip
-</code> — single Daf at the archive root. A 
+</code> is a single Daf at the archive root. A 
 <code>#/group
 </code> fragment in this form is rejected.
 </li>
 <li>
 <code>something.dafs.zip#/group
-</code> — a multi-Daf archive holding several 
+</code> is a multi-Daf archive holding several 
 <code>Daf
 </code> data sets under sub-paths; 
 <code>group
@@ -454,7 +454,7 @@ matrices/cell/gene/fractions.zip
 <em>entry
 </em> per property (or 
 <code>&lt;name&gt;.&lt;component&gt;.zip
-</code> per packed sparse component) — a nested ZIP archive of the inner chunks. 
+</code> per packed sparse component). Each is a nested ZIP archive of the inner chunks. 
 <code>ZipDaf
 </code> reads the inner chunks through that shard&#39;s own central directory, the same code path as 
 <a href="files_format.html#DataAxesFormats.FilesFormat.FilesDaf">
@@ -662,7 +662,7 @@ matrices/cell/gene/fractions.zip
 <code>filesize
 </code> bytes; subsequent 
 <code>ftruncate
-</code> + re-overlay calls extend the accessible portion as the archive grows. The physical file stays at its real size — only VA is reserved. Defaults to 128 GiB, leaving plenty of room for concurrent live stores on platforms with ~128 TiB of user VA (Apple Silicon). Set to a larger value before opening a 
+</code> + re-overlay calls extend the accessible portion as the archive grows. The physical file stays at its real size. Only VA is reserved. Defaults to 128 GiB, leaving plenty of room for concurrent live stores on platforms with ~128 TiB of user VA (Apple Silicon). Set to a larger value before opening a 
 <code>ZipDaf
 </code> whose ZIP archive might grow past this bound. An append that would cross the bound fails with an explicit error pointing back here.
 </p>
@@ -874,23 +874,23 @@ matrices/cell/gene/fractions.zip
 <ul>
 <li>
 <code>*&lt;single_daf_suffix&gt;#/group
-</code> — a singular path with a sub-daf fragment; 
-<code>can&#39;t address a sub-daf in a singular &lt;format_name&gt; path …
-</code>.
+</code> is a singular path with a sub-daf fragment (
+<code>can&#39;t address a sub-daf in a singular &lt;format_name&gt; path ...
+</code>).
 </li>
 <li>
 <code>*&lt;multi_dafs_suffix&gt;
 </code> (no 
 <code>#/group
-</code>) — a plural path missing its sub-daf; 
-<code>missing &#39;#/&lt;group&gt;&#39; in plural &lt;format_name&gt; path …
-</code>.
+</code>) is a plural path missing its sub-daf (
+<code>missing &#39;#/&lt;group&gt;&#39; in plural &lt;format_name&gt; path ...
+</code>).
 </li>
 <li>
 <code>*&lt;multi_dafs_marker&gt;
-</code> (empty group) — 
-<code>empty group name after &#39;#/&#39; in &lt;format_name&gt; path …
-</code>.
+</code> has an empty group (
+<code>empty group name after &#39;#/&#39; in &lt;format_name&gt; path ...
+</code>).
 </li>
 </ul>
 <p>

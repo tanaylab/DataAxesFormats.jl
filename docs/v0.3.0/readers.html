@@ -1221,11 +1221,11 @@ true
 </code>
 </a>, it has to be of the same size as the 
 <code>axis
-</code>, and is returned. If it is a 
+</code>, and is returned. If it is a zero 
 <a href="storage_types.html#DataAxesFormats.StorageTypes.StorageScalar">
 <code>StorageScalar
 </code>
-</a>. Otherwise, a new 
+</a>, a new sparse vector of zeros of the correct size is returned. Otherwise, a new 
 <code>Vector
 </code> is created of the correct size containing the 
 <code>default
@@ -1536,7 +1536,7 @@ true
 <code>rows_axis
 </code> and 
 <code>columns_axis
-</code>, and is returned. Otherwise, a new 
+</code>, and is returned. If it is a zero scalar, a new sparse matrix of zeros of the correct size is returned. Otherwise, a new 
 <code>Matrix
 </code> is created of the correct size containing the 
 <code>default

@@ -684,8 +684,9 @@ the (read-only) names of the entries of the axis.
 
 This first verifies the `axis` exists in `daf`. If `default` is `undef` (the default), this first verifies the `name`
 vector exists in `daf`. Otherwise, if `default` is `nothing`, it will be returned. If it is a [`StorageVector`](@ref),
-it has to be of the same size as the `axis`, and is returned. If it is a [`StorageScalar`](@ref). Otherwise, a new
-`Vector` is created of the correct size containing the `default`, and is returned.
+it has to be of the same size as the `axis`, and is returned. If it is a zero [`StorageScalar`](@ref), a new sparse
+vector of zeros of the correct size is returned. Otherwise, a new `Vector` is created of the correct size containing the
+`default`, and is returned.
 
 ```jldoctest
 get_vector(example_metacells_daf(), "type", "color")
@@ -693,12 +694,12 @@ get_vector(example_metacells_daf(), "type", "color")
 # output
 
 4-element Named SparseArrays.ReadOnly{String, 1, Vector{String}}
-type     │
-─────────┼────────────
-memory-B │ "steelblue"
-MEBEMP-E │   "#eebb6e"
-MEBEMP-L │      "plum"
-MPP      │      "gold"
+type     \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+memory-B \u2502 "steelblue"
+MEBEMP-E \u2502   "#eebb6e"
+MEBEMP-L \u2502      "plum"
+MPP      \u2502      "gold"
 ```
 """
 function get_vector(
@@ -1028,34 +1029,35 @@ read earlier.
 
 This first verifies the `rows_axis` and `columns_axis` exist in `daf`. If `default` is `undef` (the default), this first
 verifies the `name` matrix exists in `daf`. Otherwise, if `default` is `nothing`, it is returned. If `default` is a
-`StorageMatrix`, it has to be of the same size as the `rows_axis` and `columns_axis`, and is returned. Otherwise, a new
-`Matrix` is created of the correct size containing the `default`, and is returned.
+`StorageMatrix`, it has to be of the same size as the `rows_axis` and `columns_axis`, and is returned. If it is a zero
+scalar, a new sparse matrix of zeros of the correct size is returned. Otherwise, a new `Matrix` is created of the
+correct size containing the `default`, and is returned.
 
 ```jldoctest
 get_matrix(example_metacells_daf(), "gene", "metacell", "fraction")
 
 # output
 
-683×7 Named SparseArrays.ReadOnly{Float32, 2, Matrix{Float32}}
-gene ╲ metacell │    M1671.28     M2357.20  …      M756.63      M412.08
-────────────────┼──────────────────────────────────────────────────────
-RPL22           │  0.00447666    0.0041286  …   0.00434327   0.00373581
-PARK7           │  8.52301f-5  0.000154199     0.000108019   6.50531f-5
-ENO1            │ 0.000464448  0.000482609     0.000248241   4.22228f-5
-PRDM2           │    2.053f-5   2.85439f-5      2.46575f-5  0.000151486
-HP1BP3          │ 0.000107137  0.000110915       8.9043f-5   0.00012099
-CDC42           │ 0.000153017  0.000207847     0.000152447  0.000176377
-HNRNPR          │ 0.000122974    6.7171f-5      7.09771f-5    6.7083f-5
-RPL11           │    0.010306    0.0110606       0.0109086    0.0124251
-⋮                           ⋮            ⋮  ⋱            ⋮            ⋮
-NRIP1           │ 0.000155974  0.000361428     0.000197766   2.79487f-5
-ATP5PF          │  8.62855f-5  0.000125912     0.000121949   8.22312f-5
-CCT8            │ 0.000104152   7.55233f-5      0.00011572   4.13243f-5
-SOD1            │ 0.000177344  0.000147838     0.000104723  0.000103708
-SON             │ 0.000280491  0.000262015     0.000170829   0.00032361
-ATP5PO          │ 0.000134007  0.000123143      0.00018833   9.73498f-5
-TTC3            │ 0.000111978   0.00011131     0.000100166  0.000122469
-HMGN1           │ 0.000345676  0.000287754  …  0.000264526  0.000160654
+683\u00d77 Named SparseArrays.ReadOnly{Float32, 2, Matrix{Float32}}
+gene \u2572 metacell \u2502    M1671.28     M2357.20  \u2026      M756.63      M412.08
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+RPL22           \u2502  0.00447666    0.0041286  \u2026   0.00434327   0.00373581
+PARK7           \u2502  8.52301f-5  0.000154199     0.000108019   6.50531f-5
+ENO1            \u2502 0.000464448  0.000482609     0.000248241   4.22228f-5
+PRDM2           \u2502    2.053f-5   2.85439f-5      2.46575f-5  0.000151486
+HP1BP3          \u2502 0.000107137  0.000110915       8.9043f-5   0.00012099
+CDC42           \u2502 0.000153017  0.000207847     0.000152447  0.000176377
+HNRNPR          \u2502 0.000122974    6.7171f-5      7.09771f-5    6.7083f-5
+RPL11           \u2502    0.010306    0.0110606       0.0109086    0.0124251
+\u22ee                           \u22ee            \u22ee  \u22f1            \u22ee            \u22ee
+NRIP1           \u2502 0.000155974  0.000361428     0.000197766   2.79487f-5
+ATP5PF          \u2502  8.62855f-5  0.000125912     0.000121949   8.22312f-5
+CCT8            \u2502 0.000104152   7.55233f-5      0.00011572   4.13243f-5
+SOD1            \u2502 0.000177344  0.000147838     0.000104723  0.000103708
+SON             \u2502 0.000280491  0.000262015     0.000170829   0.00032361
+ATP5PO          \u2502 0.000134007  0.000123143      0.00018833   9.73498f-5
+TTC3            \u2502 0.000111978   0.00011131     0.000100166  0.000122469
+HMGN1           \u2502 0.000345676  0.000287754  \u2026  0.000264526  0.000160654
 ```
 """
 function get_matrix(

@@ -4,7 +4,7 @@ verbatim into a single ZIP archive. This is a convenient single-file form for pu
 `*.daf[s].zip` instead of recursively copying a directory tree, without giving up the zero-copy memory-mapped access
 that `FilesDaf` provides.
 
-The encoding is the `FilesDaf` encoding — every entry name inside the archive is the relative path of the matching
+The encoding is the `FilesDaf` encoding. Every entry name inside the archive is the relative path of the matching
 `FilesDaf` file (`daf.json`, `scalars/<name>.json`, `axes/<axis>.txt`,
 `vectors/<axis>/<name>.{json,txt,data,nzind,nzval,nztxt}`,
 `matrices/<rows>/<cols>/<name>.{json,data,txt,colptr,rowval,nzval,nztxt}`), and every blob is the same little-endian
@@ -12,12 +12,12 @@ byte stream. As a consequence:
 
   - Unzipping a `*.daf[s].zip` produced by this format yields directories that [`FilesDaf`](@ref
     DataAxesFormats.FilesFormat.FilesDaf) opens directly. The unzipped tree might not contain the `metadata.json`
-    consolidated index `FilesDaf` uses for [`HttpDaf`](@ref DataAxesFormats.HttpFormat.HttpDaf) enumeration — it is
+    consolidated index `FilesDaf` uses for [`HttpDaf`](@ref DataAxesFormats.HttpFormat.HttpDaf) enumeration. It is
     rebuilt automatically by `FilesDaf.ensure_metadata_json!` on the first local open on a writable filesystem (of each
     separate files repository, if there is more than one).
   - Conversely, `zip -r foo.daf.zip foo.daf/` over an existing `FilesDaf` directory produces a valid `ZipDaf`. Since the
     source directory may hold a (possible stale, ignored) `metadata.json`, that entry can get bundled inside the archive
-    too — `ZipDaf` strips it from the central directory on every writable open to ensure stale metadata is not retained.
+    too. `ZipDaf` strips it from the central directory on every writable open to ensure stale metadata is not retained.
     After unzipping such a stripped archive, the next writable `FilesDaf` open rebuilds `metadata.json` from scratch, so
     the consolidated index is always coherent with the directory tree.
 
@@ -30,9 +30,9 @@ DataAxesFormats.Chains.get_base_daf_links)) are recorded in the `base_daf_reposi
 
 Path conventions, mirroring [`ZarrDaf`](@ref DataAxesFormats.ZarrFormat.ZarrDaf):
 
-  - `something.daf.zip` — single Daf at the archive root. A `#/group` fragment in this form is rejected.
-  - `something.dafs.zip#/group` — a multi-Daf archive holding several `Daf` data sets under sub-paths; `group` selects
-    one and must be non-empty. A bare `something.dafs.zip` without a `#/group` fragment is rejected.
+  - `something.daf.zip` is a single Daf at the archive root. A `#/group` fragment in this form is rejected.
+  - `something.dafs.zip#/group` is a multi-Daf archive holding several `Daf` data sets under sub-paths; `group`
+    selects one and must be non-empty. A bare `something.dafs.zip` without a `#/group` fragment is rejected.
 
 Example archive entry layout (single-Daf form; the multi-Daf form prefixes every entry with `<group>/`):
 
@@ -52,8 +52,8 @@ Example archive entry layout (single-Daf form; the multi-Daf form prefixes every
     matrices/cell/gene/fractions.zip
 
 Packed (chunked + compressed) properties are stored as one `<name>.zip` archive *entry* per property (or
-`<name>.<component>.zip` per packed sparse component) — a nested ZIP archive of the inner chunks. `ZipDaf` reads the
-inner chunks through that shard's own central directory, the same code path as [`FilesDaf`](@ref
+`<name>.<component>.zip` per packed sparse component). Each is a nested ZIP archive of the inner chunks. `ZipDaf`
+reads the inner chunks through that shard's own central directory, the same code path as [`FilesDaf`](@ref
 DataAxesFormats.FilesFormat.FilesDaf) and [`HttpDaf`](@ref DataAxesFormats.HttpFormat.HttpDaf); the `"packed_format"`
 descriptor key and the shard layout are documented in [`FilesFormat`](@ref DataAxesFormats.FilesFormat) and
 [`PackedFormat`](@ref DataAxesFormats.PackedFormat).
@@ -177,7 +177,7 @@ DataAxesFormats.MmapZipStores.MmapZipStore) opens of a [`ZipDaf`](@ref) (modes `
 Each such open reserves this much virtual address space via a single anonymous `PROT_NONE`
 mapping and overlays the real file onto its first `filesize` bytes; subsequent `ftruncate` +
 re-overlay calls extend the accessible portion as the archive grows. The physical file stays at
-its real size — only VA is reserved. Defaults to 128 GiB, leaving plenty of room for concurrent
+its real size. Only VA is reserved. Defaults to 128 GiB, leaving plenty of room for concurrent
 live stores on platforms with ~128 TiB of user VA (Apple Silicon). Set to a larger value before
 opening a `ZipDaf` whose ZIP archive might grow past this bound. An append that would cross the
 bound fails with an explicit error pointing back here.
@@ -267,11 +267,11 @@ its own catch-all error.
 
 Raises an explicit error for the following ill-formed near-miss cases:
 
-  - `*<single_daf_suffix>#/group` — a singular path with a sub-daf fragment;
-    `can't address a sub-daf in a singular <format_name> path …`.
-  - `*<multi_dafs_suffix>` (no `#/group`) — a plural path missing its sub-daf;
-    `missing '#/<group>' in plural <format_name> path …`.
-  - `*<multi_dafs_marker>` (empty group) — `empty group name after '#/' in <format_name> path …`.
+  - `*<single_daf_suffix>#/group` is a singular path with a sub-daf fragment
+    (`can't address a sub-daf in a singular <format_name> path ...`).
+  - `*<multi_dafs_suffix>` (no `#/group`) is a plural path missing its sub-daf
+    (`missing '#/<group>' in plural <format_name> path ...`).
+  - `*<multi_dafs_marker>` has an empty group (`empty group name after '#/' in <format_name> path ...`).
 
 `format_name` is the human-readable label used in error messages
 (`ZipDaf`, `ZarrDaf`).
@@ -346,7 +346,7 @@ end
 
 # Sidecar entries that may appear inside an archive produced by `zip -r` over a `FilesDaf` directory.
 # Stripped from the central directory on every writable open so a stale snapshot doesn't survive a
-# `zip -r foo.daf` followed by `unzip` — the unzipped tree triggers a `metadata.json` rebuild instead.
+# `zip -r foo.daf` followed by `unzip`. The unzipped tree triggers a `metadata.json` rebuild instead.
 const FILES_DAF_SIDECAR_NAMES = ("metadata.json",)
 
 function ZipDaf(
@@ -685,7 +685,7 @@ function packed_write_typed_array!(zip_daf::ZipDaf, key::AbstractString, vector:
     return nothing
 end
 
-# `ZipDaf` has no secondary metadata index — the zip itself is the index.
+# `ZipDaf` has no secondary metadata index, as the zip itself is the index.
 function packed_register_metadata!(::ZipDaf, ::AbstractString, ::AbstractVector{UInt8})::Nothing
     return nothing
 end

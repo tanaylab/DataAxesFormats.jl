@@ -152,11 +152,11 @@ import ZipArchives.zip_crc32
 abstract type PackedDaf <: Formats.DafWriter end
 
 """
-The target uncompressed size in kilobytes for a single chunk (page) of a packed property. Doubles as the threshold
-below which a property is stored or fetched flat instead of being chunked. Properties whose uncompressed size is below
-this value get the flat (mmap-friendly single-chunk uncompressed) on-disk path on every backend regardless of
-`packed=true`. (The HTTP backend uses the same threshold to gate stripe-synthesized fetches versus single-`GET`
-fetches; see the HTTP backend documentation.)
+The target uncompressed size in kilobytes for a single chunk (page) of a packed property. Doubles as the threshold below
+which a property is stored or fetched flat instead of being chunked. Properties whose uncompressed column (or whole
+vector) is below this value get the flat (mmap-friendly single-chunk uncompressed) on-disk path on every backend
+regardless of `packed=true`. (The HTTP backend uses the same threshold to gate stripe-synthesized fetches versus
+single-`GET` fetches; see the HTTP backend documentation.)
 
 Default `8` (8 KB). This is page-sized, enabling sub-column slice access (the common K-marker query pattern fetches
 the first page of each of K columns rather than the full column). Small enough to keep network slice fetches cheap,
@@ -1620,10 +1620,10 @@ function copy_chunk_into_destination!(
     return nothing
 end
 
-# Sort missing chunks by byte offset, group consecutive ones into byte-contiguous Range GET spans (gap <=
+# Sort missing chunks by byte offset, group consecutive ones into byte-contiguous spans (gap <=
 # `DAF_HTTP_MAX_COALESCE_GAP_KB`), fetch each span, and decode each chunk via `chunk_reader.decode_chunk!` into the
 # `destination` slice of the requested `ranges`. Empty chunks (those for which `chunk_reader.chunk_byte_range` returns
-# `nothing`, i.e. packed fill chunks) become tiles of the fill value without any HTTP traffic.
+# `nothing`, i.e. packed fill chunks) become tiles of the fill value without fetching anything.
 function fetch_chunks_coalesced!(
     array::ChunkedArray{T, N},
     chunk_reader::EncodedChunkReader,
@@ -1709,9 +1709,10 @@ function fetch_chunks_coalesced!(
     return nothing
 end
 
-# Issue one Range GET covering the byte-contiguous span from `span_first_index` through `span_last_index`
-# (inclusive, indices into `nonempty_with_offset`), and decode each chunk in the span via `chunk_reader.decode_chunk!`
-# into the `destination` slice of the requested `ranges`.
+# Fetch the byte-contiguous span from `span_first_index` through `span_last_index` (inclusive, indices into
+# `nonempty_with_offset`) with one call of `chunk_reader.byte_fetcher` (an HTTP Range GET, or a slice of a local
+# buffer), and decode each chunk in the span via `chunk_reader.decode_chunk!` into the `destination` slice of the
+# requested `ranges`.
 function fetch_chunk_span!(
     array::ChunkedArray{T, N},
     chunk_reader::EncodedChunkReader,
@@ -1924,9 +1925,9 @@ Factory for a lazy N-dimensional `DiskArrays.AbstractDiskArray` that reads a ZIP
 central directory. `byte_fetcher` and `suffix_byte_fetcher` abstract over the source (HTTP range GETs, an
 mmap of a local file, the in-memory bytes of an outer-ZIP entry).
 
-The EOCD region (a fixed-size tail block) is fetched once on first read to learn the CD's absolute offset;
-each chunk's CD entry is then random-accessed by `cd_offset + (chunk_index - 1) * cd_entry_size` (fixed-size
-entries, see `inner_chunk_name_bytes`) and parsed on demand. No code walks the whole CD. Per-chunk reads
+On first read, the EOCD region (a fixed-size tail block) is fetched to learn the CD's absolute offset, and then the
+whole CD is fetched in one read. Each chunk's CD entry is located in it at `(chunk_index - 1) * cd_entry_size`
+(fixed-size entries, see `inner_chunk_name_bytes`) and parsed on demand, so no code walks the CD. Per-chunk reads
 coalesce adjacent byte ranges and decode through `decode_zip_entry!`.
 """
 function ZipShardArray(
@@ -3163,9 +3164,9 @@ end
 # Build the v3 `MetadataV3` for a one-shard-per-array sharded layout: outer chunks equal the array
 # shape (one shard covers everything), the shard's `array_bytes` codec is a `ShardingCodec` whose
 # inner-chunk shape and inner pipeline match the caller-supplied parameters, and the index slab
-# lives at the file's `index_location` (`:end` or `:start`). Used by the writer side
-# ([`write_packed_dense_array`](@ref), [`rewrite_index_only_as_dual_format_shard`](@ref)) to build the
-# Zarr shard-index view of a dual-format shard.
+# lives at the file's `index_location` (`:end` or `:start`). Builds the Zarr shard-index view of a shard, when
+# writing (`ZarrFormat.sharded_zcreate`, [`rewrite_index_only_as_dual_format_shard`](@ref)) and when reading
+# ([`PackedDenseArray`](@ref)).
 function build_shard_metadata(
     ::Type{T},
     shape::NTuple{N, Int},
