@@ -1732,6 +1732,14 @@ function format_has_reorder_lock(::FormatReader)::Bool
     return false
 end
 
+"""
+    end_data_write_lock(format::FormatReader, what::Any...)::Nothing
+
+Release the write lock of the data of `format`. The optional `what` describes the lock in debug messages. This is
+needed when calling one of the `get_empty_...!` functions (e.g.,
+[`get_empty_dense_vector!`](@ref DataAxesFormats.Writers.get_empty_dense_vector!)) directly, as these return holding the
+lock.
+"""
 function end_data_write_lock(format::FormatReader, what::Any...)::Nothing
     unlock_write(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
     return nothing

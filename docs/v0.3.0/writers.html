@@ -152,6 +152,12 @@
 </a>
 </li>
 <li>
+<a class="tocitem" href="#Creating-properties-without-a-callback">
+<span>Creating properties without a callback
+</span>
+</a>
+</li>
+<li>
 <a class="tocitem" href="#Index">
 <span>Index
 </span>
@@ -1142,50 +1148,6 @@ false
 </article>
 <article>
 <details class="docstring" open="true">
-<summary id="DataAxesFormats.Writers.filled_empty_dense_vector!">
-<a class="docstring-binding" href="#DataAxesFormats.Writers.filled_empty_dense_vector!">
-<code>DataAxesFormats.Writers.filled_empty_dense_vector!
-</code>
-</a> — 
-<span class="docstring-category">Function
-</span>
-</summary>
-<section>
-<div>
-<pre>
-<code class="language-julia hljs">filled_empty_dense_vector!(
-    daf::DafWriter,
-    axis::AbstractString,
-    name::AbstractString,
-    filled::AbstractVector{&lt;:StorageReal},
-    cache_group::Maybe{CacheGroup},
-)::Nothing
-</code>
-</pre>
-<p>Finalize an empty dense vector property after the caller has populated the 
-<code>filled
-</code> buffer previously obtained from 
-<code>get_empty_dense_vector!
-</code>, and cache it using the given 
-<code>cache_group
-</code>.
-</p>
-<p>This is normally invoked automatically by 
-<a href="writers.html#DataAxesFormats.Writers.empty_dense_vector!">
-<code>empty_dense_vector!
-</code>
-</a>. Use it directly only when driving the 
-<code>get_empty_dense_vector!
-</code> / 
-<code>filled_empty_dense_vector!
-</code> pair from code that cannot pass a Julia callback (for example, a Python wrapper).
-</p>
-</div>
-</section>
-</details>
-</article>
-<article>
-<details class="docstring" open="true">
 <summary id="DataAxesFormats.Writers.empty_sparse_vector!">
 <a class="docstring-binding" href="#DataAxesFormats.Writers.empty_sparse_vector!">
 <code>DataAxesFormats.Writers.empty_sparse_vector!
@@ -1300,55 +1262,6 @@ false
 </article>
 <article>
 <details class="docstring" open="true">
-<summary id="DataAxesFormats.Writers.filled_empty_sparse_vector!">
-<a class="docstring-binding" href="#DataAxesFormats.Writers.filled_empty_sparse_vector!">
-<code>DataAxesFormats.Writers.filled_empty_sparse_vector!
-</code>
-</a> — 
-<span class="docstring-category">Function
-</span>
-</summary>
-<section>
-<div>
-<pre>
-<code class="language-julia hljs">filled_empty_sparse_vector!(
-    daf::DafWriter,
-    axis::AbstractString,
-    name::AbstractString,
-    nzind::AbstractVector{&lt;:StorageInteger},
-    nzval::AbstractVector{&lt;:StorageReal},
-    cache_group::Maybe{CacheGroup},
-)::Nothing
-</code>
-</pre>
-<p>Finalize an empty sparse vector property after the caller has populated the 
-<code>nzind
-</code> and 
-<code>nzval
-</code> buffers previously obtained from 
-<code>get_empty_sparse_vector!
-</code>. Assembles the 
-<code>SparseVector
-</code> and caches it using the given 
-<code>cache_group
-</code>.
-</p>
-<p>This is normally invoked automatically by 
-<a href="writers.html#DataAxesFormats.Writers.empty_sparse_vector!">
-<code>empty_sparse_vector!
-</code>
-</a>. Use it directly only when driving the 
-<code>get_empty_sparse_vector!
-</code> / 
-<code>filled_empty_sparse_vector!
-</code> pair from code that cannot pass a Julia callback (for example, a Python wrapper).
-</p>
-</div>
-</section>
-</details>
-</article>
-<article>
-<details class="docstring" open="true">
 <summary id="DataAxesFormats.Writers.empty_dense_matrix!">
 <a class="docstring-binding" href="#DataAxesFormats.Writers.empty_dense_matrix!">
 <code>DataAxesFormats.Writers.empty_dense_matrix!
@@ -1436,58 +1349,6 @@ false
 </code>, it overrides the per-daf 
 <code>packed
 </code> default for this single write. Otherwise the per-daf default applies. The flag has no observable effect on backends that do not support packed encoding.
-</p>
-</div>
-</section>
-</details>
-</article>
-<article>
-<details class="docstring" open="true">
-<summary id="DataAxesFormats.Writers.filled_empty_dense_matrix!">
-<a class="docstring-binding" href="#DataAxesFormats.Writers.filled_empty_dense_matrix!">
-<code>DataAxesFormats.Writers.filled_empty_dense_matrix!
-</code>
-</a> — 
-<span class="docstring-category">Function
-</span>
-</summary>
-<section>
-<div>
-<pre>
-<code class="language-julia hljs">filled_empty_dense_matrix!(
-    daf::DafWriter,
-    rows_axis::AbstractString,
-    columns_axis::AbstractString,
-    name::AbstractString,
-    filled::AbstractMatrix{&lt;:StorageReal},
-    cache_group::Maybe{CacheGroup};
-    [relayout::Bool = true]
-)::Nothing
-</code>
-</pre>
-<p>Finalize an empty dense matrix property after the caller has populated the 
-<code>filled
-</code> buffer previously obtained from 
-<code>get_empty_dense_matrix!
-</code>, and cache it using the given 
-<code>cache_group
-</code>. If 
-<code>relayout
-</code> (the default), also store the matrix in the flipped layout, as described in 
-<a href="writers.html#DataAxesFormats.Writers.empty_dense_matrix!">
-<code>empty_dense_matrix!
-</code>
-</a>.
-</p>
-<p>This is normally invoked automatically by 
-<a href="writers.html#DataAxesFormats.Writers.empty_dense_matrix!">
-<code>empty_dense_matrix!
-</code>
-</a>. Use it directly only when driving the 
-<code>get_empty_dense_matrix!
-</code> / 
-<code>filled_empty_dense_matrix!
-</code> pair from code that cannot pass a Julia callback (for example, a Python wrapper).
 </p>
 </div>
 </section>
@@ -1653,6 +1514,472 @@ false
 </section>
 </details>
 </article>
+<h2 id="Creating-properties-without-a-callback">
+<a class="docs-heading-anchor" href="#Creating-properties-without-a-callback">Creating properties without a callback
+</a>
+<a id="Creating-properties-without-a-callback-1">
+</a>
+<a class="docs-heading-anchor-permalink" href="#Creating-properties-without-a-callback" title="Permalink">
+</a>
+</h2>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.get_empty_dense_vector!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.get_empty_dense_vector!">
+<code>DataAxesFormats.Writers.get_empty_dense_vector!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">get_empty_dense_vector!(
+    daf::DafWriter,
+    axis::AbstractString,
+    name::AbstractString,
+    eltype::Type{T};
+    [overwrite::Bool = false,
+    packed::Maybe{Bool} = nothing]
+)::Tuple{AbstractVector{T}, Maybe{CacheGroup}} where {T &lt;: StorageReal}
+</code>
+</pre>
+<p>Create an empty dense vector property with some 
+<code>name
+</code> for some 
+<code>axis
+</code> in 
+<code>daf
+</code>, and return it with the 
+<a href="formats.html#DataAxesFormats.Formats.CacheGroup">
+<code>CacheGroup
+</code>
+</a> to cache it with. This is 
+<a href="writers.html#DataAxesFormats.Writers.empty_dense_vector!">
+<code>empty_dense_vector!
+</code>
+</a> for code that cannot pass a Julia callback (for example, a Python wrapper). It takes the same arguments and does the same checks.
+</p>
+<p>This returns holding the write lock of 
+<code>daf
+</code>. The caller fills the vector and passes it to 
+<a href="writers.html#DataAxesFormats.Writers.filled_empty_dense_vector!">
+<code>filled_empty_dense_vector!
+</code>
+</a>. If filling fails, the caller calls 
+<a href="writers.html#DataAxesFormats.Writers.delete_failed_vector!">
+<code>delete_failed_vector!
+</code>
+</a> instead. Either way, the caller then releases the lock using 
+<a href="writers.html#DataAxesFormats.Formats.end_data_write_lock">
+<code>end_data_write_lock
+</code>
+</a>.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.filled_empty_dense_vector!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.filled_empty_dense_vector!">
+<code>DataAxesFormats.Writers.filled_empty_dense_vector!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">filled_empty_dense_vector!(
+    daf::DafWriter,
+    axis::AbstractString,
+    name::AbstractString,
+    filled::AbstractVector{&lt;:StorageReal},
+    cache_group::Maybe{CacheGroup},
+)::Nothing
+</code>
+</pre>
+<p>Finalize an empty dense vector property after the caller has populated the 
+<code>filled
+</code> buffer previously obtained from 
+<code>get_empty_dense_vector!
+</code>, and cache it using the given 
+<code>cache_group
+</code>.
+</p>
+<p>This is normally invoked automatically by 
+<a href="writers.html#DataAxesFormats.Writers.empty_dense_vector!">
+<code>empty_dense_vector!
+</code>
+</a>. Use it directly only when driving the 
+<code>get_empty_dense_vector!
+</code> / 
+<code>filled_empty_dense_vector!
+</code> pair from code that cannot pass a Julia callback (for example, a Python wrapper).
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.get_empty_sparse_vector!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.get_empty_sparse_vector!">
+<code>DataAxesFormats.Writers.get_empty_sparse_vector!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">get_empty_sparse_vector!(
+    daf::DafWriter,
+    axis::AbstractString,
+    name::AbstractString,
+    eltype::Type{T},
+    nnz::StorageInteger,
+    indtype::Type{I};
+    [overwrite::Bool = false,
+    packed::Maybe{Bool} = nothing]
+)::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}} where {T &lt;: StorageReal, I &lt;: StorageInteger}
+</code>
+</pre>
+<p>Create the empty 
+<code>nzind
+</code> and 
+<code>nzval
+</code> vectors of a sparse vector property with some 
+<code>name
+</code> for some 
+<code>axis
+</code> in 
+<code>daf
+</code>, and return them with the 
+<a href="formats.html#DataAxesFormats.Formats.CacheGroup">
+<code>CacheGroup
+</code>
+</a> to cache it with. This is 
+<a href="writers.html#DataAxesFormats.Writers.empty_sparse_vector!">
+<code>empty_sparse_vector!
+</code>
+</a> for code that cannot pass a Julia callback (for example, a Python wrapper). It does the same checks. Unlike there, the 
+<code>indtype
+</code> must be given.
+</p>
+<p>This returns holding the write lock of 
+<code>daf
+</code>. The caller fills the vectors and passes them to 
+<a href="writers.html#DataAxesFormats.Writers.filled_empty_sparse_vector!">
+<code>filled_empty_sparse_vector!
+</code>
+</a>. If filling fails, the caller calls 
+<a href="writers.html#DataAxesFormats.Writers.delete_failed_vector!">
+<code>delete_failed_vector!
+</code>
+</a> instead. Either way, the caller then releases the lock using 
+<a href="writers.html#DataAxesFormats.Formats.end_data_write_lock">
+<code>end_data_write_lock
+</code>
+</a>.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.filled_empty_sparse_vector!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.filled_empty_sparse_vector!">
+<code>DataAxesFormats.Writers.filled_empty_sparse_vector!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">filled_empty_sparse_vector!(
+    daf::DafWriter,
+    axis::AbstractString,
+    name::AbstractString,
+    nzind::AbstractVector{&lt;:StorageInteger},
+    nzval::AbstractVector{&lt;:StorageReal},
+    cache_group::Maybe{CacheGroup},
+)::Nothing
+</code>
+</pre>
+<p>Finalize an empty sparse vector property after the caller has populated the 
+<code>nzind
+</code> and 
+<code>nzval
+</code> buffers previously obtained from 
+<code>get_empty_sparse_vector!
+</code>. Assembles the 
+<code>SparseVector
+</code> and caches it using the given 
+<code>cache_group
+</code>.
+</p>
+<p>This is normally invoked automatically by 
+<a href="writers.html#DataAxesFormats.Writers.empty_sparse_vector!">
+<code>empty_sparse_vector!
+</code>
+</a>. Use it directly only when driving the 
+<code>get_empty_sparse_vector!
+</code> / 
+<code>filled_empty_sparse_vector!
+</code> pair from code that cannot pass a Julia callback (for example, a Python wrapper).
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.delete_failed_vector!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.delete_failed_vector!">
+<code>DataAxesFormats.Writers.delete_failed_vector!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">delete_failed_vector!(daf::DafWriter, axis::AbstractString, name::AbstractString)::Nothing
+</code>
+</pre>
+<p>Delete the 
+<code>name
+</code> vector property of the 
+<code>axis
+</code> of 
+<code>daf
+</code> after filling it failed. This is called while still holding the write lock that 
+<a href="writers.html#DataAxesFormats.Writers.get_empty_dense_vector!">
+<code>get_empty_dense_vector!
+</code>
+</a> or 
+<a href="writers.html#DataAxesFormats.Writers.get_empty_sparse_vector!">
+<code>get_empty_sparse_vector!
+</code>
+</a> returned with. If the property overwrote an old one, the old one is lost too.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.get_empty_dense_matrix!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.get_empty_dense_matrix!">
+<code>DataAxesFormats.Writers.get_empty_dense_matrix!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">get_empty_dense_matrix!(
+    daf::DafWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+    eltype::Type{T};
+    [overwrite::Bool = false,
+    relayout::Bool = true,
+    packed::Maybe{Bool} = nothing]
+)::Tuple{AbstractMatrix{T}, Maybe{CacheGroup}} where {T &lt;: StorageReal}
+</code>
+</pre>
+<p>Create an empty dense matrix property with some 
+<code>name
+</code> for some 
+<code>rows_axis
+</code> and 
+<code>columns_axis
+</code> in 
+<code>daf
+</code>, and return it with the 
+<a href="formats.html#DataAxesFormats.Formats.CacheGroup">
+<code>CacheGroup
+</code>
+</a> to cache it with. This is 
+<a href="writers.html#DataAxesFormats.Writers.empty_dense_matrix!">
+<code>empty_dense_matrix!
+</code>
+</a> for code that cannot pass a Julia callback (for example, a Python wrapper). It takes the same arguments and does the same checks.
+</p>
+<p>This returns holding the write lock of 
+<code>daf
+</code>. The caller fills the matrix and passes it to 
+<a href="writers.html#DataAxesFormats.Writers.filled_empty_dense_matrix!">
+<code>filled_empty_dense_matrix!
+</code>
+</a>. If filling fails, the caller calls 
+<a href="writers.html#DataAxesFormats.Writers.delete_failed_matrix!">
+<code>delete_failed_matrix!
+</code>
+</a> instead. Either way, the caller then releases the lock using 
+<a href="writers.html#DataAxesFormats.Formats.end_data_write_lock">
+<code>end_data_write_lock
+</code>
+</a>. Give 
+<code>filled_empty_dense_matrix!
+</code> or 
+<code>delete_failed_matrix!
+</code> the same 
+<code>relayout
+</code> as this.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.filled_empty_dense_matrix!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.filled_empty_dense_matrix!">
+<code>DataAxesFormats.Writers.filled_empty_dense_matrix!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">filled_empty_dense_matrix!(
+    daf::DafWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+    filled::AbstractMatrix{&lt;:StorageReal},
+    cache_group::Maybe{CacheGroup};
+    [relayout::Bool = true]
+)::Nothing
+</code>
+</pre>
+<p>Finalize an empty dense matrix property after the caller has populated the 
+<code>filled
+</code> buffer previously obtained from 
+<code>get_empty_dense_matrix!
+</code>, and cache it using the given 
+<code>cache_group
+</code>. If 
+<code>relayout
+</code> (the default), also store the matrix in the flipped layout, as described in 
+<a href="writers.html#DataAxesFormats.Writers.empty_dense_matrix!">
+<code>empty_dense_matrix!
+</code>
+</a>.
+</p>
+<p>This is normally invoked automatically by 
+<a href="writers.html#DataAxesFormats.Writers.empty_dense_matrix!">
+<code>empty_dense_matrix!
+</code>
+</a>. Use it directly only when driving the 
+<code>get_empty_dense_matrix!
+</code> / 
+<code>filled_empty_dense_matrix!
+</code> pair from code that cannot pass a Julia callback (for example, a Python wrapper).
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.get_empty_sparse_matrix!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.get_empty_sparse_matrix!">
+<code>DataAxesFormats.Writers.get_empty_sparse_matrix!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">get_empty_sparse_matrix!(
+    daf::DafWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString,
+    eltype::Type{T},
+    nnz::StorageInteger,
+    indtype::Type{I};
+    [overwrite::Bool = false,
+    relayout::Bool = true,
+    packed::Maybe{Bool} = nothing]
+)::Tuple{AbstractVector{I}, AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}} where {
+    T &lt;: StorageReal,
+    I &lt;: StorageInteger,
+}
+</code>
+</pre>
+<p>Create the empty 
+<code>colptr
+</code>, 
+<code>rowval
+</code> and 
+<code>nzval
+</code> vectors of a sparse matrix property with some 
+<code>name
+</code> for some 
+<code>rows_axis
+</code> and 
+<code>columns_axis
+</code> in 
+<code>daf
+</code>, and return them with the 
+<a href="formats.html#DataAxesFormats.Formats.CacheGroup">
+<code>CacheGroup
+</code>
+</a> to cache it with. This is 
+<a href="writers.html#DataAxesFormats.Writers.empty_sparse_matrix!">
+<code>empty_sparse_matrix!
+</code>
+</a> for code that cannot pass a Julia callback (for example, a Python wrapper). It does the same checks. Unlike there, the 
+<code>indtype
+</code> must be given.
+</p>
+<p>This returns holding the write lock of 
+<code>daf
+</code>. The caller fills the vectors and passes them to 
+<a href="writers.html#DataAxesFormats.Writers.filled_empty_sparse_matrix!">
+<code>filled_empty_sparse_matrix!
+</code>
+</a>. If filling fails, the caller calls 
+<a href="writers.html#DataAxesFormats.Writers.delete_failed_matrix!">
+<code>delete_failed_matrix!
+</code>
+</a> instead. Either way, the caller then releases the lock using 
+<a href="writers.html#DataAxesFormats.Formats.end_data_write_lock">
+<code>end_data_write_lock
+</code>
+</a>. Give 
+<code>filled_empty_sparse_matrix!
+</code> or 
+<code>delete_failed_matrix!
+</code> the same 
+<code>relayout
+</code> as this.
+</p>
+</div>
+</section>
+</details>
+</article>
 <article>
 <details class="docstring" open="true">
 <summary id="DataAxesFormats.Writers.filled_empty_sparse_matrix!">
@@ -1715,6 +2042,84 @@ false
 </section>
 </details>
 </article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Writers.delete_failed_matrix!">
+<a class="docstring-binding" href="#DataAxesFormats.Writers.delete_failed_matrix!">
+<code>DataAxesFormats.Writers.delete_failed_matrix!
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">delete_failed_matrix!(
+    daf::DafWriter,
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+    name::AbstractString;
+    [relayout::Bool = true]
+)::Nothing
+</code>
+</pre>
+<p>Delete the 
+<code>name
+</code> matrix property of the 
+<code>rows_axis
+</code> and 
+<code>columns_axis
+</code> of 
+<code>daf
+</code> after filling it failed. If 
+<code>relayout
+</code> (the default), also delete it in the flipped layout. This is called while still holding the write lock that 
+<a href="writers.html#DataAxesFormats.Writers.get_empty_dense_matrix!">
+<code>get_empty_dense_matrix!
+</code>
+</a> or 
+<a href="writers.html#DataAxesFormats.Writers.get_empty_sparse_matrix!">
+<code>get_empty_sparse_matrix!
+</code>
+</a> returned with. If the property overwrote an old one, the old one is lost too.
+</p>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
+<summary id="DataAxesFormats.Formats.end_data_write_lock">
+<a class="docstring-binding" href="#DataAxesFormats.Formats.end_data_write_lock">
+<code>DataAxesFormats.Formats.end_data_write_lock
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">end_data_write_lock(format::FormatReader, what::Any...)::Nothing
+</code>
+</pre>
+<p>Release the write lock of the data of 
+<code>format
+</code>. The optional 
+<code>what
+</code> describes the lock in debug messages. This is needed when calling one of the 
+<code>get_empty_...!
+</code> functions (e.g., 
+<a href="writers.html#DataAxesFormats.Writers.get_empty_dense_vector!">
+<code>get_empty_dense_vector!
+</code>
+</a>) directly, as these return holding the lock.
+</p>
+</div>
+</section>
+</details>
+</article>
 <h2 id="Index">
 <a class="docs-heading-anchor" href="#Index">Index
 </a>
@@ -1731,6 +2136,12 @@ false
 </a>
 </li>
 <li>
+<a href="writers.html#DataAxesFormats.Formats.end_data_write_lock">
+<code>DataAxesFormats.Formats.end_data_write_lock
+</code>
+</a>
+</li>
+<li>
 <a href="writers.html#DataAxesFormats.Writers.add_axis!">
 <code>DataAxesFormats.Writers.add_axis!
 </code>
@@ -1739,6 +2150,18 @@ false
 <li>
 <a href="writers.html#DataAxesFormats.Writers.delete_axis!">
 <code>DataAxesFormats.Writers.delete_axis!
+</code>
+</a>
+</li>
+<li>
+<a href="writers.html#DataAxesFormats.Writers.delete_failed_matrix!">
+<code>DataAxesFormats.Writers.delete_failed_matrix!
+</code>
+</a>
+</li>
+<li>
+<a href="writers.html#DataAxesFormats.Writers.delete_failed_vector!">
+<code>DataAxesFormats.Writers.delete_failed_vector!
 </code>
 </a>
 </li>
@@ -1805,6 +2228,30 @@ false
 <li>
 <a href="writers.html#DataAxesFormats.Writers.filled_empty_sparse_vector!">
 <code>DataAxesFormats.Writers.filled_empty_sparse_vector!
+</code>
+</a>
+</li>
+<li>
+<a href="writers.html#DataAxesFormats.Writers.get_empty_dense_matrix!">
+<code>DataAxesFormats.Writers.get_empty_dense_matrix!
+</code>
+</a>
+</li>
+<li>
+<a href="writers.html#DataAxesFormats.Writers.get_empty_dense_vector!">
+<code>DataAxesFormats.Writers.get_empty_dense_vector!
+</code>
+</a>
+</li>
+<li>
+<a href="writers.html#DataAxesFormats.Writers.get_empty_sparse_matrix!">
+<code>DataAxesFormats.Writers.get_empty_sparse_matrix!
+</code>
+</a>
+</li>
+<li>
+<a href="writers.html#DataAxesFormats.Writers.get_empty_sparse_vector!">
+<code>DataAxesFormats.Writers.get_empty_sparse_vector!
 </code>
 </a>
 </li>

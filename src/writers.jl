@@ -8,6 +8,8 @@ module Writers
 
 export add_axis!
 export delete_axis!
+export delete_failed_matrix!
+export delete_failed_vector!
 export delete_matrix!
 export delete_scalar!
 export delete_vector!
@@ -509,6 +511,24 @@ function empty_dense_vector!(
     end
 end
 
+"""
+    get_empty_dense_vector!(
+        daf::DafWriter,
+        axis::AbstractString,
+        name::AbstractString,
+        eltype::Type{T};
+        [overwrite::Bool = false,
+        packed::Maybe{Bool} = nothing]
+    )::Tuple{AbstractVector{T}, Maybe{CacheGroup}} where {T <: StorageReal}
+
+Create an empty dense vector property with some `name` for some `axis` in `daf`, and return it with the
+[`CacheGroup`](@ref) to cache it with. This is [`empty_dense_vector!`](@ref) for code that cannot pass a Julia callback
+(for example, a Python wrapper). It takes the same arguments and does the same checks.
+
+This returns holding the write lock of `daf`. The caller fills the vector and passes it to
+[`filled_empty_dense_vector!`](@ref). If filling fails, the caller calls [`delete_failed_vector!`](@ref) instead.
+Either way, the caller then releases the lock using [`end_data_write_lock`](@ref).
+"""
 function get_empty_dense_vector!(
     daf::DafWriter,
     axis::AbstractString,
@@ -642,6 +662,27 @@ function empty_sparse_vector!(
     end
 end
 
+"""
+    get_empty_sparse_vector!(
+        daf::DafWriter,
+        axis::AbstractString,
+        name::AbstractString,
+        eltype::Type{T},
+        nnz::StorageInteger,
+        indtype::Type{I};
+        [overwrite::Bool = false,
+        packed::Maybe{Bool} = nothing]
+    )::Tuple{AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}} where {T <: StorageReal, I <: StorageInteger}
+
+Create the empty `nzind` and `nzval` vectors of a sparse vector property with some `name` for some `axis` in `daf`, and
+return them with the [`CacheGroup`](@ref) to cache it with. This is [`empty_sparse_vector!`](@ref) for code that cannot
+pass a Julia callback (for example, a Python wrapper). It does the same checks. Unlike there, the `indtype` must be
+given.
+
+This returns holding the write lock of `daf`. The caller fills the vectors and passes them to
+[`filled_empty_sparse_vector!`](@ref). If filling fails, the caller calls [`delete_failed_vector!`](@ref) instead.
+Either way, the caller then releases the lock using [`end_data_write_lock`](@ref).
+"""
 function get_empty_sparse_vector!(
     daf::DafWriter,
     axis::AbstractString,
@@ -774,7 +815,13 @@ function delete_vector!(daf::DafWriter, axis::AbstractString, name::AbstractStri
     end
 end
 
-# Remove the `name` vector of the `axis` whose fill threw, under the write lock the caller holds.
+"""
+    delete_failed_vector!(daf::DafWriter, axis::AbstractString, name::AbstractString)::Nothing
+
+Delete the `name` vector property of the `axis` of `daf` after filling it failed. This is called while still holding the
+write lock that [`get_empty_dense_vector!`](@ref) or [`get_empty_sparse_vector!`](@ref) returned with. If the property
+overwrote an old one, the old one is lost too.
+"""
 function delete_failed_vector!(daf::DafWriter, axis::AbstractString, name::AbstractString)::Nothing
     Formats.invalidate_cached!(daf, Formats.vector_cache_key(axis, name))
     Formats.invalidate_cached!(daf, Formats.vectors_set_cache_key(axis))
@@ -1038,16 +1085,37 @@ function empty_dense_matrix!(
     end
 end
 
+"""
+    get_empty_dense_matrix!(
+        daf::DafWriter,
+        rows_axis::AbstractString,
+        columns_axis::AbstractString,
+        name::AbstractString,
+        eltype::Type{T};
+        [overwrite::Bool = false,
+        relayout::Bool = true,
+        packed::Maybe{Bool} = nothing]
+    )::Tuple{AbstractMatrix{T}, Maybe{CacheGroup}} where {T <: StorageReal}
+
+Create an empty dense matrix property with some `name` for some `rows_axis` and `columns_axis` in `daf`, and return it
+with the [`CacheGroup`](@ref) to cache it with. This is [`empty_dense_matrix!`](@ref) for code that cannot pass a Julia
+callback (for example, a Python wrapper). It takes the same arguments and does the same checks.
+
+This returns holding the write lock of `daf`. The caller fills the matrix and passes it to
+[`filled_empty_dense_matrix!`](@ref). If filling fails, the caller calls [`delete_failed_matrix!`](@ref) instead. Either
+way, the caller then releases the lock using [`end_data_write_lock`](@ref). Give `filled_empty_dense_matrix!` or
+`delete_failed_matrix!` the same `relayout` as this.
+"""
 function get_empty_dense_matrix!(
     daf::DafWriter,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    eltype::Type{<:StorageReal};
+    eltype::Type{T};
     overwrite::Bool = false,
     relayout::Bool = true,
     packed::Maybe{Bool} = nothing,
-)::Any
+)::Tuple{AbstractMatrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     Formats.begin_data_write_lock(daf, "empty_dense_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
     try
         # Formats.assert_valid_cache(daf)
@@ -1222,6 +1290,33 @@ function empty_sparse_matrix!(
     end
 end
 
+"""
+    get_empty_sparse_matrix!(
+        daf::DafWriter,
+        rows_axis::AbstractString,
+        columns_axis::AbstractString,
+        name::AbstractString,
+        eltype::Type{T},
+        nnz::StorageInteger,
+        indtype::Type{I};
+        [overwrite::Bool = false,
+        relayout::Bool = true,
+        packed::Maybe{Bool} = nothing]
+    )::Tuple{AbstractVector{I}, AbstractVector{I}, AbstractVector{T}, Maybe{CacheGroup}} where {
+        T <: StorageReal,
+        I <: StorageInteger,
+    }
+
+Create the empty `colptr`, `rowval` and `nzval` vectors of a sparse matrix property with some `name` for some
+`rows_axis` and `columns_axis` in `daf`, and return them with the [`CacheGroup`](@ref) to cache it with. This is
+[`empty_sparse_matrix!`](@ref) for code that cannot pass a Julia callback (for example, a Python wrapper). It does the
+same checks. Unlike there, the `indtype` must be given.
+
+This returns holding the write lock of `daf`. The caller fills the vectors and passes them to
+[`filled_empty_sparse_matrix!`](@ref). If filling fails, the caller calls [`delete_failed_matrix!`](@ref) instead.
+Either way, the caller then releases the lock using [`end_data_write_lock`](@ref). Give `filled_empty_sparse_matrix!` or
+`delete_failed_matrix!` the same `relayout` as this.
+"""
 function get_empty_sparse_matrix!(
     daf::DafWriter,
     rows_axis::AbstractString,
@@ -1566,14 +1661,26 @@ function delete_matrix!(
     return nothing
 end
 
-# Remove the `name` matrix of the `rows_axis` and `columns_axis` whose fill threw, under the write lock the caller
-# holds. If `relayout`, also remove it in the flipped layout.
+"""
+    delete_failed_matrix!(
+        daf::DafWriter,
+        rows_axis::AbstractString,
+        columns_axis::AbstractString,
+        name::AbstractString;
+        [relayout::Bool = true]
+    )::Nothing
+
+Delete the `name` matrix property of the `rows_axis` and `columns_axis` of `daf` after filling it failed. If `relayout`
+(the default), also delete it in the flipped layout. This is called while still holding the write lock that
+[`get_empty_dense_matrix!`](@ref) or [`get_empty_sparse_matrix!`](@ref) returned with. If the property overwrote an old
+one, the old one is lost too.
+"""
 function delete_failed_matrix!(
     daf::DafWriter,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString;
-    relayout::Bool,
+    relayout::Bool = true,
 )::Nothing
     delete_failed_matrix_layout!(daf, rows_axis, columns_axis, name)
     if relayout && rows_axis != columns_axis

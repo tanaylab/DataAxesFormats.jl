@@ -1130,6 +1130,26 @@ function test_missing_vector(daf::DafReader, depth::Int; append_only::Bool = fal
             return nothing
         end
 
+        nested_test("delete_failed") do
+            get_empty_dense_vector!(daf, "gene", "marker", Bool)
+            try
+                delete_failed_vector!(daf, "gene", "marker")
+            finally
+                end_data_write_lock(daf)
+            end
+            @test !has_vector(daf, "gene", "marker")
+            get_empty_sparse_vector!(daf, "gene", "marker", Bool, 1, Int32)
+            try
+                delete_failed_vector!(daf, "gene", "marker")
+            finally
+                end_data_write_lock(daf)
+            end
+            @test !has_vector(daf, "gene", "marker")
+            set_vector!(daf, "gene", "marker", MARKER_GENES_BY_DEPTH[depth])
+            @test get_vector(daf, "gene", "marker") == MARKER_GENES_BY_DEPTH[depth]
+            return nothing
+        end
+
         nested_test("dense") do
             previous_version_counter = vector_version_counter(daf, "gene", "marker")
             @test empty_dense_vector!(daf, "gene", "marker", Bool) do empty_vector
@@ -2157,6 +2177,26 @@ function test_missing_matrix(daf::DafReader, depth::Int; append_only::Bool = fal
             empty_dense_matrix!(daf, "cell", "gene", "UMIs", Int16) do empty_matrix
                 return empty_matrix .= UMIS_BY_DEPTH[depth]
             end
+            @test get_matrix(daf, "cell", "gene", "UMIs") == UMIS_BY_DEPTH[depth]
+            return nothing
+        end
+
+        nested_test("delete_failed") do
+            get_empty_dense_matrix!(daf, "cell", "gene", "UMIs", Int16)
+            try
+                delete_failed_matrix!(daf, "cell", "gene", "UMIs")
+            finally
+                end_data_write_lock(daf)
+            end
+            @test !has_matrix(daf, "cell", "gene", "UMIs")
+            get_empty_sparse_matrix!(daf, "cell", "gene", "UMIs", Int16, 1, Int16)
+            try
+                delete_failed_matrix!(daf, "cell", "gene", "UMIs")
+            finally
+                end_data_write_lock(daf)
+            end
+            @test !has_matrix(daf, "cell", "gene", "UMIs")
+            set_matrix!(daf, "cell", "gene", "UMIs", UMIS_BY_DEPTH[depth])
             @test get_matrix(daf, "cell", "gene", "UMIs") == UMIS_BY_DEPTH[depth]
             return nothing
         end
