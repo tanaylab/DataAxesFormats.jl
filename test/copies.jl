@@ -2,6 +2,53 @@ nested_test("copies") do
     source = MemoryDaf(; name = "source!")
     destination = MemoryDaf(; name = "destination!")
 
+    nested_test("bestify") do
+        for daf in (source, destination)
+            @test add_axis!(daf, "cell", ["A", "B", "C", "D"]) === nothing
+            @test add_axis!(daf, "gene", ["X", "Y", "Z"]) === nothing
+        end
+        @test set_vector!(source, "cell", "age", [0, 0, 0, 7]) === nothing
+        @test set_matrix!(source, "gene", "cell", "UMIs", [0 0 0 7; 0 0 0 0; 0 0 0 0]) === nothing
+
+        nested_test("small") do
+            @test copy_vector!(; source, destination, axis = "cell", name = "age", bestify = true) === nothing
+            @test copy_matrix!(;
+                source,
+                destination,
+                rows_axis = "gene",
+                columns_axis = "cell",
+                name = "UMIs",
+                bestify = true,
+            ) === nothing
+            @test !issparse(get_vector(destination, "cell", "age").array)
+            @test !issparse(get_matrix(destination, "gene", "cell", "UMIs").array)
+        end
+
+        nested_test("any") do
+            @test copy_vector!(;
+                source,
+                destination,
+                axis = "cell",
+                name = "age",
+                bestify = true,
+                min_sparse_saving_kb = 0,
+            ) === nothing
+            @test copy_matrix!(;
+                source,
+                destination,
+                rows_axis = "gene",
+                columns_axis = "cell",
+                name = "UMIs",
+                bestify = true,
+                min_sparse_saving_kb = 0,
+            ) === nothing
+            @test issparse(get_vector(destination, "cell", "age").array)
+            @test get_vector(destination, "cell", "age") == [0, 0, 0, 7]
+            @test issparse(get_matrix(destination, "gene", "cell", "UMIs").array)
+            @test get_matrix(destination, "gene", "cell", "UMIs") == [0 0 0 7; 0 0 0 0; 0 0 0 0]
+        end
+    end
+
     nested_test("scalar") do
         nested_test("missing") do
             nested_test("()") do

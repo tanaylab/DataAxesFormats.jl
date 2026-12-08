@@ -163,6 +163,7 @@ end
         empty::Maybe{StorageScalar} = nothing,
         bestify::Bool = false,
         min_sparse_saving_fraction::AbstractFloat = $(DEFAULT.min_sparse_saving_fraction),
+        min_sparse_saving_kb::Real = $(DEFAULT.min_sparse_saving_kb),
         overwrite::Bool = false,
         insist::Bool = true,
         packed::Maybe{Bool} = nothing]
@@ -175,7 +176,8 @@ axis. If `rename` is specified, store the vector using this name. If `eltype` is
 this type. Numbers are converted to text using `string`, and text to numbers using `parse`. If the vector already exists
 in the target, if `overwrite`, it will be replaced; otherwise, if not `insist`, skip the copy; otherwise, fail.
 
-If `bestify` is set, then `bestify` the data before writing it, using `min_sparse_saving_fraction`.
+If `bestify` is set, then `bestify` the data before writing it, using `min_sparse_saving_fraction` and
+`min_sparse_saving_kb`.
 
 This requires the axis of one data set is the same, or is a superset of, or a subset of, the other. If the target axis
 contains entries that do not exist in the source, then `empty` must be specified to fill the missing values. If the
@@ -199,6 +201,7 @@ source's vector. A vector filled from the `default` gets the per-daf `packed` de
         TanayLabUtilities.MatrixFormats.bestify,
         :min_sparse_saving_fraction,
     ),
+    min_sparse_saving_kb::Real = function_default(TanayLabUtilities.MatrixFormats.bestify, :min_sparse_saving_kb),
     overwrite::Bool = false,
     insist::Bool = true,
     packed::Maybe{Bool} = nothing,
@@ -218,6 +221,7 @@ source's vector. A vector filled from the `default` gets the per-daf `packed` de
                 empty,
                 bestify,
                 min_sparse_saving_fraction,
+                min_sparse_saving_kb,
                 overwrite,
                 insist,
                 explicit_packed = packed,
@@ -242,6 +246,7 @@ function locked_copy_vector!(;
     empty::Maybe{StorageScalar},
     bestify::Bool,
     min_sparse_saving_fraction::AbstractFloat,
+    min_sparse_saving_kb::Real,
     overwrite::Bool,
     insist::Bool,
     explicit_packed::Maybe{Bool},
@@ -289,7 +294,7 @@ function locked_copy_vector!(;
     end
 
     if bestify && Base.eltype(value) <: Real
-        value = TanayLabUtilities.MatrixFormats.bestify(value; min_sparse_saving_fraction, eltype)  # UNTESTED
+        value = TanayLabUtilities.MatrixFormats.bestify(value; min_sparse_saving_fraction, min_sparse_saving_kb, eltype)
     end
 
     # Assigned once, so the closures below capture it without a box.
@@ -366,6 +371,7 @@ end
         empty::Maybe{StorageScalar} = nothing,
         bestify::Bool = false,
         min_sparse_saving_fraction::AbstractFloat = $(DEFAULT.min_sparse_saving_fraction),
+        min_sparse_saving_kb::Real = $(DEFAULT.min_sparse_saving_kb),
         relayout::Bool = true,
         overwrite::Bool = false,
         insist::Bool = true,
@@ -380,7 +386,8 @@ using this name. If `eltype` is specified, the data is converted to this type. N
 `string`, and text to numbers using `parse`. If the matrix already exists in the target, if `overwrite`, it will be
 replaced; otherwise, if not `insist`, skip the copy; otherwise, fail.
 
-If `bestify` is set, then `bestify` the data before writing it, using `min_sparse_saving_fraction`.
+If `bestify` is set, then `bestify` the data before writing it, using `min_sparse_saving_fraction` and
+`min_sparse_saving_kb`.
 
 This requires each axis of one data set is the same, or is a superset of, or a subset of, the other. If a target axis
 contains entries that do not exist in the source, then `empty` must be specified to fill the missing values. If a source
@@ -413,6 +420,7 @@ the source's matrix in that layout, or in the flipped layout if only that one is
         TanayLabUtilities.MatrixFormats.bestify,
         :min_sparse_saving_fraction,
     ),
+    min_sparse_saving_kb::Real = function_default(TanayLabUtilities.MatrixFormats.bestify, :min_sparse_saving_kb),
     relayout::Bool = true,
     overwrite::Bool = false,
     insist::Bool = true,
@@ -436,6 +444,7 @@ the source's matrix in that layout, or in the flipped layout if only that one is
                 empty,
                 bestify,
                 min_sparse_saving_fraction,
+                min_sparse_saving_kb,
                 relayout,
                 overwrite,
                 insist,
@@ -464,6 +473,7 @@ function locked_copy_matrix!(;
     empty::Maybe{StorageScalar},
     bestify::Bool,
     min_sparse_saving_fraction::AbstractFloat,
+    min_sparse_saving_kb::Real,
     relayout::Bool,
     overwrite::Bool,
     insist::Bool,
@@ -518,7 +528,7 @@ function locked_copy_matrix!(;
     end
 
     if bestify && Base.eltype(value) <: Real
-        value = TanayLabUtilities.MatrixFormats.bestify(value; min_sparse_saving_fraction, eltype)  # UNTESTED
+        value = TanayLabUtilities.MatrixFormats.bestify(value; min_sparse_saving_fraction, min_sparse_saving_kb, eltype)
     end
 
     if relayout && has_matrix(source, columns_axis, rows_axis, name; relayout = false)
@@ -536,6 +546,7 @@ function locked_copy_matrix!(;
             empty,
             bestify,
             min_sparse_saving_fraction,
+            min_sparse_saving_kb,
             relayout = false,
             overwrite,
             insist,
@@ -776,6 +787,7 @@ end
         empty::Maybe{StorageScalar} = nothing,
         bestify::Bool = false,
         min_sparse_saving_fraction::AbstractFloat = $(DEFAULT.min_sparse_saving_fraction),
+        min_sparse_saving_kb::Real = $(DEFAULT.min_sparse_saving_kb),
         relayout::Bool = true,
         overwrite::Bool = false,
         insist::Bool = true,
@@ -784,7 +796,8 @@ end
 
 Copy a tensor from some `source` [`DafReader`](@ref) into some `destination` [`DafWriter`](@ref).
 
-If `bestify` is set, then `bestify` the data before writing it, using `min_sparse_saving_fraction`.
+If `bestify` is set, then `bestify` the data before writing it, using `min_sparse_saving_fraction` and
+`min_sparse_saving_kb`.
 
 This is basically a loop that calls [`copy_matrix!`](@ref) for each of the tensor matrices, based on the entries of the
 `main_axis` in the `destination`. This will create an matrix full of the `empty` value for any entries of the main axis
@@ -809,6 +822,7 @@ each [`copy_matrix!`](@ref).
         TanayLabUtilities.MatrixFormats.bestify,
         :min_sparse_saving_fraction,
     ),
+    min_sparse_saving_kb::Real = function_default(TanayLabUtilities.MatrixFormats.bestify, :min_sparse_saving_kb),
     relayout::Bool = true,
     overwrite::Bool = false,
     insist::Bool = true,
@@ -832,6 +846,7 @@ each [`copy_matrix!`](@ref).
                 empty,
                 bestify,
                 min_sparse_saving_fraction,
+                min_sparse_saving_kb,
                 relayout,
                 overwrite,
                 insist,
@@ -860,6 +875,7 @@ function locked_copy_tensor!(;
     empty::Maybe{StorageScalar},
     bestify::Bool,
     min_sparse_saving_fraction::AbstractFloat,
+    min_sparse_saving_kb::Real,
     relayout::Bool,
     overwrite::Bool,
     insist::Bool,
@@ -905,6 +921,7 @@ function locked_copy_tensor!(;
             empty,
             bestify,
             min_sparse_saving_fraction,
+            min_sparse_saving_kb,
             relayout,
             overwrite,
             insist,

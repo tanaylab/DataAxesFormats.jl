@@ -503,6 +503,7 @@
     empty::Maybe{StorageScalar} = nothing,
     bestify::Bool = false,
     min_sparse_saving_fraction::AbstractFloat = ```0.25```,
+    min_sparse_saving_kb::Real = ```4```,
     overwrite::Bool = false,
     insist::Bool = true,
     packed::Maybe{Bool} = nothing]
@@ -551,6 +552,8 @@
 <code>bestify
 </code> the data before writing it, using 
 <code>min_sparse_saving_fraction
+</code> and 
+<code>min_sparse_saving_kb
 </code>.
 </p>
 <p>This requires the axis of one data set is the same, or is a superset of, or a subset of, the other. If the target axis contains entries that do not exist in the source, then 
@@ -600,6 +603,7 @@
     empty::Maybe{StorageScalar} = nothing,
     bestify::Bool = false,
     min_sparse_saving_fraction::AbstractFloat = ```0.25```,
+    min_sparse_saving_kb::Real = ```4```,
     relayout::Bool = true,
     overwrite::Bool = false,
     insist::Bool = true,
@@ -655,6 +659,8 @@
 <code>bestify
 </code> the data before writing it, using 
 <code>min_sparse_saving_fraction
+</code> and 
+<code>min_sparse_saving_kb
 </code>.
 </p>
 <p>This requires each axis of one data set is the same, or is a superset of, or a subset of, the other. If a target axis contains entries that do not exist in the source, then 
@@ -716,6 +722,7 @@
     empty::Maybe{StorageScalar} = nothing,
     bestify::Bool = false,
     min_sparse_saving_fraction::AbstractFloat = ```0.25```,
+    min_sparse_saving_kb::Real = ```4```,
     relayout::Bool = true,
     overwrite::Bool = false,
     insist::Bool = true,
@@ -743,6 +750,8 @@
 <code>bestify
 </code> the data before writing it, using 
 <code>min_sparse_saving_fraction
+</code> and 
+<code>min_sparse_saving_kb
 </code>.
 </p>
 <p>This is basically a loop that calls 
