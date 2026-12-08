@@ -35,6 +35,7 @@ DataAxesFormats.Operations.Mode
 DataAxesFormats.Operations.Count
 DataAxesFormats.Operations.compute_grouped_reduction
 DataAxesFormats.Operations.compute_grouped_reduction!
+DataAxesFormats.Operations.compute_grouped_columns_reduction!
 ```
 
 ## Support functions
