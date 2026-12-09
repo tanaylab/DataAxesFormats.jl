@@ -1387,8 +1387,66 @@ function DiskArrays.readblock!(
         destination .= view(materialization, ranges...)
         return nothing
     end
-    read_chunks!(array, destination, map(int_index, ranges), nothing)
+    int_ranges = map(int_index, ranges)
+    if !read_chunks_in_parallel!(array, destination, int_ranges)
+        read_chunks!(array, destination, int_ranges, nothing)
+    end
     return nothing
+end
+
+# The decoded bytes each position of the parallel loop of `read_chunks_in_parallel!` reads, as in TanayLabUtilities'
+# `touch_mapped_pages`.
+const READ_PIECE_BYTES = 8 << 20
+
+# Read the chunks of the requested `ranges` into the `destination` in parallel, if they hold more than one piece of
+# `piece_bytes` and the read isn't inside a parallel loop. Otherwise return `false`, without reading anything. The
+# pieces are runs of whole chunks along the last dimension, read in their storage order. Each worker reads through its
+# own scratch, so the pool is neither read nor written.
+function read_chunks_in_parallel!(
+    array::ChunkedArray{T, N},
+    destination::AbstractArray{<:Any, N},
+    ranges::NTuple{N, <:AbstractUnitRange};
+    piece_bytes::Integer = READ_PIECE_BYTES,
+)::Bool where {T, N}
+    if max_concurrent_workers() == 1
+        return false
+    end
+
+    last_range = ranges[N]
+    chunk_length = array.chunk_shape[N]
+    first_chunk_index = div(first(last_range) - 1, chunk_length) + 1
+    last_chunk_index = div(last(last_range) - 1, chunk_length) + 1
+    n_chunks = last_chunk_index - first_chunk_index + 1
+    chunk_slab_bytes = chunk_length * sizeof(T) * prod(length, ranges[1:(N - 1)]; init = 1)
+    n_chunks_per_piece = max(1, div(piece_bytes, chunk_slab_bytes))
+    n_pieces = cld(n_chunks, n_chunks_per_piece)
+    if n_pieces < 2
+        return false
+    end
+
+    scratch_per_worker = ChunkReadScratch{T, N}[ChunkReadScratch(array) for _ in 1:max_worker_id(n_pieces)]
+    parallel_loop_wo_rng(1:n_pieces; name = "ChunkedArray.read") do piece_index
+        piece_first_chunk_index = first_chunk_index + (piece_index - 1) * n_chunks_per_piece
+        piece_last_chunk_index = min(last_chunk_index, piece_first_chunk_index + n_chunks_per_piece - 1)
+        piece_range =
+            max(first(last_range), (piece_first_chunk_index - 1) * chunk_length + 1):min(
+                last(last_range),
+                piece_last_chunk_index * chunk_length,
+            )
+        piece_destination = view(
+            destination,
+            ntuple(dim -> axes(destination, dim), N - 1)...,
+            (first(piece_range) - first(last_range) + 1):(last(piece_range) - first(last_range) + 1),
+        )
+        read_chunks!(
+            array,
+            piece_destination,
+            (ranges[1:(N - 1)]..., piece_range),
+            scratch_per_worker[current_worker_id(piece_index, n_pieces)],
+        )
+        return nothing
+    end
+    return true
 end
 
 # DiskArrays finds the chunks of `Int` positions only, so indices of other integer types are converted first.

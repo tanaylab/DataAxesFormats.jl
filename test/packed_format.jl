@@ -96,6 +96,36 @@ function verify_lazy_dense_matrix_invalidation(daf::DafWriter)::Nothing
     return nothing
 end
 
+# Verify that `read_chunks_in_parallel!` reads each of the `ranges_list` of a lazy `ChunkedArray` as the `expected`
+# values, in pieces of one chunk and of two chunks along the last dimension, and that it declines a read of a single
+# piece. Each of the ranges spans at least three chunks along the last dimension. Inside a parallel loop it declines
+# every read.
+function verify_parallel_chunk_reads(
+    lazy::DataAxesFormats.PackedFormat.ChunkedArray{T, N},
+    expected::AbstractArray{T, N},
+    ranges_list::AbstractVector,
+)::Nothing where {T, N}
+    read_chunks_in_parallel! = DataAxesFormats.PackedFormat.read_chunks_in_parallel!
+    is_parallel_expected = max_concurrent_workers() > 1
+    chunk_length = lazy.chunk_shape[N]
+    for ranges in ranges_list
+        n_chunks = cld(last(ranges[N]), chunk_length) - div(first(ranges[N]) - 1, chunk_length)
+        @assert n_chunks >= 3
+        chunk_slab_bytes = chunk_length * sizeof(T) * prod(length, ranges[1:(N - 1)]; init = 1)
+        for n_chunks_per_piece in (1, 2)
+            destination = Array{T, N}(undef, length.(ranges))
+            piece_bytes = n_chunks_per_piece * chunk_slab_bytes
+            @test read_chunks_in_parallel!(lazy, destination, ranges; piece_bytes) == is_parallel_expected
+            if is_parallel_expected
+                @test destination == expected[ranges...]
+            end
+        end
+        destination = Array{T, N}(undef, length.(ranges))
+        @test !read_chunks_in_parallel!(lazy, destination, ranges; piece_bytes = n_chunks * chunk_slab_bytes)
+    end
+    return nothing
+end
+
 function with_packed_dense_vector_round_trip(action::Function, create_daf::Function)::Nothing
     # 10,000-element Float32: 40 KB >= threshold; `chunks_for` returns `(2048,)`, so 5 chunks.
     mktempdir() do path
@@ -2358,6 +2388,11 @@ nested_test("packed_format") do
                 @test json["packed_format"] === "indexed+zipped"
                 @test json["chunk_shape"] == [2048, 1]
                 verify_lazy_dense_matrix_pooling(daf)
+                verify_parallel_chunk_reads(
+                    get_matrix(daf, "row", "col", "data").array,
+                    Matrix{Float32}(reshape(Float32.(1:(4096 * 3)), 4096, 3)),
+                    [(1:4096, 1:3), (3:4000, 1:3)],
+                )
                 verify_lazy_dense_matrix_invalidation(daf)
                 return nothing
             end
@@ -2370,6 +2405,11 @@ nested_test("packed_format") do
                 json = JSON.parsefile(joinpath(path, "test.daf", "vectors", "elem", "data.json"))
                 @test json["packed_format"] === "indexed+zipped"
                 @test json["chunk_shape"] == [2048]
+                verify_parallel_chunk_reads(
+                    get_vector(daf, "elem", "data").array,
+                    Float32.(1:10_000),
+                    [(1:10_000,), (2:9_999,), (2_051:6_149,)],
+                )
                 return nothing
             end
         end
@@ -2546,6 +2586,17 @@ nested_test("packed_format") do
                 @test get(json["colptr"], "packed_format", nothing) === nothing
                 @test json["rowval"]["packed_format"] === "indexed+zipped"
                 @test json["nzval"]["packed_format"] === "indexed+zipped"
+                lazy = get_matrix(daf, "row", "col", "data").array
+                verify_parallel_chunk_reads(
+                    lazy.rowval_source,
+                    Int32[((position - 1) % 8192) + 1 for position in 1:32_768],
+                    [(1:32_768,), (5:30_000,)],
+                )
+                verify_parallel_chunk_reads(
+                    lazy.nzval_source,
+                    Float32[(div(position - 1, 8192) + 1) * (((position - 1) % 8192) + 1) for position in 1:32_768],
+                    [(1:32_768,), (5:30_000,)],
+                )
                 verify_lazy_sparse_matrix_invalidation(daf)
                 return nothing
             end
@@ -2636,6 +2687,11 @@ nested_test("packed_format") do
                 @test json["packed_format"] === "indexed+zipped"
                 @test json["chunk_shape"] == [2048, 1]
                 verify_lazy_dense_matrix_pooling(daf)
+                verify_parallel_chunk_reads(
+                    get_matrix(daf, "row", "col", "data").array,
+                    Matrix{Float32}(reshape(Float32.(1:(4096 * 3)), 4096, 3)),
+                    [(1:4096, 1:3), (3:4000, 1:3)],
+                )
                 return nothing
             end
         end
@@ -2647,6 +2703,11 @@ nested_test("packed_format") do
                 json = read_entry_json(zip_path, "vectors/elem/data.json")
                 @test json["packed_format"] === "indexed+zipped"
                 @test json["chunk_shape"] == [2048]
+                verify_parallel_chunk_reads(
+                    get_vector(daf, "elem", "data").array,
+                    Float32.(1:10_000),
+                    [(1:10_000,), (2:9_999,), (2_051:6_149,)],
+                )
                 return nothing
             end
         end
