@@ -23,6 +23,7 @@ using TanayLabUtilities
 import ..Contracts.contract_documentation
 import TanayLabUtilities.Documentation.DefaultValue
 import TanayLabUtilities.Documentation.FunctionMetadata
+import TanayLabUtilities.Documentation.argument_name
 import TanayLabUtilities.Documentation.collect_defaults
 import TanayLabUtilities.Documentation.function_metadata
 import TanayLabUtilities.Documentation.get_metadata
@@ -182,6 +183,8 @@ Mark a function as a `Daf` computation. This has the following effects:
     documentation string (for a single contract case), or [`CONTRACT1`](@ref) and [`CONTRACT2`](@ref) (for the dual
     contract case), or [`CONTRACT1`](@ref) and [`CONTRACT2`](@ref) and [`CONTRACT3`](@ref) (for the triple contract
     case).
+  - Its body is compiled once, for the declared types of its `Daf` parameters. It isn't compiled again for each type of
+    `Daf` data it is given (memory, files, chains, ...).
 
 !!! note
 
@@ -211,10 +214,11 @@ macro computation(contract, definition)
     function_module = __module__
     full_name = "$(function_module).$(function_name)"
 
+    contracts = [function_module.eval(contract)]
     set_metadata_of_function(
         function_module,
         function_name,
-        FunctionMetadata([function_module.eval(contract)], collect_defaults(function_module, inner_definition)),
+        FunctionMetadata(contracts, collect_defaults(function_module, inner_definition)),
     )
 
     inner_definition[:name] = Symbol(function_name, :_compute)
@@ -223,7 +227,7 @@ macro computation(contract, definition)
         :(DataAxesFormats.Computations.computation_wrapper(
             $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[1],
             $full_name,
-            $(ExprTools.combinedef(inner_definition)),
+            $(unspecialized_compute_definition(inner_definition, contracts)),
         )),
         pass_args(get(outer_definition, :args, []); is_named = false)...,
         pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
@@ -248,13 +252,11 @@ macro computation(first_contract, second_contract, definition)
     function_module = __module__
     full_name = "$(function_module).$(function_name)"
 
+    contracts = [function_module.eval(first_contract), function_module.eval(second_contract)]
     set_metadata_of_function(
         function_module,
         function_name,
-        FunctionMetadata(
-            [function_module.eval(first_contract), function_module.eval(second_contract)],
-            collect_defaults(function_module, inner_definition),
-        ),
+        FunctionMetadata(contracts, collect_defaults(function_module, inner_definition)),
     )
 
     inner_definition[:name] = Symbol(function_name, :_compute)
@@ -264,7 +266,7 @@ macro computation(first_contract, second_contract, definition)
             $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[1],
             $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[2],
             $full_name,
-            $(ExprTools.combinedef(inner_definition)),
+            $(unspecialized_compute_definition(inner_definition, contracts)),
         )),
         pass_args(get(outer_definition, :args, []); is_named = false)...,
         pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
@@ -289,17 +291,15 @@ macro computation(first_contract, second_contract, third_contract, definition)
     function_module = __module__
     full_name = "$(function_module).$(function_name)"
 
+    contracts = [
+        function_module.eval(first_contract),
+        function_module.eval(second_contract),
+        function_module.eval(third_contract),
+    ]
     set_metadata_of_function(
         function_module,
         function_name,
-        FunctionMetadata(
-            [
-                function_module.eval(first_contract),
-                function_module.eval(second_contract),
-                function_module.eval(third_contract),
-            ],
-            collect_defaults(function_module, inner_definition),
-        ),
+        FunctionMetadata(contracts, collect_defaults(function_module, inner_definition)),
     )
 
     inner_definition[:name] = Symbol(function_name, :_compute)
@@ -310,13 +310,52 @@ macro computation(first_contract, second_contract, third_contract, definition)
             $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[2],
             $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[3],
             $full_name,
-            $(ExprTools.combinedef(inner_definition)),
+            $(unspecialized_compute_definition(inner_definition, contracts)),
         )),
         pass_args(get(outer_definition, :args, []); is_named = false)...,
         pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
     )
 
     return esc(ExprTools.combinedef(outer_definition))
+end
+
+# The definition of the function that does the work of a computation. It is compiled once, for the declared types of its
+# `Daf` parameters, and not again for each type of `Daf` data it is given. It reaches that data only through calls of
+# the `Daf` API, so its code gains nothing from the concrete type.
+function unspecialized_compute_definition(inner_definition::Dict{Symbol, Any}, contracts::AbstractVector)::Expr
+    compute_definition = copy(inner_definition)
+    args = copy(get(inner_definition, :args, Any[]))
+    kwargs = copy(get(inner_definition, :kwargs, Any[]))
+    if any(contract.name === nothing for contract in contracts)
+        args[1] = nospecialize_parameter(args[1])
+    end
+    contract_names = Set{String}(contract.name for contract in contracts if contract.name !== nothing)
+    for (index, kwarg) in enumerate(kwargs)
+        if string(argument_name(kwarg)) in contract_names
+            kwargs[index] = nospecialize_parameter(kwarg)
+        end
+    end
+    if !isempty(args)
+        compute_definition[:args] = args
+    end
+    if !isempty(kwargs)
+        compute_definition[:kwargs] = kwargs
+    end
+    body = compute_definition[:body]
+    if !(body isa Expr && body.head == :block)
+        compute_definition[:body] = Expr(:block, body)  # E.g., the call which `@logged` makes the body.
+    end
+    return Expr(
+        :macrocall,
+        GlobalRef(Base, Symbol("@nospecializeinfer")),
+        nothing,
+        ExprTools.combinedef(compute_definition),
+    )
+end
+
+# A parameter of a function definition, which the function isn't specialized on.
+function nospecialize_parameter(parameter::Any)::Expr
+    return Expr(:macrocall, GlobalRef(Base, Symbol("@nospecialize")), nothing, parameter)
 end
 
 struct ContractDocumentation <: DocStringExtensions.Abbreviation

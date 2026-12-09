@@ -237,6 +237,34 @@ Draws from its `rng` parameter.
     return rand(rng)
 end
 
+# The argument types of each specialization of the function which does the work of the computation `name`. This
+# function is a closure of the computation, so it is found by its generated name.
+function compute_specialization_types(name::AbstractString)::Vector{Type}
+    specialization_types = Type[]
+    for binding_name in names(Main; all = true)
+        if occursin("#$(name)_compute#", string(binding_name))
+            callable_type = getfield(Main, binding_name)
+            if callable_type isa Type
+                matches = Base._methods_by_ftype(Tuple{callable_type, Vararg{Any}}, -1, Base.get_world_counter())
+                for match in matches
+                    for instance in Base.specializations(match.method)
+                        push!(specialization_types, instance.specTypes)
+                    end
+                end
+            end
+        end
+    end
+    return specialization_types
+end
+
+# Whether a specialization's argument types include a concrete type of `Daf` data.
+function is_specialized_on_daf(specialization_type::Type)::Bool
+    return any(
+        parameter isa Type && parameter <: DafReader && isconcretetype(parameter) for
+        parameter in Base.unwrap_unionall(specialization_type).parameters
+    )
+end
+
 nested_test("computations") do
     nested_test("access") do
         nested_test("!contract") do
@@ -445,6 +473,17 @@ nested_test("computations") do
             @test cross(first; second) === nothing
             @test get_scalar(first, "quality") == 1.0
             @test get_scalar(second, "version") == "0.0"
+        end
+
+        nested_test("unspecialized") do
+            set_scalar!(first, "version", "0.0")
+            set_scalar!(second, "quality", 1.0)
+            chain = chain_writer([second, MemoryDaf(; name = "top!")]; name = "chain!")
+            @test cross(first; second) === nothing
+            @test cross(first; second = chain, overwrite = true) === nothing
+            specialization_types = compute_specialization_types("cross")
+            @test !isempty(specialization_types)
+            @test !any(is_specialized_on_daf, specialization_types)
         end
 
         nested_test("note") do
