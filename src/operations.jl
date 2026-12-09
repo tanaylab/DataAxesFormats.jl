@@ -25,7 +25,6 @@ export StdN
 export Sum
 export Var
 export VarN
-export compute_grouped_columns_reduction!
 export compute_grouped_reduction
 export compute_grouped_reduction!
 export error_invalid_parameter_value
@@ -2712,23 +2711,9 @@ function is_column_streamable(operation::ReductionOperation, matrix::AbstractMat
     )
 end
 
-"""
-    compute_grouped_columns_reduction!(
-        output::AbstractMatrix,
-        operation::ReductionOperation,
-        matrix::StorageMatrix,
-        column_indices_per_group::AbstractVector{<:AbstractVector{<:Integer}},
-    )::Nothing
-
-Reduce the columns of a column-major `matrix` per group into the `output`, which has one row per row of the `matrix` and
-one column per group. Each group is a non-empty vector of column indices, and groups may share columns. The `output`
-must be able to hold the values of `reduction_result_type` of the `operation`. The `operation` must
-[`supports_grouped_reduction`](@ref) or [`supports_buffer_reduction`](@ref). A row-major `matrix` isn't supported.
-
-The groups are reduced in parallel. Each group reads its columns once using the TanayLabUtilities column readers, so a
-lazy `matrix` is read one column at a time. Since the groups read the columns out of order, a memory-mapped `matrix` is
-first read in its order.
-"""
+# Reduce the columns of each group of a column-major `matrix` into the `output`, which has one row per row of the
+# `matrix` and one column per group. Each group is a non-empty vector of column indices. The groups are reduced in
+# parallel, and each one reads its columns once, keeping a state (or a buffer of values) per row.
 function compute_grouped_columns_reduction!(
     output::AbstractMatrix,
     operation::ReductionOperation,

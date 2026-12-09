@@ -976,6 +976,7 @@ nested_test("operations") do
         nested_test("grouped_columns") do
             compute_reduction = DataAxesFormats.Registry.compute_reduction
             reduction_result_type = DataAxesFormats.Registry.reduction_result_type
+            compute_grouped_columns_reduction! = DataAxesFormats.Operations.compute_grouped_columns_reduction!
             column_indices_per_group = [[5, 1], [2, 4, 7], [6]]
             integers = [
                 0 0 0 2 1 0 4
@@ -1317,12 +1318,12 @@ nested_test("operations") do
                 nested_test("grouped_columns") do
                     matrix = UInt32[4_000_000_000 4_000_000_000 1; 4_000_000_000 1 2]
                     output = Matrix{UInt64}(undef, 2, 2)
-                    compute_grouped_columns_reduction!(output, Sum(), matrix, [[1, 2], [3]])
+                    DataAxesFormats.Operations.compute_grouped_columns_reduction!(output, Sum(), matrix, [[1, 2], [3]])
                     @test output == UInt64[8_000_000_000 1; 4_000_000_001 2]
                     @test_throws chomp("""
                                  the reduction operation: Sum
                                  overflows the state type: UInt32
-                                 """) compute_grouped_columns_reduction!(
+                                 """) DataAxesFormats.Operations.compute_grouped_columns_reduction!(
                         Matrix{UInt32}(undef, 2, 2),
                         Sum(; type = UInt32),
                         matrix,

@@ -1274,63 +1274,6 @@
 </section>
 </details>
 </article>
-<article>
-<details class="docstring" open="true">
-<summary id="DataAxesFormats.Operations.compute_grouped_columns_reduction!">
-<a class="docstring-binding" href="#DataAxesFormats.Operations.compute_grouped_columns_reduction!">
-<code>DataAxesFormats.Operations.compute_grouped_columns_reduction!
-</code>
-</a> — 
-<span class="docstring-category">Function
-</span>
-</summary>
-<section>
-<div>
-<pre>
-<code class="language-julia hljs">compute_grouped_columns_reduction!(
-    output::AbstractMatrix,
-    operation::ReductionOperation,
-    matrix::StorageMatrix,
-    column_indices_per_group::AbstractVector{&lt;:AbstractVector{&lt;:Integer}},
-)::Nothing
-</code>
-</pre>
-<p>Reduce the columns of a column-major 
-<code>matrix
-</code> per group into the 
-<code>output
-</code>, which has one row per row of the 
-<code>matrix
-</code> and one column per group. Each group is a non-empty vector of column indices, and groups may share columns. The 
-<code>output
-</code> must be able to hold the values of 
-<code>reduction_result_type
-</code> of the 
-<code>operation
-</code>. The 
-<code>operation
-</code> must 
-<a href="registry.html#DataAxesFormats.Registry.supports_grouped_reduction">
-<code>supports_grouped_reduction
-</code>
-</a> or 
-<a href="registry.html#DataAxesFormats.Registry.supports_buffer_reduction">
-<code>supports_buffer_reduction
-</code>
-</a>. A row-major 
-<code>matrix
-</code> isn&#39;t supported.
-</p>
-<p>The groups are reduced in parallel. Each group reads its columns once using the TanayLabUtilities column readers, so a lazy 
-<code>matrix
-</code> is read one column at a time. Since the groups read the columns out of order, a memory-mapped 
-<code>matrix
-</code> is first read in its order.
-</p>
-</div>
-</section>
-</details>
-</article>
 <h2 id="Support-functions">
 <a class="docs-heading-anchor" href="#Support-functions">Support functions
 </a>
@@ -1812,12 +1755,6 @@
 <li>
 <a href="operations.html#DataAxesFormats.Operations.VarN">
 <code>DataAxesFormats.Operations.VarN
-</code>
-</a>
-</li>
-<li>
-<a href="operations.html#DataAxesFormats.Operations.compute_grouped_columns_reduction!">
-<code>DataAxesFormats.Operations.compute_grouped_columns_reduction!
 </code>
 </a>
 </li>
