@@ -147,6 +147,12 @@ const READS = Pair{String, Function}[
     "get_matrix.sparse_float64" => daf -> Core.invokelatest(get_matrix, daf, "gene", "gene", "correlation"),
     "query" => daf -> Core.invokelatest(getindex, daf, "@ cell : age"),
     "query.mask" => daf -> Core.invokelatest(getindex, daf, "@ gene [ is_marker ] : is_lateral"),
+    "query.reduction" => daf -> Core.invokelatest(getindex, daf, "@ gene @ cell :: fraction >- Median"),
+    "query.mask.reduction" => daf -> Core.invokelatest(
+        getindex,
+        daf,
+        "@ cell @ gene [ is_marker ] :: fraction >- Median",
+    ),
     "get_query.cache" => daf -> Core.invokelatest(get_query, daf, "@ cell : age"; cache = false),
     "has_axis" => daf -> Core.invokelatest(has_axis, daf, "cell"),
     "has_vector" => daf -> Core.invokelatest(has_vector, daf, "cell", "age"),

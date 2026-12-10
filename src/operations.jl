@@ -2316,7 +2316,10 @@ function compute_reduction(operation::ReductionOperation, input::StorageMatrix, 
         return compute_reduction(operation, flip(input), other_axis(axis))
     elseif axis == 1
         # All the rows are in one group.
-        return vec(compute_grouped_reduction(operation, input, StepRangeLen(1, 0, size(input, 1)), 1))
+        output = compute_grouped_reduction(operation, input, StepRangeLen(1, 0, size(input, 1)), 1)
+        return @barrier begin
+            vec(output)
+        end
     else
         return compute_columns_reduction(operation, input)
     end
@@ -2430,14 +2433,20 @@ function compute_grouped_reduction(
     n_groups::Integer,
 )::StorageMatrix
     return with_column_major(matrix) do column_major_matrix
-        output = Matrix{reduction_result_type(operation, eltype(column_major_matrix))}(
-            undef,
+        output = Core.invokelatest(
+            uninitialized_matrix,
+            reduction_result_type(operation, eltype(column_major_matrix)),
             n_groups,
             size(column_major_matrix, 2),
         )
         compute_grouped_reduction!(output, operation, column_major_matrix, group_index_per_row, n_groups)
         return output
     end
+end
+
+# An uninitialized matrix of `T`, an element type which callers only know at run time. A function barrier for the type.
+function uninitialized_matrix(::Type{T}, n_rows::Integer, n_columns::Integer)::Matrix{T} where {T}
+    return Matrix{T}(undef, n_rows, n_columns)
 end
 
 """

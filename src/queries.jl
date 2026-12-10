@@ -4282,7 +4282,12 @@ function reduce_matrix_to_row(
     vector_state.property_axis_name = nothing
 
     if query_state.what_for == :compute
-        if eltype(matrix_state.matrix_values) <: AbstractString && !supports_strings(reduce_to_row.reduction_operation)
+        matrix_values = matrix_state.matrix_values
+        @assert matrix_values !== nothing
+        has_values = (@barrier begin
+            length(matrix_values) > 0
+        end)::Bool
+        if eltype(matrix_values) <: AbstractString && !supports_strings(reduce_to_row.reduction_operation)
             error_at_state(
                 query_state,
                 """
@@ -4290,9 +4295,7 @@ function reduce_matrix_to_row(
                 for the reduction operation: $(typeof(reduce_to_row.reduction_operation))
                 """,
             )
-        elseif length(matrix_state.matrix_values) > 0
-            matrix_values = matrix_state.matrix_values
-            @assert matrix_values !== nothing
+        elseif has_values
             vector_state.vector_values = compute_reduction(reduce_to_row.reduction_operation, matrix_values, Rows)
         elseif length(vector_state.vector_values) == 0
             result_type = reduction_result_type(reduce_to_row.reduction_operation, eltype(matrix_state.matrix_values))
