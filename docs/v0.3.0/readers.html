@@ -843,6 +843,51 @@ true
 </article>
 <article>
 <details class="docstring" open="true">
+<summary id="DataAxesFormats.Readers.is_same_axis">
+<a class="docstring-binding" href="#DataAxesFormats.Readers.is_same_axis">
+<code>DataAxesFormats.Readers.is_same_axis
+</code>
+</a> — 
+<span class="docstring-category">Function
+</span>
+</summary>
+<section>
+<div>
+<pre>
+<code class="language-julia hljs">is_same_axis(
+    first_daf::DafReader,
+    second_daf::DafReader,
+    first_axis::AbstractString,
+    second_axis::AbstractString = first_axis,
+)::Bool
+</code>
+</pre>
+<p>Whether the 
+<code>first_axis
+</code> of the 
+<code>first_daf
+</code> has the same entries, in the same order, as the 
+<code>second_axis
+</code> of the 
+<code>second_daf
+</code>.
+</p>
+<p>This first verifies both axes exist.
+</p>
+<pre>
+<code class="language-julia hljs">is_same_axis(example_metacells_daf(), example_metacells_daf(), &quot;type&quot;)
+
+# output
+
+true
+</code>
+</pre>
+</div>
+</section>
+</details>
+</article>
+<article>
+<details class="docstring" open="true">
 <summary id="DataAxesFormats.Readers.axis_entries">
 <a class="docstring-binding" href="#DataAxesFormats.Readers.axis_entries">
 <code>DataAxesFormats.Readers.axis_entries
@@ -2024,6 +2069,12 @@ is_leaf(daf_type::Type{&lt;:DafReader})::Bool
 <li>
 <a href="readers.html#DataAxesFormats.Readers.is_leaf">
 <code>DataAxesFormats.Readers.is_leaf
+</code>
+</a>
+</li>
+<li>
+<a href="readers.html#DataAxesFormats.Readers.is_same_axis">
+<code>DataAxesFormats.Readers.is_same_axis
 </code>
 </a>
 </li>

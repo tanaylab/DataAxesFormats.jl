@@ -1947,12 +1947,12 @@ function is_axis_query(query_sequence::QueryString)::Bool
 end
 
 """
-    query_axis_name(query::QueryString)::AbstractString
+    query_axis_name(query::QueryString)::String
 
 Return the axis name of a query. This must only be applied to queries that have a vector result that specify an axis,
 that is, if [`is_axis_query`](@ref).
 """
-function query_axis_name(query_string::QueryString)::AbstractString
+function query_axis_name(query_string::QueryString)::String
     query_sequence = as_query_sequence(query_string)
     query_state = get_query_final_state(nothing, as_query_sequence(query_sequence), :axis_name)
     @assert is_all_stack(query_state, (VectorState,))
@@ -1961,7 +1961,7 @@ function query_axis_name(query_string::QueryString)::AbstractString
     @assert entries_axis_name !== nothing
     @assert vector_state.property_name == "name"
     @assert entries_axis_name == vector_state.property_axis_name
-    return entries_axis_name
+    return String(entries_axis_name)
 end
 
 """

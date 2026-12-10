@@ -50,6 +50,7 @@ export has_matrix
 export has_scalar
 export has_vector
 export is_leaf
+export is_same_axis
 export matrices_set
 export matrix_metadata
 export matrix_version_counter
@@ -559,6 +560,45 @@ function axis_length(daf::DafReader, axis::AbstractString)::Int64
         # Formats.assert_valid_cache(daf)
         return result
     end
+end
+
+"""
+    is_same_axis(
+        first_daf::DafReader,
+        second_daf::DafReader,
+        first_axis::AbstractString,
+        second_axis::AbstractString = first_axis,
+    )::Bool
+
+Whether the `first_axis` of the `first_daf` has the same entries, in the same order, as the `second_axis` of the
+`second_daf`.
+
+This first verifies both axes exist.
+
+```jldoctest
+is_same_axis(example_metacells_daf(), example_metacells_daf(), "type")
+
+# output
+
+true
+```
+"""
+function is_same_axis(
+    first_daf::DafReader,
+    second_daf::DafReader,
+    first_axis::AbstractString,
+    second_axis::AbstractString = first_axis,
+)::Bool
+    if axis_length(first_daf, first_axis) != axis_length(second_daf, second_axis)
+        result = false
+    else
+        result = is_equal_array(axis_vector(first_daf, first_axis), axis_vector(second_daf, second_axis))
+    end
+    @debug (
+        "is_same_axis first_daf: $(brief(first_daf)) second_daf: $(brief(second_daf)) " *
+        "first_axis: $(first_axis) second_axis: $(second_axis) result: $(result)"
+    ) _group = :daf_gets
+    return result
 end
 
 function require_axis(daf::DafReader, what_for::AbstractString, axis::AbstractString; for_change::Bool = false)::Nothing

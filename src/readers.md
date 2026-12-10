@@ -19,6 +19,7 @@ DataAxesFormats.Readers.get_scalar
 DataAxesFormats.Readers.has_axis
 DataAxesFormats.Readers.axes_set
 DataAxesFormats.Readers.axis_length
+DataAxesFormats.Readers.is_same_axis
 DataAxesFormats.Readers.axis_entries
 DataAxesFormats.Readers.axis_vector
 DataAxesFormats.Readers.axis_indices
