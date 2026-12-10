@@ -87,9 +87,20 @@ function files_chain_storage(directory::AbstractString)::Function
     return () -> Core.invokelatest(complete_daf, joinpath(directory, "top"))
 end
 
+# Write the data into the same chain as `files_chain_storage`, and return how to open it to be written to (a
+# `WriteChain`), as each step of a metacells pipeline writes through such a chain.
+function write_chain_storage(directory::AbstractString)::Function
+    files_chain_storage(directory)
+    return () -> Core.invokelatest(complete_daf, joinpath(directory, "top"), "r+")::Chains.WriteChain
+end
+
 # The storage variants, by name. Each writes the data in a directory of its own, and returns how to open it.
-const STORAGES =
-    Dict{String, Function}("memory" => memory_storage, "files" => files_storage, "files_chain" => files_chain_storage)
+const STORAGES = Dict{String, Function}(
+    "memory" => memory_storage,
+    "files" => files_storage,
+    "files_chain" => files_chain_storage,
+    "write_chain" => write_chain_storage,
+)
 
 # Each case, and each storage's opening, calls the API through `Core.invokelatest`, as a user's call is a dynamic call.
 # A small API function called directly is inlined into its caller. Then its own compiled code isn't cached, so a user's
@@ -149,15 +160,16 @@ const READS = Pair{String, Function}[
     ),
 ]
 
-# The cases the workload covers. Each write is made on each writable storage, and each read on a memory repository and
-# on a chain of files repositories. To cover a new case (e.g. one a user's compile report shows), add a line to `WRITES`
-# or `READS`.
+# The cases the workload covers. Each write is made on each writable storage, and each read on a memory repository, on
+# a chain of files repositories, and on that chain opened to be written to. To cover a new case (e.g. one a user's
+# compile report shows), add a line to `WRITES` or `READS`.
 const COMPILE_CASES = vcat(
     CompileCase[
-        CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files") for (name, call) in WRITES
+        CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files", "write_chain") for
+        (name, call) in WRITES
     ],
     CompileCase[
-        CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files_chain") for
+        CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files_chain", "write_chain") for
         (name, call) in READS
     ],
 )
