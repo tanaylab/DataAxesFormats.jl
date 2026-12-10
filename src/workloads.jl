@@ -200,8 +200,10 @@ function run_workload()::Nothing
     return nothing
 end
 
+# Debug logging makes progress meters, so the loops compile for them, and a user's session (without debug logging)
+# compiles them again. So the workload always runs without it, whoever installs the package.
 @compile_workload begin
-    run_workload()
+    withenv(run_workload, "JULIA_DEBUG" => nothing)
 end
 
 end  # module
