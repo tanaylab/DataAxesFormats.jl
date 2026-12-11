@@ -385,7 +385,7 @@ function Formats.has_data_read_lock(view::DafView)::Bool
     return Formats.has_data_read_lock(view.daf)
 end
 
-function Formats.begin_data_write_lock(view::DafView, what::Any...)::Nothing  # UNTESTED
+function Formats.begin_data_write_lock(view::DafView, what::Any...)::Nothing  # NOT COMPILED
     invoke(Formats.begin_data_write_lock, Tuple{DafReader, Vararg{Any}}, view, what...)
     return Formats.begin_data_write_lock(view.daf, what...)
 end
@@ -395,7 +395,7 @@ function Formats.end_data_write_lock(view::DafView, what::Any...)::Nothing
     return invoke(Formats.end_data_write_lock, Tuple{DafReader, Vararg{Any}}, view, what...)
 end
 
-function Formats.has_data_write_lock(::DafView)::Bool  # UNTESTED
+function Formats.has_data_write_lock(::DafView)::Bool  # NOT COMPILED
     return false
 end
 

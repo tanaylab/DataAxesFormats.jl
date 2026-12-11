@@ -1398,12 +1398,12 @@ mutable struct NamesState
     names_set::Maybe{Set{String}}
 end
 
-function print_query_stack_entry(query_operation::QueryOperation)::Nothing  # UNTESTED
+function print_query_stack_entry(query_operation::QueryOperation)::Nothing  # NOT COMPILED
     println("   query_operation: $(query_operation)")
     return nothing
 end
 
-function print_query_stack_entry(names_state::NamesState)::Nothing  # UNTESTED
+function print_query_stack_entry(names_state::NamesState)::Nothing  # NOT COMPILED
     println("   names_set: $(brief(names_state.names_set))")  # NOJET
     return nothing
 end
@@ -1412,7 +1412,7 @@ mutable struct ScalarState
     scalar_value::Maybe{StorageScalar}
 end
 
-function print_query_stack_entry(scalar_state::ScalarState)::Nothing  # UNTESTED
+function print_query_stack_entry(scalar_state::ScalarState)::Nothing  # NOT COMPILED
     println("   scalar_value: $(scalar_state.scalar_value)")
     return nothing
 end
@@ -1499,11 +1499,11 @@ function Base.copy(vector_state::VectorState)::VectorState
     return copy_state
 end
 
-function print_query_stack_entry(vector_state::VectorState)::Nothing  # UNTESTED
+function print_query_stack_entry(vector_state::VectorState)::Nothing  # NOT COMPILED
     return print_vector_state(vector_state, "")
 end
 
-function print_vector_state(vector_state::VectorState, indent::AbstractString)::Nothing  # UNTESTED
+function print_vector_state(vector_state::VectorState, indent::AbstractString)::Nothing  # NOT COMPILED
     println("   $(indent)entries_axis_name: $(vector_state.entries_axis_name)")
     println("   $(indent)vector_entries: $(brief(vector_state.vector_entries)) = $(vector_state.vector_entries)")
     println("   $(indent)property_name: $(vector_state.property_name)")
@@ -1562,7 +1562,7 @@ function MatrixState()::MatrixState
     return MatrixState(nothing, nothing, nothing, nothing, nothing, nothing)
 end
 
-function print_query_stack_entry(matrix_state::MatrixState)::Nothing  # UNTESTED
+function print_query_stack_entry(matrix_state::MatrixState)::Nothing  # NOT COMPILED
     println("   rows_state:")
     print_vector_state(matrix_state.rows_state, "  ")  # NOJET
     println("   columns_state:")
@@ -1594,7 +1594,7 @@ function assert_is_valid(query_state::QueryState)::Nothing
     end
 end
 
-function print_query_state(query_state::QueryState, where::AbstractString)::Nothing  # UNTESTED
+function print_query_state(query_state::QueryState, where::AbstractString)::Nothing  # NOT COMPILED
     println("AT: $(where) FOR: $(query_state.what_for)")
     println("FULL: $(query_state.query_sequence)")
     if query_state.what_for == :exists
@@ -5602,7 +5602,7 @@ function as_booleans(vector::AbstractVector{<:Real})::Union{AbstractVector{Bool}
     return map(!iszero, vector)
 end
 
-function as_booleans(matrix::Union{AbstractMatrix{Bool}, BitMatrix})::Union{AbstractMatrix{Bool}, BitMatrix}  # UNTESTED
+function as_booleans(matrix::Union{AbstractMatrix{Bool}, BitMatrix})::Union{AbstractMatrix{Bool}, BitMatrix}  # NOT COMPILED
     return matrix
 end
 
@@ -5610,7 +5610,7 @@ function as_booleans(matrix::AbstractMatrix{<:AbstractString})::Union{AbstractMa
     return .!isempty.(matrix)
 end
 
-function as_booleans(matrix::AbstractMatrix{<:Real})::Union{AbstractMatrix{Bool}, BitMatrix}  # UNTESTED
+function as_booleans(matrix::AbstractMatrix{<:Real})::Union{AbstractMatrix{Bool}, BitMatrix}  # NOT COMPILED
     return matrix .!= 0
 end
 

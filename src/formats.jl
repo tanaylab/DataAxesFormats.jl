@@ -617,7 +617,7 @@ function format_get_empty_sparse_vector! end
 Allow the `format` to perform finalization once the empty sparse vector has been `filled` (e.g. flushing metadata,
 patching chunk checksums). The default does nothing.
 """
-function format_filled_empty_sparse_vector!( # UNTESTED
+function format_filled_empty_sparse_vector!(  # NOT COMPILED
     ::FormatWriter,
     ::AbstractString,
     ::AbstractString,
@@ -835,7 +835,7 @@ function format_get_empty_sparse_matrix! end
 Allow the `format` to perform finalization once the `colptr`, `rowval` and `nzval` of the empty sparse matrix have been
 filled (e.g. flushing metadata, patching chunk checksums). The default does nothing.
 """
-function format_filled_empty_sparse_matrix!( # UNTESTED
+function format_filled_empty_sparse_matrix!(  # NOT COMPILED
     ::FormatWriter,
     ::AbstractString,
     ::AbstractString,
@@ -1896,7 +1896,7 @@ function empty_cache!(daf::DafReader; clear::Maybe{CacheGroup} = nothing, keep::
     return nothing
 end
 
-function assert_valid_cache(format::FormatReader)::Nothing
+function assert_valid_cache(format::FormatReader)::Nothing  # NOT COMPILED
     for cache_key in keys(format.internal.cache)
         type, key, _ = cache_key
         if type == CachedAxis

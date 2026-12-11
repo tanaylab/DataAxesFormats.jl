@@ -66,8 +66,8 @@ deps/.did.format: *.md */*.jl deps/format.sh deps/format.jl deps/reflow.py
 precompile:
 	@$(call RUN_LOGGED,deps/precompile.sh,precompile)
 
-deps/.did.lint deps/.did.floss deps/.did.jet deps/.did.aqua deps/.did.test docs/$(DOCS_VERSION)/index.html: \
-    | precompile
+deps/.did.lint deps/.did.floss deps/.did.jet deps/.did.aqua deps/.did.test deps/.did.code_lines \
+    docs/$(DOCS_VERSION)/index.html: | precompile
 
 # In a full build (`ci`, which is also the default goal), the stages are ordered so they can run in parallel (`make
 # -j`). The formatter rewrites the sources, so it runs first. The check that everything is staged runs after everything
@@ -92,7 +92,7 @@ deps/.did.lint: *.toml src/*.jl test/*.toml test/*.jl deps/lint.sh deps/lint.jl 
 .PHONY: floss
 floss: deps/.did.floss
 
-deps/.did.floss: *.toml src/*.jl test/*.toml test/*.jl deps/floss.sh deps/floss.jl
+deps/.did.floss: *.toml src/*.jl test/*.toml test/*.jl deps/floss.sh deps/floss.jl deps/package_methods.jl
 	@$(call RUN_LOGGED,deps/floss.sh,floss)
 	@touch deps/.did.floss
 
@@ -126,10 +126,19 @@ deps/.did.coverage: deps/.did.test deps/line_coverage.sh deps/line_coverage.jl
 	@$(call RUN_LOGGED,deps/line_coverage.sh,line_coverage)
 	@touch deps/.did.coverage
 
+.PHONY: code_lines
+code_lines: deps/.did.code_lines
+
+# The code lines of the sources, in `deps/code_lines_table.log`, tell the untested lines check which lines without a
+# coverage count are code which the tests never compiled.
+deps/.did.code_lines: *.toml src/*.jl deps/code_lines.sh deps/code_lines.jl deps/package_methods.jl
+	@$(call RUN_LOGGED,deps/code_lines.sh,code_lines)
+	@touch deps/.did.code_lines
+
 .PHONY: untested_lines
 untested_lines: deps/.did.untested
 
-deps/.did.untested: deps/.did.coverage deps/untested_lines.sh
+deps/.did.untested: deps/.did.coverage deps/.did.code_lines deps/untested_lines.sh
 	@$(call RUN_LOGGED,deps/untested_lines.sh,untested_lines)
 	@touch deps/.did.untested
 

@@ -284,7 +284,7 @@ end
 
 Similar to [`parse_number_type_value`](@ref), but only accept integer (signed or unsigned) types.
 """
-function parse_int_type_value(  # UNTESTED
+function parse_int_type_value(  # NOT COMPILED
     operation_name::Token,
     parameter_name::AbstractString,
     parameter_value::Token,

@@ -4,17 +4,19 @@ if ! compgen -G "*/*.cov" > /dev/null; then
     echo "ERROR: no coverage files; run the tests first"
     exit 1
 fi
+if [ ! -f deps/code_lines_table.log ]; then
+    echo "ERROR: no code lines table; run deps/code_lines.sh first"
+    exit 1
+fi
+# The count of a line is a number if the tests compiled it, `N` if it is code which they never compiled (from the code
+# lines table), and `-` if it isn't code. A number beats `N`, which beats `-`.
 {
     grep -H -n '.' */*.cov
-    # A source file without any coverage file had none of its code run. Its lines are given as non-code, which the
-    # rules below report as functions which were never called. A line which is marked as untested is given as
-    # executable but not run, which is what its marker says it is.
+    cat deps/code_lines_table.log
+    # A source file without any coverage file had none of its code compiled. The code lines table gives its code lines.
     for source in src/*.jl; do
         if ! compgen -G "$source.*.cov" > /dev/null; then
-            awk -v source="$source" '{
-                count = (tolower($0) ~ /# (untested|only seems untested)/) ? "0" : "-"
-                printf "%s.0.cov:%d:        %s %s\n", source, NR, count, $0
-            }' "$source"
+            awk -v source="$source" '{ printf "%s.0.cov:%d:        - %s\n", source, NR, $0 }' "$source"
         fi
     done
 } \
@@ -35,9 +37,9 @@ fi
         next_text = $4
         if (next_file == prev_file && next_line == prev_line) {
             if (next_count != "-") {
-                if (prev_count == "-") {
+                if (prev_count == "-" || prev_count == "N") {
                     prev_count = next_count
-                } else {
+                } else if (next_count != "N") {
                     prev_count += next_count
                 }
             }
@@ -60,8 +62,9 @@ fi
         # state 2: Function body
         # state 3: Comment
         # `func_directive` carries the function-level marker (if any) from the signature line to body
-        # lines: "" = no directive, "untested" = body $3==0 suppressed, "flaky" = body lines get `# FLAKY
-        # TESTED` appended, "seems" = body lines get `# ONLY SEEMS UNTESTED` appended.
+        # lines: "" = no directive, "untested" (`# UNTESTED` or `# NOT COMPILED`) = body lines whose $3 is
+        # "0" or "N" are suppressed, "flaky" = body lines get `# FLAKY TESTED` appended, "seems" = body
+        # lines get `# ONLY SEEMS UNTESTED` appended.
         func_directive = ""
         OFS = "`"
         # Buffer of lines from the `function` keyword through the first body line with a determinate count.
@@ -73,7 +76,7 @@ fi
     function detect_directive(text) {
         if (tolower(text) ~ /# flaky tested/) return "flaky"
         if (tolower(text) ~ /# only seems untested/) return "seems"
-        if (tolower(text) ~ /# untested/) return "untested"
+        if (tolower(text) ~ /# untested|# not compiled/) return "untested"
         return ""
     }
     function flush_buf(   i) {
@@ -117,11 +120,13 @@ fi
     }
     # A signature starts with `function`, possibly after macros (`@logged ...`), or after the `)` which closes a
     # multi-line macro argument (the contract of a `@computation`).
-    state != 3 && ($3 != "-" && $3 != "0") && $4 ~ /^(@.* |\).* )?[ ]*function / && $4 !~ /^function.*end/ {
+    state != 3 && ($3 != "-" && $3 != "0" && $3 != "N") && $4 ~ /^(@.* |\).* )?[ ]*function / &&
+    $4 !~ /^function.*end/ {
         if (buf_count > 0) { flush_buf() }
         state = 1; func_directive = detect_directive($0)
     }
-    state != 3 && ($3 == "-" || $3 == "0") && $4 ~ /^(@.* |\).* )?[ ]*function / && $4 !~ /^function.*end/ {
+    state != 3 && ($3 == "-" || $3 == "0" || $3 == "N") && $4 ~ /^(@.* |\).* )?[ ]*function / &&
+    $4 !~ /^function.*end/ {
         if (buf_count > 0) { flush_buf() }
         # Tentatively treat as uncovered (forces `$3="0"` so an unmarked uncov function gets reported
         # at the signature line). The buffer decision below revises this if the body turns out to be
@@ -164,10 +169,14 @@ fi
         # (`# FLAKY TESTED` / `# ONLY SEEMS UNTESTED` / `# UNTESTED`) wins; otherwise body coverage
         # decides.
         sig_directive = detect_directive(buf[1])
+        if ($3 == "N") {
+            # The tests never compiled the function, so its signature needs `# NOT COMPILED`.
+            set_buf_signature_count("N")
+        }
         if (sig_directive != "") {
             func_directive = sig_directive
-        } else if (state == 2 && $3 != "0") {
-            # Body line has a positive count → function is covered; signature was a multi-line form
+        } else if (state == 2 && $3 != "0" && $3 != "N") {
+            # Body line has a positive count, so the function is covered; signature was a multi-line form
             # that Julia coverage attributed counts to the body. Reclassify the signature as
             # non-executable so the script does not mis-report it as untested.
             set_buf_signature_count("-")
@@ -178,7 +187,7 @@ fi
             set_buf_signature_count("-")
             func_directive = ""
         }
-        # else: state == 2 && $3 == "0" and no marker — keep `func_directive = "untested"`.
+        # else: state == 2 && $3 is "0" or "N" and no marker - keep `func_directive = "untested"`.
         flush_buf()
     }
     # Suppress executable-but-uncovered body lines inside an uncovered function. Lines with a
@@ -188,72 +197,117 @@ fi
     # A line carrying a marker of its own is left alone, so that the signature which marked the whole
     # function - the reason the rest of it is being suppressed - is not suppressed by its own doing
     # and then reported as a marker with nothing to mark.
-    state > 0 && func_directive == "untested" && $3 == "0" && detect_directive($0) == "" { $3 = "-" }
-    # Function-level FLAKY / ONLY SEEMS UNTESTED propagate to body lines that lack their own marker so
-    # the final pass classifies them the same way as the signature.
-    state == 2 && func_directive == "flaky" && tolower($4) !~ /# (flaky tested|untested|only seems untested)/ {
+    state > 0 && func_directive == "untested" && ($3 == "0" || $3 == "N") && detect_directive($0) == "" {
+        $3 = "-"
+    }
+    # Function-level FLAKY / ONLY SEEMS UNTESTED propagate to code lines of the body that lack their own
+    # marker so the final pass classifies them the same way as the signature.
+    state == 2 && func_directive == "flaky" && $3 != "-" && detect_directive($0) == "" {
         $4 = $4 "  # FLAKY TESTED"
     }
-    state == 2 && func_directive == "seems" && tolower($4) !~ /# (flaky tested|untested|only seems untested)/ {
+    state == 2 && func_directive == "seems" && $3 != "-" && detect_directive($0) == "" {
         $4 = $4 "  # ONLY SEEMS UNTESTED"
     }
-    state != 2 && state != 1 && $3 == "0" { $3 = "-" }
+    state != 2 && state != 1 && ($3 == "0" || $3 == "N") { $3 = "-" }
     { print }
 ' \
 | awk -F '`' '
 BEGIN {
     OFS = ":"
     untested = 0
+    not_compiled = 0
     tested = 0
+    wrong_untested = 0
+    wrong_not_compiled = 0
     ok_untested = 0
+    ok_not_compiled = 0
     ok_tested = 0
     useless_untested = 0
     useless_seems_untested = 0
     flaky_tested = 0
 }
-tolower($4) ~ /# flaky tested/ { flaky_tested += 1; next }
-$3 > 0 { ok_tested += 1 }
-$3 == "-" && tolower($4) ~ /# untested|# only seems untested/ {
-    print $1, $2, " ! " $4
-    useless_untested += 1;
+{
+    text = tolower($4)
+    is_untested = text ~ /# untested/
+    is_not_compiled = text ~ /# not compiled/
+    is_seems_untested = text ~ /# only seems untested/
+    is_stub = text ~ /@assert false([ ]*#.*)?$|^[ ]*end([ ]*#.*)?$/
 }
-$3 == 0 && tolower($4) ~ /@assert false([ ]*#.*)?$|^[ ]*end([ ]*#.*)?$/ { ok_untested += 1; next }
-$3 == 0 && tolower($4) ~ /# untested|# only seems untested/ { ok_untested += 1; next }
+text ~ /# flaky tested/ { flaky_tested += 1; next }
+$3 == "-" {
+    if (is_untested || is_not_compiled || is_seems_untested) {
+        print $1, $2, " ! " $4
+        useless_untested += 1
+    }
+    next
+}
+$3 == "N" {
+    if (is_stub || is_not_compiled || is_seems_untested) {
+        ok_not_compiled += 1
+    } else if (is_untested) {
+        print $1, $2, " N " $4
+        wrong_untested += 1
+    } else {
+        print $1, $2, " n " $4
+        not_compiled += 1
+    }
+    next
+}
 $3 == 0 {
-    print $1, $2, " - " $4
-    untested += 1
+    if (is_stub || is_untested || is_seems_untested) {
+        ok_untested += 1
+    } else if (is_not_compiled) {
+        print $1, $2, " C " $4
+        wrong_not_compiled += 1
+    } else {
+        print $1, $2, " - " $4
+        untested += 1
+    }
+    next
 }
-$3 > 0 && tolower($4) ~ /# untested/ {
-    print $1, $2, " + " $4
-    tested += 1
-}
-$3 > 0 && tolower($4) ~ /# only seems untested/ {
-    print $1, $2, " ! " $4
-    useless_seems_untested += 1
+{
+    ok_tested += 1
+    if (is_untested || is_not_compiled) {
+        print $1, $2, " + " $4
+        tested += 1
+    } else if (is_seems_untested) {
+        print $1, $2, " ! " $4
+        useless_seems_untested += 1
+    }
 }
 END {
-    ok_total = ok_untested + ok_tested + flaky_tested
-    printf("%s (%.1f%%) tested, %s (%.1f%%) untested, %s (%.1f%%) flaky\n",
+    ok_total = ok_untested + ok_not_compiled + ok_tested + flaky_tested
+    printf("%s (%.1f%%) tested, %s (%.1f%%) untested, %s (%.1f%%) not compiled, %s (%.1f%%) flaky\n",
            ok_tested, ok_tested * 100.0 / ok_total,
            ok_untested, ok_untested * 100.0 / ok_total,
+           ok_not_compiled, ok_not_compiled * 100.0 / ok_total,
            flaky_tested, flaky_tested * 100.0 / ok_total)
 
     if (useless_untested > 0) {
-        printf("ERROR: %s lines with useless_untested \"untested\" annotation\n", useless_untested)
+        printf("ERROR: %s non-code lines with an \"untested\" or \"not compiled\" annotation\n", useless_untested)
     }
-
     if (useless_seems_untested > 0) {
-        printf("ERROR: %s lines with useless_untested \"seems untested\" annotation\n", useless_seems_untested)
+        printf("ERROR: %s tested lines with a \"seems untested\" annotation\n", useless_seems_untested)
     }
-
     if (untested > 0) {
         printf("ERROR: %s untested lines without an \"untested\" annotation\n", untested)
     }
+    if (not_compiled > 0) {
+        printf("ERROR: %s not compiled lines without a \"not compiled\" annotation\n", not_compiled)
+    }
+    if (wrong_untested > 0) {
+        printf("ERROR: %s not compiled lines with an \"untested\" annotation\n", wrong_untested)
+    }
+    if (wrong_not_compiled > 0) {
+        printf("ERROR: %s compiled untested lines with a \"not compiled\" annotation\n", wrong_not_compiled)
+    }
     if (tested > 0) {
-        printf("ERROR: %s tested lines with an \"untested\" annotation\n", tested)
+        printf("ERROR: %s tested lines with an \"untested\" or \"not compiled\" annotation\n", tested)
     }
 
-    if (untested > 0 || tested > 0) {
+    errors = useless_untested + useless_seems_untested + untested + not_compiled
+    errors += wrong_untested + wrong_not_compiled + tested
+    if (errors > 0) {
         exit(1)
     }
 }

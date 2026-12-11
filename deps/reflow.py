@@ -10,7 +10,9 @@ BULLET_PATTERN = re.compile(r"^( *)([-*+]|\d+\.) +\S")
 LONG_NAME_PATTERN = re.compile(r"\S{%d}" % LONG_NAME_LENGTH)
 
 # Trailing comments which tools read from the line they annotate. A line is allowed to be too long because of them.
-MARKERS_PATTERN = re.compile(r"( +# (UNTESTED|untested|ONLY SEEMS UNTESTED|FLAKY TESTED|NOJET|NOLINT))+$")
+MARKERS_PATTERN = re.compile(
+    r"( +# (UNTESTED|untested|NOT COMPILED|not compiled|ONLY SEEMS UNTESTED|FLAKY TESTED|NOJET|NOLINT))+$"
+)
 
 
 # Classify each line as code, a line inside a (non-doc) string, a comment, a docstring delimiter, or docstring content.

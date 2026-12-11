@@ -8,6 +8,7 @@ fi
 deps/format.sh
 deps/unindexed_files.sh
 deps/test.sh
+deps/code_lines.sh
 deps/untested_lines.sh
 deps/line_coverage.sh
 deps/unindexed_files.sh

@@ -522,7 +522,7 @@ function PackedDenseMatrix{T}(
     n_rows::Int,
     n_columns::Int,
     encoder::Function;
-    finalizer::Function = () -> nothing,
+    finalizer::Function = () -> nothing,  # NOT COMPILED
     in_turn::Function = (write, _) -> write(),
 )::PackedDenseMatrix{T} where {T}
     buffers = ReusableStorage(() -> Vector{T}(undef, n_rows))
@@ -755,7 +755,7 @@ function PackedSparseComponent{T}(
         n_unwritten_per_chunk,
         encoder,
         finalizer,
-        start === nothing ? () -> nothing : start,
+        start === nothing ? () -> nothing : start,  # NOT COMPILED
         start === nothing ? nothing : Int[],
         is_only_true,
         ReentrantLock(),
@@ -781,7 +781,7 @@ function Base.size(component::PackedSparseComponent)::Tuple{Int}
     return (component.n_elements,)
 end
 
-function Base.getindex(::PackedSparseComponent, ::Int)::Nothing  # UNTESTED
+function Base.getindex(::PackedSparseComponent, ::Int)::Nothing  # NOT COMPILED
     return error("can't read the elements of a streaming packed sparse component")
 end
 
@@ -2159,7 +2159,7 @@ function encode_packed_chunk(codec::Zarr.Codecs.V3Codecs.V3Codec, raw_bytes::Vec
     return Zarr.Codecs.V3Codecs.codec_encode(codec, raw_bytes)
 end
 
-function encode_packed_chunk(  # UNTESTED
+function encode_packed_chunk(  # NOT COMPILED
     codec::Zarr.Codecs.V3Codecs.BloscV3Codec,
     raw_bytes::Vector{UInt8},
 )::Vector{UInt8}
@@ -3640,18 +3640,18 @@ end
 
 # Write a raw byte blob at the logical key, replacing any existing entry. Used by code paths that have already
 # assembled the bytes (e.g. JSON descriptors, encoded shard payloads).
-function packed_write_bytes!(daf::PackedDaf, ::AbstractString, ::AbstractVector{UInt8})::Nothing  # UNTESTED
+function packed_write_bytes!(daf::PackedDaf, ::AbstractString, ::AbstractVector{UInt8})::Nothing  # NOT COMPILED
     return error("packed_write_bytes! not implemented for $(typeof(daf))")
 end
 
 # Write a numeric vector at the logical key as raw little-endian bytes (zero-copy where possible). Used for the flat
 # (unpacked) sparse component path and for the flat dense vector path.
-function packed_write_typed_array!(daf::PackedDaf, ::AbstractString, ::AbstractVector)::Nothing  # UNTESTED
+function packed_write_typed_array!(daf::PackedDaf, ::AbstractString, ::AbstractVector)::Nothing  # NOT COMPILED
     return error("packed_write_typed_array! not implemented for $(typeof(daf))")
 end
 
 # Write strings at the logical key, one per line. Used for the flat (unpacked) string paths.
-function packed_write_lines!(daf::PackedDaf, ::AbstractString, ::AbstractArray{<:AbstractString})::Nothing  # UNTESTED
+function packed_write_lines!(daf::PackedDaf, ::AbstractString, ::AbstractArray{<:AbstractString})::Nothing  # NOT COMPILED
     return error("packed_write_lines! not implemented for $(typeof(daf))")
 end
 
@@ -3660,7 +3660,7 @@ end
 # suffix); `descriptor` is the JSON bytes that the corresponding sidecar holds (with or without a trailing newline).
 # `FilesDaf` appends one entry to `metadata.json` via byte surgery; `ZipDaf` is a no-op (the zip's central directory
 # is the index, and we strip any stale `metadata.json` entry on append; see `src/zip_files.jl`).
-function packed_register_metadata!(daf::PackedDaf, ::AbstractString, ::AbstractVector{UInt8})::Nothing  # UNTESTED
+function packed_register_metadata!(daf::PackedDaf, ::AbstractString, ::AbstractVector{UInt8})::Nothing  # NOT COMPILED
     return error("packed_register_metadata! not implemented for $(typeof(daf))")
 end
 
@@ -4017,7 +4017,7 @@ end
 # Reserve a writable mmap-backed `Vector{T}` of length `n_elements` for the entry at the logical key, zero-initialised.
 # `FilesDaf` creates the underlying file (filled with zeros), then mmaps it `r+`. `ZipDaf` reserves an upper-bound
 # entry in the underlying `MmapZipStore` and returns a typed view onto its bytes.
-function packed_reserve_typed_vector!(  # UNTESTED
+function packed_reserve_typed_vector!(  # NOT COMPILED
     daf::PackedDaf,
     ::AbstractString,
     ::Type{T},
@@ -4028,7 +4028,7 @@ end
 
 # Reserve a writable mmap-backed `Matrix{T}` of size `(nrows, ncols)` for the entry at the logical key. Same semantics
 # as [`packed_reserve_typed_vector!`](@ref).
-function packed_reserve_typed_matrix!(  # UNTESTED
+function packed_reserve_typed_matrix!(  # NOT COMPILED
     daf::PackedDaf,
     ::AbstractString,
     ::Type{T},
@@ -4040,7 +4040,7 @@ end
 
 # Mark a previously reserved entry as filled. `FilesDaf` closes the entry's file in the background. `ZipDaf` recomputes
 # the entry's CRC32 from the user-written bytes and patches the local + central directory headers.
-function packed_finalize_entry!(daf::PackedDaf, ::AbstractString)::Nothing  # UNTESTED
+function packed_finalize_entry!(daf::PackedDaf, ::AbstractString)::Nothing  # NOT COMPILED
     return error("packed_finalize_entry! not implemented for $(typeof(daf))")
 end
 
@@ -4049,7 +4049,7 @@ end
 # `FilesDaf` opens the shard file as an `IOStream` and ignores it; `ZipDaf` reserves an upper-bound zip entry sized
 # from it (plus per-chunk slack and the index slab) and returns an `MmapShardRegion` over its bytes (the entry is shrunk
 # to actual size and CRC-patched at finalize).
-function packed_make_streaming_shard_writer(  # UNTESTED
+function packed_make_streaming_shard_writer(  # NOT COMPILED
     daf::PackedDaf,
     ::AbstractString,
     ::Type,
@@ -4062,14 +4062,14 @@ end
 
 # Whether the format can write more than one streaming shard at once. `FilesDaf` writes each shard to its own file.
 # `ZipDaf` appends to one archive, which has at most one reserved entry at a time.
-function packed_can_stream_concurrently(daf::PackedDaf)::Bool  # UNTESTED
+function packed_can_stream_concurrently(daf::PackedDaf)::Bool  # NOT COMPILED
     return error("packed_can_stream_concurrently not implemented for $(typeof(daf))")
 end
 
 # Read a numeric `Vector{T}` from the entry at the logical key. Returns `(vector, cache_group)`. The `vector` keeps its
 # memory alive. `FilesDaf` mmap-loads from a file; `ZipDaf` mmap-loads when the entry is uncompressed and aligned,
 # otherwise decodes into a fresh `Vector{UInt8}` and wraps it as a typed view.
-function packed_read_typed_vector(  # UNTESTED
+function packed_read_typed_vector(  # NOT COMPILED
     daf::PackedDaf,
     ::AbstractString,
     ::Type{T},
@@ -4080,7 +4080,7 @@ end
 
 # Read a `Matrix{T}` of the given `(nrows, ncols)` shape from the entry at the logical key. Same return convention as
 # [`packed_read_typed_vector`](@ref).
-function packed_read_typed_matrix(  # UNTESTED
+function packed_read_typed_matrix(  # NOT COMPILED
     daf::PackedDaf,
     ::AbstractString,
     ::Type{T},
@@ -4091,7 +4091,7 @@ function packed_read_typed_matrix(  # UNTESTED
 end
 
 # Read the entry at the logical key as one `SubString` per line. Returns `(lines, cache_group)`.
-function packed_read_lines(  # UNTESTED
+function packed_read_lines(  # NOT COMPILED
     daf::PackedDaf,
     ::AbstractString,
 )::Tuple{AbstractVector{<:AbstractString}, Formats.CacheGroup}
@@ -4099,20 +4099,20 @@ function packed_read_lines(  # UNTESTED
 end
 
 # Whether the entry at the logical key exists.
-function packed_has_entry(daf::PackedDaf, ::AbstractString)::Bool  # UNTESTED
+function packed_has_entry(daf::PackedDaf, ::AbstractString)::Bool  # NOT COMPILED
     return error("packed_has_entry not implemented for $(typeof(daf))")
 end
 
 # The byte size of the entry at the logical key. Used by the sparse-component reader to derive `n_elements` for v1.0
 # sparse properties whose JSON descriptor predates the `n_elements` field.
-function packed_entry_size(daf::PackedDaf, ::AbstractString)::Int  # UNTESTED
+function packed_entry_size(daf::PackedDaf, ::AbstractString)::Int  # NOT COMPILED
     return error("packed_entry_size not implemented for $(typeof(daf))")
 end
 
 # Open the entry at the logical key as a lazy `ChunkedArray{T, N}` of the given shape, reading the shard
 # through the ZIP central directory. `FilesDaf` mmaps the shard file and wraps it in [`buffer_byte_fetcher`](@ref)
 # closures; `ZipDaf` reads the shard bytes from the outer archive and wraps those.
-function packed_open_array(  # UNTESTED
+function packed_open_array(  # NOT COMPILED
     daf::PackedDaf,
     ::AbstractString,
     ::Type{T},
@@ -4124,7 +4124,7 @@ end
 
 # Read the JSON descriptor at the entry's logical key as an `AbstractDict`. `FilesDaf` parses the file; `ZipDaf` reads
 # the entry bytes and parses the resulting `String`.
-function packed_read_json(daf::PackedDaf, ::AbstractString)::AbstractDict  # UNTESTED
+function packed_read_json(daf::PackedDaf, ::AbstractString)::AbstractDict  # NOT COMPILED
     return error("packed_read_json not implemented for $(typeof(daf))")
 end
 

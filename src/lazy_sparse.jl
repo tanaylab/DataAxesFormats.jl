@@ -380,7 +380,7 @@ function Base.getindex(matrix::LazySparseMatrix, rows::AbstractRange, columns::A
     return read_rows_of_columns(matrix, rows, columns)  # NOJET
 end
 
-function Base.getindex(  # UNTESTED
+function Base.getindex(  # NOT COMPILED
     matrix::LazySparseMatrix,
     rows::AbstractRange{Bool},
     columns::AbstractVector{Bool},
@@ -388,7 +388,7 @@ function Base.getindex(  # UNTESTED
     return read_rows_of_columns(matrix, rows, columns)
 end
 
-function Base.getindex(  # UNTESTED
+function Base.getindex(  # NOT COMPILED
     matrix::LazySparseMatrix,
     rows::AbstractRange{Bool},
     columns::AbstractVector{<:Integer},

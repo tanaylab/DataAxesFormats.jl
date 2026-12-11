@@ -141,7 +141,7 @@ reason). This doesn't speed things up
     return do_anndata_as_daf(nothing, adata; name, obs_is, var_is, X_is, unsupported_handler)
 end
 
-@logged :daf_ops function anndata_as_daf(  # UNTESTED
+@logged :daf_ops function anndata_as_daf(  # NOT COMPILED
     filter::Maybe{Function},
     adata::Union{AnnData, AbstractString};
     name::Maybe{AbstractString} = nothing,
@@ -548,7 +548,7 @@ function copy_supported_matrices(
     end
 end
 
-function copy_supported_matrix(  # UNTESTED
+function copy_supported_matrix(  # NOT COMPILED
     ::Any,
     ::MemoryDaf,
     ::AbstractString,
