@@ -237,20 +237,16 @@ Draws from its `rng` parameter.
     return rand(rng)
 end
 
-# The argument types of each specialization of the function which does the work of the computation `name`. This
-# function is a closure of the computation, so it is found by its generated name.
+# The argument types of each specialization of the function which does the work of the computation `name`, and of the
+# function which takes its keyword arguments.
 function compute_specialization_types(name::AbstractString)::Vector{Type}
     specialization_types = Type[]
-    for binding_name in names(Main; all = true)
-        if occursin("#$(name)_compute#", string(binding_name))
-            callable_type = getfield(Main, binding_name)
-            if callable_type isa Type
-                matches = Base._methods_by_ftype(Tuple{callable_type, Vararg{Any}}, -1, Base.get_world_counter())
-                for match in matches
-                    for instance in Base.specializations(match.method)
-                        push!(specialization_types, instance.specTypes)
-                    end
-                end
+    for compute_method in methods(getfield(Main, Symbol(name, "_compute")))
+        body_function = Base.bodyfunction(compute_method)
+        body_methods = body_function === nothing ? Method[] : collect(methods(body_function))
+        for method in (compute_method, body_methods...)
+            for instance in Base.specializations(method)
+                push!(specialization_types, instance.specTypes)
             end
         end
     end

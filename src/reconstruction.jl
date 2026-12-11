@@ -120,7 +120,7 @@ to use for these values.
         end
     end
 
-    implicit_values = get_vector(daf, existing_axis, implicit_axis)
+    implicit_values = get_vector(daf, existing_axis, implicit_axis).array
     if !(eltype(implicit_values) <: AbstractString)
         error(chomp("""
             not a property of strings: $(implicit_axis)

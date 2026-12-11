@@ -30,6 +30,8 @@ import TanayLabUtilities.Documentation.get_metadata
 import Base.Docs
 import TanayLabUtilities.Documentation.set_metadata_of_function
 import TanayLabUtilities.Logger.pass_args
+import TanayLabUtilities.Logger.split_wrapped_definition
+import TanayLabUtilities.Logger.wrapped_definition
 
 function kwargs_overwrite(kwargs)::Bool
     for (name, value) in kwargs
@@ -81,79 +83,31 @@ function is_given_global_rng(args, kwargs)::Bool
     return any(is_global_rng, args) || any(is_global_rng(value) for (_, value) in kwargs)
 end
 
-function computation_wrapper(single_contract::Contract, name::AbstractString, inner_function) # UNTESTED
-    return (args...; kwargs...) -> (
-        #! format: off
-        (single_name, single_daf) = args_daf(name, single_contract, args, kwargs);
-        single_contract_daf = contractor(
-            name, single_contract, single_daf; name = single_name, overwrite = kwargs_overwrite(kwargs)
-        );
-        (args, kwargs) = patch_args(single_contract, single_contract_daf, args, kwargs);
-        verify_input(single_contract_daf);
-        result = call_computation(name, inner_function, args, kwargs);
-        verify_output(single_contract_daf);
-        result
-        #! format: on
-    )
-end
-
-function computation_wrapper(first_contract::Contract, second_contract::Contract, name::AbstractString, inner_function) # UNTESTED
-    return (args...; kwargs...) -> (
-        #! format: off
-        @assert (first_contract.name === nothing) + (second_contract.name === nothing) <= 1 (
-            "at most one of two contracts can be an unnamed parameter"
-        );
-        overwrite = kwargs_overwrite(kwargs);
-        (first_name, first_daf) = args_daf(name, first_contract, args, kwargs);
-        (second_name, second_daf) = args_daf(name, second_contract, args, kwargs);
-        first_contract_daf = contractor(name, first_contract, first_daf; name = first_name, overwrite);
-        second_contract_daf = contractor(name, second_contract, second_daf; name = second_name, overwrite);
-        (args, kwargs) = patch_args(first_contract, first_contract_daf, args, kwargs);
-        (args, kwargs) = patch_args(second_contract, second_contract_daf, args, kwargs);
-        verify_input(first_contract_daf);
-        verify_input(second_contract_daf);
-        result = call_computation(name, inner_function, args, kwargs);
-        verify_output(first_contract_daf);
-        verify_output(second_contract_daf);
-        result
-        #! format: on
-    )
-end
-
-function computation_wrapper(
-    first_contract::Contract,
-    second_contract::Contract,
-    third_contract::Contract,
+# Call the `inner_function` of a computation with the `args` and `kwargs`. Verify the `Daf` data of each of its
+# `contracts` before and after the call. Each `Daf` data is given to the inner function wrapped by its contract.
+function computation_call(
+    contracts::Tuple{Vararg{Contract}},
     name::AbstractString,
-    inner_function,
-)
-    return (args...; kwargs...) -> (
-        #! format: off
-        @assert (
-            (first_contract.name === nothing) +
-            (second_contract.name === nothing) +
-            (third_contract.name === nothing) <= 1
-        ) "at most one of three contracts can be an unnamed parameter";
-        overwrite = kwargs_overwrite(kwargs);
-        (first_name, first_daf) = args_daf(name, first_contract, args, kwargs);
-        (second_name, second_daf) = args_daf(name, second_contract, args, kwargs);
-        (third_name, third_daf) = args_daf(name, third_contract, args, kwargs);
-        first_contract_daf = contractor(name, first_contract, first_daf; name = first_name, overwrite);
-        second_contract_daf = contractor(name, second_contract, second_daf; name = second_name, overwrite);
-        third_contract_daf = contractor(name, third_contract, third_daf; name = third_name, overwrite);
-        (args, kwargs) = patch_args(first_contract, first_contract_daf, args, kwargs);
-        (args, kwargs) = patch_args(second_contract, second_contract_daf, args, kwargs);
-        (args, kwargs) = patch_args(third_contract, third_contract_daf, args, kwargs);
-        verify_input(first_contract_daf);
-        verify_input(second_contract_daf);
-        verify_input(third_contract_daf);
-        result = call_computation(name, inner_function, args, kwargs);
-        verify_output(first_contract_daf);
-        verify_output(second_contract_daf);
-        verify_output(third_contract_daf);
-        result
-        #! format: on
+    inner_function::Function,
+    args...;
+    kwargs...,
+)::Any
+    @assert count(contract -> contract.name === nothing, contracts) <= 1 (
+        "at most one of the contracts can be an unnamed parameter"
     )
+    overwrite = kwargs_overwrite(kwargs)
+    contract_dafs = map(contracts) do contract
+        (daf_name, daf) = args_daf(name, contract, args, kwargs)
+        return contractor(name, contract, daf; name = daf_name, overwrite)
+    end
+    contract_args, contract_kwargs = args, kwargs
+    for (contract, contract_daf) in zip(contracts, contract_dafs)
+        contract_args, contract_kwargs = patch_args(contract, contract_daf, contract_args, contract_kwargs)
+    end
+    foreach(verify_input, contract_dafs)
+    result = call_computation(name, inner_function, contract_args, contract_kwargs)
+    foreach(verify_output, contract_dafs)
+    return result
 end
 
 """
@@ -199,124 +153,60 @@ Mark a function as a `Daf` computation. This has the following effects:
     before the `\$(CONTRACT2)` (or `\$(CONTRACT3)`) of that parameter.
 """
 macro computation(contract, definition)
-    while definition.head === :macrocall
-        definition = macroexpand(__module__, definition)
-    end
-
-    inner_definition = ExprTools.splitdef(definition)
-    outer_definition = copy(inner_definition)
-
-    function_name = get(inner_definition, :name, nothing)
-    if function_name === nothing
-        error("@computation requires a named function")
-    end
-    @assert function_name isa Symbol
-    function_module = __module__
-    full_name = "$(function_module).$(function_name)"
-
-    contracts = [function_module.eval(contract)]
-    set_metadata_of_function(
-        function_module,
-        function_name,
-        FunctionMetadata(contracts, collect_defaults(function_module, inner_definition)),
-    )
-
-    inner_definition[:name] = Symbol(function_name, :_compute)
-    outer_definition[:body] = Expr(
-        :call,
-        :(DataAxesFormats.Computations.computation_wrapper(
-            $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[1],
-            $full_name,
-            $(unspecialized_compute_definition(inner_definition, contracts)),
-        )),
-        pass_args(get(outer_definition, :args, []); is_named = false)...,
-        pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
-    )
-
-    return esc(ExprTools.combinedef(outer_definition))
+    return computation_definition(__module__, Any[contract], definition)
 end
 
 macro computation(first_contract, second_contract, definition)
-    while definition.head === :macrocall
-        definition = macroexpand(__module__, definition)
-    end
-
-    inner_definition = ExprTools.splitdef(definition)
-    outer_definition = copy(inner_definition)
-
-    function_name = get(inner_definition, :name, nothing)
-    if function_name === nothing
-        error("@computation requires a named function")
-    end
-    @assert function_name isa Symbol
-    function_module = __module__
-    full_name = "$(function_module).$(function_name)"
-
-    contracts = [function_module.eval(first_contract), function_module.eval(second_contract)]
-    set_metadata_of_function(
-        function_module,
-        function_name,
-        FunctionMetadata(contracts, collect_defaults(function_module, inner_definition)),
-    )
-
-    inner_definition[:name] = Symbol(function_name, :_compute)
-    outer_definition[:body] = Expr(
-        :call,
-        :(DataAxesFormats.Computations.computation_wrapper(
-            $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[1],
-            $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[2],
-            $full_name,
-            $(unspecialized_compute_definition(inner_definition, contracts)),
-        )),
-        pass_args(get(outer_definition, :args, []); is_named = false)...,
-        pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
-    )
-
-    return esc(ExprTools.combinedef(outer_definition))
+    return computation_definition(__module__, Any[first_contract, second_contract], definition)
 end
 
 macro computation(first_contract, second_contract, third_contract, definition)
+    return computation_definition(__module__, Any[first_contract, second_contract, third_contract], definition)
+end
+
+# The expansion of a `@computation` with the `contract_expressions` in the `function_module`.
+function computation_definition(function_module::Module, contract_expressions::AbstractVector, definition::Expr)::Expr
     while definition.head === :macrocall
-        definition = macroexpand(__module__, definition)
+        definition = macroexpand(function_module, definition)
     end
 
+    prefix_statements, definition = split_wrapped_definition(definition)
     inner_definition = ExprTools.splitdef(definition)
     outer_definition = copy(inner_definition)
 
     function_name = get(inner_definition, :name, nothing)
     if function_name === nothing
-        error("@computation requires a named function")
+        error("@computation requires a named function")  # UNTESTED
     end
     @assert function_name isa Symbol
-    function_module = __module__
     full_name = "$(function_module).$(function_name)"
 
-    contracts = [
-        function_module.eval(first_contract),
-        function_module.eval(second_contract),
-        function_module.eval(third_contract),
-    ]
+    contracts = Any[function_module.eval(contract_expression) for contract_expression in contract_expressions]
     set_metadata_of_function(
         function_module,
         function_name,
         FunctionMetadata(contracts, collect_defaults(function_module, inner_definition)),
     )
 
+    metadata = :($function_module.__TLU_FUNCTION_METADATA__[$(QuoteNode(function_name))])
     inner_definition[:name] = Symbol(function_name, :_compute)
     outer_definition[:body] = Expr(
         :call,
-        :(DataAxesFormats.Computations.computation_wrapper(
-            $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[1],
-            $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[2],
-            $function_module.__TLU_FUNCTION_METADATA__[Symbol($function_name)].contracts[3],
-            $full_name,
-            $(unspecialized_compute_definition(inner_definition, contracts)),
-        )),
+        :($(@__MODULE__).computation_call),
+        Expr(:tuple, (:($metadata.contracts[$index]) for index in eachindex(contracts))...),
+        full_name,
+        inner_definition[:name],
         pass_args(get(outer_definition, :args, []); is_named = false)...,
         pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
     )
 
-    return esc(ExprTools.combinedef(outer_definition))
+    return esc(
+        wrapped_definition(
+            prefix_statements,
+            unspecialized_compute_definition(inner_definition, contracts),
+            ExprTools.combinedef(outer_definition),
+        ),
+    )
 end
 
 # The definition of the function that does the work of a computation. It is compiled once, for the declared types of its
