@@ -32,16 +32,16 @@ const CELLS = ["C1", "C2", "C3", "C4"]
 # stored with the element type, dense or sparse layout, and sparse index type of a real metacells repository, since
 # Julia compiles separately for each of these.
 function write_base_data(daf::DafWriter)::Nothing
-    add_axis!(daf, "gene", GENES)
-    add_axis!(daf, "cell", CELLS)
+    Core.invokelatest(add_axis!, daf, "gene", GENES)
+    Core.invokelatest(add_axis!, daf, "cell", CELLS)
 
-    set_vector!(daf, "gene", "is_lateral", SparseVector(length(GENES), UInt16[2, 5], [true, true]))  # NOJET
-    set_vector!(daf, "gene", "is_marker", [true, true, true, true, false, false])
-    set_vector!(daf, "gene", "marker_rank", UInt32[1, 2, 3, 4, typemax(UInt32), typemax(UInt32)])
+    Core.invokelatest(set_vector!, daf, "gene", "is_lateral", SparseVector(length(GENES), UInt16[2, 5], [true, true]))
+    Core.invokelatest(set_vector!, daf, "gene", "is_marker", [true, true, true, true, false, false])
+    Core.invokelatest(set_vector!, daf, "gene", "marker_rank", UInt32[1, 2, 3, 4, typemax(UInt32), typemax(UInt32)])
 
-    set_vector!(daf, "cell", "type", ["T1", "T1", "T2", "T2"])
-    set_vector!(daf, "cell", "n_UMIs", UInt32[10, 20, 30, 40])
-    set_vector!(daf, "cell", "age", Float32[1, 2, 3, 4])
+    Core.invokelatest(set_vector!, daf, "cell", "type", ["T1", "T1", "T2", "T2"])
+    Core.invokelatest(set_vector!, daf, "cell", "n_UMIs", UInt32[10, 20, 30, 40])
+    Core.invokelatest(set_vector!, daf, "cell", "age", Float32[1, 2, 3, 4])
 
     fractions = Float32[
         0.1 0.2 0.3 0.4
@@ -51,39 +51,53 @@ function write_base_data(daf::DafWriter)::Nothing
         0.1 0.1 0.1 0.1
         0.3 0.0 0.3 0.0
     ]
-    set_matrix!(daf, "gene", "cell", "fraction", fractions)
-    set_matrix!(daf, "gene", "cell", "is_high", SparseMatrixCSC{Bool, UInt32}(sparse(fractions .> 0.25)))  # NOJET
+    Core.invokelatest(set_matrix!, daf, "gene", "cell", "fraction", fractions)
+    Core.invokelatest(
+        set_matrix!,
+        daf,
+        "gene",
+        "cell",
+        "is_high",
+        SparseMatrixCSC{Bool, UInt32}(sparse(fractions .> 0.25)),
+    )
 
     correlations = zeros(Float64, length(GENES), length(GENES))
     correlations[1, 2] = correlations[2, 1] = 0.8
     correlations[1, 3] = correlations[3, 1] = -0.5
-    set_matrix!(daf, "gene", "gene", "correlation", SparseMatrixCSC{Float64, UInt32}(sparse(correlations)))  # NOJET
+    Core.invokelatest(
+        set_matrix!,
+        daf,
+        "gene",
+        "gene",
+        "correlation",
+        SparseMatrixCSC{Float64, UInt32}(sparse(correlations)),
+    )
     return nothing
 end
 
 # Write the data into a memory repository, and return how to open it (which may be written to).
 function memory_storage(::AbstractString)::Function
-    daf = MemoryDaf(; name = "memory")
-    write_base_data(daf)  # NOJET
+    daf = Core.invokelatest(MemoryDaf; name = "memory")
+    write_base_data(daf)
     return () -> daf
 end
 
 # Write the data into a files repository in the `directory`, and return how to open it to be written to.
 function files_storage(directory::AbstractString)::Function
     path = joinpath(directory, "files")
-    write_base_data(FilesDaf(path, "w"; name = "files"))
+    write_base_data(Core.invokelatest(FilesDaf, path, "w"; name = "files"))
     return () -> Core.invokelatest(FilesDaf, path, "r+"; name = "files")
 end
 
 # Write the data into a chain of two files repositories in the `directory` (the data, then a repository above it, as
 # metacells repositories are chained), and return how to open it read-only, as a user opens a repository.
 function files_chain_storage(directory::AbstractString)::Function
-    base = FilesDaf(joinpath(directory, "base"), "w"; name = "base")
+    base = Core.invokelatest(FilesDaf, joinpath(directory, "base"), "w"; name = "base")
     write_base_data(base)
-    top = FilesDaf(joinpath(directory, "top"), "w"; name = "top")
-    add_axis!(top, "gene", GENES)
-    add_axis!(top, "cell", CELLS)
-    set_base_daf_links!(top, base)
+    top = Core.invokelatest(FilesDaf, joinpath(directory, "top"), "w"; name = "top")
+    Core.invokelatest(add_axis!, top, "gene", GENES)
+    Core.invokelatest(add_axis!, top, "cell", CELLS)
+    Core.invokelatest(set_base_daf_links!, top, base)
     return () -> Core.invokelatest(complete_daf, joinpath(directory, "top"))
 end
 

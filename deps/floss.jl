@@ -1,7 +1,7 @@
 using Random
 using TOML
 
-using Base.JuliaSyntax: @K_str, children, kind, parseall, source_line, sourcetext, SyntaxNode
+using Base.JuliaSyntax: @K_str, children, is_prefix_call, kind, parseall, source_line, sourcetext, SyntaxNode
 
 include("package_methods.jl")
 
@@ -184,6 +184,101 @@ function collect_loaded_packages!(loaded::Set{String}, node::SyntaxNode)::Nothin
     return nothing
 end
 
+# The direct calls in the file of a package's precompile workload to functions (or types) of the `lab_modules`, as
+# `(line_number, problem)`. A user's call is a dynamic call, so the workload calls each of them through
+# `Core.invokelatest`. A small function called directly is inlined into the workload, and then its own compiled code
+# isn't cached. Each callee is resolved by its name in the `workloads_module`. The workload's own functions (those of
+# the `workloads_module`) are called directly. A callee which isn't a name (e.g. a variable holding a function) isn't
+# checked.
+function direct_workload_calls(
+    path::AbstractString,
+    workloads_module::Module,
+    lab_modules::Set{Module},
+)::Vector{Tuple{Int, String}}
+    calls = Tuple{Int, String}[]
+    collect_direct_workload_calls!(
+        calls,
+        workloads_module,
+        lab_modules,
+        parseall(SyntaxNode, read(path, String); filename = path),
+    )
+    return calls
+end
+
+function collect_direct_workload_calls!(
+    calls::Vector{Tuple{Int, String}},
+    workloads_module::Module,
+    lab_modules::Set{Module},
+    node::SyntaxNode,
+)::Nothing
+    node_children = children(node)
+    if node_children === nothing
+        return nothing
+    end
+    # The signature of a method definition isn't a call. Calls in it (e.g. in default values) aren't checked.
+    if kind(node) == K"function" || (kind(node) == K"=" && is_signature(node_children[1]))
+        node_children = node_children[2:end]
+    elseif kind(node) in (K"call", K"dotcall") && is_prefix_call(node)
+        callee = resolved_name(workloads_module, node_children[1])
+        if callee isa Union{Function, Type}
+            callee_module = parentmodule(callee)
+            if callee_module !== workloads_module && is_in_modules(callee_module, lab_modules)
+                callee_name = sourcetext(node_children[1])
+                problem = "Workload calls directly instead of through Core.invokelatest: $(callee_name)"
+                push!(calls, (source_line(node), problem))
+            end
+        end
+    end
+    for child in node_children
+        collect_direct_workload_calls!(calls, workloads_module, lab_modules, child)
+    end
+    return nothing
+end
+
+# Whether the left side of an assignment is the signature of a method definition, such as `f(x)`, `f(x)::T` or
+# `f(x::T) where {T}`.
+function is_signature(node::SyntaxNode)::Bool
+    node_kind = kind(node)
+    if node_kind == K"call"
+        return true
+    elseif node_kind in (K"::", K"where")
+        return is_signature(children(node)[1])
+    else
+        return false
+    end
+end
+
+# The value that a name (`f`, `A.B.f`, or the `T` of `T{Int}`) has in a module, or `nothing` if it has none.
+function resolved_name(name_module::Module, node::SyntaxNode)::Any
+    node_kind = kind(node)
+    if node_kind == K"Identifier"
+        name = Symbol(sourcetext(node))
+        return isdefined(name_module, name) ? getfield(name_module, name) : nothing
+    elseif node_kind == K"curly"
+        return resolved_name(name_module, children(node)[1])
+    elseif node_kind == K"." && length(children(node)) == 2 && kind(children(node)[2]) == K"Identifier"
+        parent_value = resolved_name(name_module, children(node)[1])
+        name = Symbol(sourcetext(children(node)[2]))
+        return parent_value isa Module && isdefined(parent_value, name) ? getfield(parent_value, name) : nothing
+    else
+        return nothing
+    end
+end
+
+# Whether a module is one of the `modules` or nested in one of them.
+function is_in_modules(inner_module::Module, modules::Set{Module})::Bool
+    while true
+        if inner_module in modules
+            return true
+        end
+        outer_module = parentmodule(inner_module)
+        if outer_module === inner_module
+            return false
+        end
+        inner_module = outer_module
+    end
+end
+
 # The local variables which closures capture in a `Core.Box`, in the methods of the `modules` defined in the `paths`, as
 # `(path, line_number, name)`. A variable is boxed when a closure captures it and it is assigned more than once. Each
 # access of a boxed variable is untyped. The line is that of its first assignment in the method's body. A variable which
@@ -329,10 +424,11 @@ end
 # has none), and its first positional argument (`nothing` if it has none, `missing` if it isn't known). A keyword call
 # is `Core.kwcall(NamedTuple{names}(Core.tuple(values...)), callee, arguments...)`. A splatted call is
 # `Core._apply_iterate(iterate, callee, arguments...)`, whose arguments are collections. A broadcast is
-# `Base.broadcasted(callee, arguments...)`.
+# `Base.broadcasted(callee, arguments...)`. A call through `invokelatest(callee, arguments...)` is a call of its callee.
 function call_parts(code::Core.CodeInfo, statement::Expr)::Tuple{Int, Any, Any}
     if is_call_of(statement, :kwcall)
-        return (3, statement.args[2], get(statement.args, 4, nothing))
+        callee_position = 3
+        keywords = statement.args[2]
     elseif is_call_of(statement, :_apply_iterate)
         first_collection = get(statement.args, 4, nothing)
         first_collection = first_collection isa Core.SSAValue ? code.code[first_collection.id] : first_collection
@@ -346,8 +442,13 @@ function call_parts(code::Core.CodeInfo, statement::Expr)::Tuple{Int, Any, Any}
     elseif resolved_callee(code, statement.args[1]) === Base.broadcasted
         return (2, nothing, get(statement.args, 3, nothing))
     else
-        return (1, nothing, get(statement.args, 2, nothing))
+        callee_position = 1
+        keywords = nothing
     end
+    if resolved_callee(code, statement.args[callee_position]) in (Core.invokelatest, Base.invokelatest)
+        callee_position += 1
+    end
+    return (callee_position, keywords, get(statement.args, callee_position + 1, nothing))
 end
 
 # Whether a callee is a function or a data type (a constructor), and isn't the body of a keyword function.
@@ -995,6 +1096,14 @@ function passes_random_function(values::Vector{Vector{Int}})::Vector{Vector{Int}
     return map(shuffle, values)  # RANDOM shuffle
 end
 
+function passes_rng_through_invokelatest(value::Int; rng::AbstractRNG = Random.default_rng())::Float64
+    return Core.invokelatest(random_scale, value; rng)
+end
+
+function drops_rng_through_invokelatest(value::Int)::Float64
+    return Core.invokelatest(random_scale, value)  # RANDOM random_scale
+end
+
 function uses_global_rng(value::Int)::Float64
     global_rng = Random.default_rng()  # RANDOM default_rng
     return random_scale(value; rng = global_rng)
@@ -1211,7 +1320,7 @@ function self_test()::Nothing
         (line_number, String(last(split(problem)))) for
         (_, line_number, problem) in global_random_generator_uses(Set{Module}([FlossFixtures]), Set{String}([path]))
     ]
-    if found_random != expected_random || length(expected_random) != 7
+    if found_random != expected_random || length(expected_random) != 8
         error("floss self-test failed: global random generator uses: $(found_random) expected: $(expected_random)")
     end
 
@@ -1292,6 +1401,45 @@ function self_test()::Nothing
         error("floss self-test failed: empty string comparisons: $(found_comparisons) expected: [2, 3, 4]")
     end
 
+    found_workload_calls = mktemp() do module_path, io
+        write(
+            io,
+            """
+            module Lab
+            api(value) = value
+            struct Data end
+            end
+            module Workloads
+            using ..Lab: api, Data
+            import ..Lab
+            own(value) = value
+            function run_cases()
+                api(1)
+                Lab.api(2)
+                Core.invokelatest(api, 3)
+                own(4)
+                Data()
+                api.([5])
+                return sum([6])
+            end
+            end
+            """,
+        )
+        close(io)
+        fixtures_module = Module()
+        Base.include(fixtures_module, module_path)
+        # The fixtures' bindings exist only in the worlds after the `include`.
+        return Base.invokelatest() do
+            return Int[
+                line_number for (line_number, _) in
+                direct_workload_calls(module_path, fixtures_module.Workloads, Set{Module}([fixtures_module.Lab]))
+            ]
+        end
+    end
+    if found_workload_calls != [10, 11, 14, 15]
+        error("floss self-test failed: direct workload calls: $(found_workload_calls) expected: [10, 11, 14, 15]")
+    end
+
     found_dependencies = mktempdir() do directory
         mkpath(joinpath(directory, "src", "inner"))
         write(
@@ -1349,6 +1497,24 @@ function loaded_package_module(name::AbstractString)::Union{Module, Nothing}
     return nothing
 end
 
+# The modules of the lab packages: the package itself, and the loaded packages which the manifest gives by `path` (from
+# the source trees beside it, rather than from a registry).
+function lab_package_modules(root_module::Module)::Set{Module}
+    lab_modules = Set{Module}([root_module])
+    manifest_path = Base.project_file_manifest_path(Base.active_project())
+    if manifest_path !== nothing
+        for (name, entries) in TOML.parsefile(manifest_path)["deps"]
+            if any(entry -> haskey(entry, "path"), entries)
+                package_module = loaded_package_module(name)
+                if package_module !== nothing
+                    push!(lab_modules, package_module)
+                end
+            end
+        end
+    end
+    return lab_modules
+end
+
 function floss(root_module::Module)::Nothing
     relative_path_per_path = Dict{String, String}()
     problems_per_path = Dict{String, Vector{Tuple{Int, String}}}()
@@ -1398,6 +1564,14 @@ function floss(root_module::Module)::Nothing
     if data_axes_formats !== nothing && PACKAGE_NAME != "DataAxesFormats"
         for (path, line_number, problem) in
             unknown_type_calls(modules, source_paths, data_axes_formats, data_axes_formats.DafReader)
+            push!(problems_per_path[path], (line_number, problem))
+        end
+    end
+    # The precompile workload calls the lab packages' functions through `Core.invokelatest` (`PRECOMPILE_PLAN.md`).
+    if isfile("src/workloads.jl") && isdefined(root_module, :Workloads)
+        path = realpath("src/workloads.jl")
+        for (line_number, problem) in
+            direct_workload_calls(path, getfield(root_module, :Workloads), lab_package_modules(root_module))
             push!(problems_per_path[path], (line_number, problem))
         end
     end
