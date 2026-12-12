@@ -346,9 +346,10 @@ end
 #   - Passing such a function as a value (`map(rand, ...)`), since its calls can't be checked.
 #   - Calling `default_rng()`.
 #
-# A generator is a variable named `rng` or `..._rng`. Not seen: a function which uses the global generator internally
-# without accepting one, a generator under another name or in another position, a callee held in a variable, the files
-# under subdirectories of `src`, and `@generated` functions.
+# A generator is a variable or a field named `rng` or `..._rng`. A call passes one as its `rng` keyword, or in any
+# positional argument. Not seen: a function which uses the global generator internally without accepting one, a
+# generator under another name, a callee held in a variable, a constructor passed as a value, the files under
+# subdirectories of `src`, and `@generated` functions.
 function global_random_generator_uses(modules::Set{Module}, paths::Set{String})::Vector{Tuple{String, Int, String}}
     uses = Set{Tuple{String, Int, String}}()
     accepts_per_callee = IdDict{Any, Tuple{Bool, Bool}}()
@@ -403,15 +404,19 @@ function collect_global_random_generator_uses!(
             push!(uses, (path, line_number, "Global random generator is used: default_rng"))
         elseif is_checked_callee(callee) && !(callee_position == 1 && callee in forwarded_callees)
             does_accept_keyword, does_accept_positional = cached_accepts_random_generator(accepts_per_callee, callee)
+            arguments = statement.args[(callee_position + 1):end]
             if (does_accept_keyword || does_accept_positional) &&
-               !passes_random_generator(code, keywords, first_argument, does_accept_positional)
+               !passes_random_generator(code, keywords, arguments, first_argument, does_accept_positional)
                 push!(uses, (path, line_number, "Call doesn't pass a random generator: $(nameof(callee))"))
             end
         end
 
+        # A type passed as an argument is data (`convert(T, x)`, `Tuple{T, Int}`), not a constructor passed as a value.
         for argument in statement.args[(callee_position + 1):end]
             passed = resolved_callee(code, argument)
-            if is_checked_callee(passed) && any(cached_accepts_random_generator(accepts_per_callee, passed))
+            if passed isa Function &&
+               is_checked_callee(passed) &&
+               any(cached_accepts_random_generator(accepts_per_callee, passed))
                 problem = "Function which accepts a random generator is passed as a value: $(nameof(passed))"
                 push!(uses, (path, line_number, problem))
             end
@@ -457,11 +462,14 @@ function is_checked_callee(callee::Any)::Bool
            !startswith(String(nameof(callee)), "#")
 end
 
-# Whether a call passes a random generator, as its `rng` keyword or (if the callee accepts it) its first positional
-# argument. A call whose keywords' names or first argument aren't known counts as passing one.
+# Whether a call passes a random generator: as its `rng` keyword, or as one of its positional `arguments`. The
+# `first_argument` (from `call_parts`) also covers a splatted call, whose `arguments` are collections. It counts only if
+# the callee accepts a generator there. A call whose keywords' names or first argument aren't known counts as passing
+# one.
 function passes_random_generator(
     code::Core.CodeInfo,
     keywords::Any,
+    arguments::AbstractVector,
     first_argument::Any,
     does_accept_positional::Bool,
 )::Bool
@@ -475,6 +483,9 @@ function passes_random_generator(
         if rng_position !== nothing
             return is_random_generator(code, values[rng_position])
         end
+    end
+    if any(argument -> is_random_generator(code, argument), arguments)
+        return true
     end
     if !does_accept_positional
         return false
@@ -555,7 +566,8 @@ function keyword_names_and_values(code::Core.CodeInfo, value::Any)::Union{Tuple{
     return (names, values.args[2:end])
 end
 
-# Whether a value is a variable named `rng` or `..._rng`: an argument or a local, or a captured variable of a closure.
+# Whether a value is a variable named `rng` or `..._rng`: an argument or a local, a captured variable of a closure, or
+# a field of that name (`x.rng`).
 function is_random_generator(code::Core.CodeInfo, value::Any)::Bool
     if value isa Core.SSAValue
         value = code.code[value.id]
@@ -566,7 +578,8 @@ function is_random_generator(code::Core.CodeInfo, value::Any)::Bool
     if value isa Core.SlotNumber
         return is_random_generator_name(code.slotnames[value.id])
     end
-    if is_call_of(value, :getfield)
+    if is_call_of(value, :getfield) ||
+       (value isa Expr && value.head == :call && value.args[1] == GlobalRef(Base, :getproperty))
         field = value.args[3]
         field = field isa QuoteNode ? field.value : field
         return field isa Symbol && is_random_generator_name(field)
@@ -1107,6 +1120,23 @@ end
 function uses_global_rng(value::Int)::Float64
     global_rng = Random.default_rng()  # RANDOM default_rng
     return random_scale(value; rng = global_rng)
+end
+
+@kwdef struct RandomSettings
+    scale::Int
+    rng::AbstractRNG
+end
+
+function random_settings(scale::Int; rng::AbstractRNG = Random.default_rng())::RandomSettings
+    return RandomSettings(; scale, rng)
+end
+
+function random_settings_and_scale(scale::Int; rng::AbstractRNG = Random.default_rng())::Tuple{RandomSettings, Int}
+    return (RandomSettings(; scale, rng), scale)
+end
+
+function scale_by_settings(settings::RandomSettings)::Float64
+    return random_scale(settings.scale; rng = settings.rng)
 end
 
 # A stand-in for DataAxesFormats: a getter whose declared return type isn't concrete, one whose is, the same two with a
