@@ -170,6 +170,7 @@ const READS = Pair{String, Function}[
     "get_query.cache" => daf -> Core.invokelatest(get_query, daf, "@ cell : age"; cache = false),
     "has_axis" => daf -> Core.invokelatest(has_axis, daf, "cell"),
     "has_vector" => daf -> Core.invokelatest(has_vector, daf, "cell", "age"),
+    "vectors_set" => daf -> Core.invokelatest(vectors_set, daf, "cell"),
     "get_frame" => daf -> Core.invokelatest(get_frame, daf, "cell"),
     "axis_vector" => daf -> Core.invokelatest(axis_vector, daf, "cell"),
     "viewer" => daf -> Core.invokelatest(description, Core.invokelatest(viewer, daf; name = "view")),
