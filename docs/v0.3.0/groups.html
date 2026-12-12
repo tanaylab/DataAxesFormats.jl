@@ -415,14 +415,16 @@
 <code class="language-julia hljs">collect_group_members(
     group_indices::AbstractVector{&lt;:Integer};
     n_groups::Maybe{Integer} = nothing,
-)::Vector{&lt;:Vector{&lt;:Unsigned}}
+)::Vector{Vector{UInt32}}
 </code>
 </pre>
 <p>Given an array 
 <code>group_indices
 </code> which assigns each entry of some axis to a non-negative group index (with zero meaning &quot;no group&quot;), where the group indices are compact (in the range 
 <code>1...N
-</code>), return a vector of vectors, one for each group, containing the (sorted) indices of the entries of the group. The indices are of the smallest unsigned type that holds the number of entries.
+</code>), return a vector of vectors, one for each group, containing the (sorted) 
+<code>UInt32
+</code> indices of the entries of the group.
 </p>
 <p>If 
 <code>n_groups

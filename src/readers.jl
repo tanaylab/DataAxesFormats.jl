@@ -394,7 +394,7 @@ function axis_vector(
 end
 
 """
-    axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, <:Integer}
+    axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, UInt32}
 
 Return a dictionary converting axis entry names to their integer index. The indices are `UInt32`, whatever the axis
 length.
@@ -411,7 +411,7 @@ OrderedCollections.OrderedDict{AbstractString, UInt32} with 4 entries:
   "MPP"      => 0x00000004
 ```
 """
-function axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, <:Integer}
+function axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, UInt32}
     return Formats.with_data_read_lock(daf, "axis_dict of:", axis) do
         # Formats.assert_valid_cache(daf)
         require_axis(daf, "for: axis_dict", axis)
@@ -429,7 +429,7 @@ end
         entries::AbstractVector{<:AbstractString};
         allow_empty::Bool = false,
         allow_missing::Bool = false,
-    )::AbstractVector{<:Integer}
+    )::Vector{UInt32}
 
 Return a vector of the indices of the `entries` in the `axis`. If `allow_empty`, the empty string is converted to a zero
 index. If `allow_missing`, any non-empty strings that do not exist are likewise converted to a zero index. Otherwise,
@@ -451,7 +451,7 @@ function axis_indices(
     entries::AbstractVector{<:AbstractString};
     allow_empty::Bool = false,
     allow_missing::Bool = false,
-)::AbstractVector{<:Integer}
+)::Vector{UInt32}
     result = indices_of_entries(daf, axis, axis_dict(daf, axis), entries; allow_empty, allow_missing)
     @debug "axis_indices daf: $(brief(daf)) allow_empty: $(allow_empty) result: $(brief(result))" _group = :daf_gets
     return result
@@ -762,7 +762,8 @@ function get_vector(
         if name == "name" || name == "index"
             values = Formats.get_axis_vector_through_cache(daf, axis)
             if name == "index"
-                values = UnitRange{Formats.smallest_unsigned_type(length(values))}(1, length(values))
+                @assert length(values) <= typemax(UInt32)
+                values = UnitRange{UInt32}(1, length(values))
             end
             vector = Formats.as_named_vector(daf, axis, values)
             @debug (
@@ -822,8 +823,7 @@ end
     vector_metadata(daf::DafReader, axis::AbstractString, name::AbstractString)::PropertyMetadata
 
 Get the [`PropertyMetadata`](@ref) of the vector property with some `name` for some `axis` in `daf`, without reading its
-data. The special property `name` is a dense `String` vector. The special property `index` is a dense vector of the
-smallest unsigned integer type that holds the axis length.
+data. The special property `name` is a dense `String` vector. The special property `index` is a dense `UInt32` vector.
 
 This first verifies the `axis` exists in `daf`, and that the `name` vector exists for it.
 
@@ -841,8 +841,7 @@ function vector_metadata(daf::DafReader, axis::AbstractString, name::AbstractStr
         if name == "name"
             result = PropertyMetadata(String, false, nothing, nothing, false)
         elseif name == "index"
-            index_type = Formats.smallest_unsigned_type(Formats.format_axis_length(daf, axis))
-            result = PropertyMetadata(index_type, false, nothing, nothing, false)
+            result = PropertyMetadata(UInt32, false, nothing, nothing, false)
         else
             require_vector(daf, axis, name)
             result = Formats.format_vector_metadata(daf, axis, name)

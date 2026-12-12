@@ -5,7 +5,6 @@ TODO: Migrate this to `TanayLabUtilities`?
 """
 module Groups
 
-using ..Formats
 using ..Readers
 using SHA
 using TanayLabUtilities
@@ -78,12 +77,11 @@ end
     collect_group_members(
         group_indices::AbstractVector{<:Integer};
         n_groups::Maybe{Integer} = nothing,
-    )::Vector{<:Vector{<:Unsigned}}
+    )::Vector{Vector{UInt32}}
 
 Given an array `group_indices` which assigns each entry of some axis to a non-negative group index (with zero
 meaning "no group"), where the group indices are compact (in the range `1...N`), return a vector of vectors,
-one for each group, containing the (sorted) indices of the entries of the group. The indices are of the smallest
-unsigned type that holds the number of entries.
+one for each group, containing the (sorted) `UInt32` indices of the entries of the group.
 
 If `n_groups` is specified, the result has this many groups, even if the last ones have no entries. The group indices
 must not exceed it.
@@ -91,26 +89,18 @@ must not exceed it.
 function collect_group_members(
     group_indices::AbstractVector{<:Integer};
     n_groups::Maybe{Integer} = nothing,
-)::Vector{<:Vector{<:Unsigned}}
-    return collect_group_members_of_type(Formats.smallest_unsigned_type(length(group_indices)), group_indices, n_groups)
-end
-
-# Like `collect_group_members`, with indices of the type `T`.
-function collect_group_members_of_type(
-    ::Type{T},
-    group_indices::AbstractVector{<:Integer},
-    n_groups::Maybe{Integer},
-)::Vector{Vector{T}} where {T <: Unsigned}
+)::Vector{Vector{UInt32}}
+    @assert length(group_indices) <= typemax(UInt32)
     if n_groups === nothing
-        entries_of_groups = Vector{Vector{T}}()
+        entries_of_groups = Vector{Vector{UInt32}}()
     else
-        entries_of_groups = Vector{T}[Vector{T}() for _ in 1:n_groups]
+        entries_of_groups = Vector{UInt32}[Vector{UInt32}() for _ in 1:n_groups]
     end
     for (entry_index, group_index) in enumerate(group_indices)
         @assert n_groups === nothing || group_index <= n_groups
         if group_index != 0
             while length(entries_of_groups) < group_index
-                push!(entries_of_groups, Vector{T}())
+                push!(entries_of_groups, Vector{UInt32}())
             end
             push!(entries_of_groups[group_index], entry_index)
         end

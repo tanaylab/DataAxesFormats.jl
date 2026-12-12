@@ -10,13 +10,13 @@ nested_test("groups") do
         @test collect_group_members([0, 1, 2, 1, 2]; n_groups = 4) == [[2, 4], [3, 5], [], []]
     end
 
-    # The members are entry indices, so their type holds the number of entries, not the number of groups.
+    # The members are entry indices, so they are `UInt32`, whatever the number of entries or groups.
     nested_test("collect_types") do
         group_indices = UInt8[1 + index % 2 for index in 1:300]
         members_per_group = collect_group_members(group_indices)
-        @test members_per_group isa Vector{Vector{UInt16}}
+        @test members_per_group isa Vector{Vector{UInt32}}
         @test members_per_group == [collect(2:2:300), collect(1:2:299)]
-        @test collect_group_members(UInt32[0, 1, 2, 1, 2]) isa Vector{Vector{UInt8}}
+        @test collect_group_members(UInt32[0, 1, 2, 1, 2]) isa Vector{Vector{UInt32}}
         @test DataAxesFormats.Formats.smallest_unsigned_type(Int(typemax(UInt32)) + 1) == UInt64
     end
 

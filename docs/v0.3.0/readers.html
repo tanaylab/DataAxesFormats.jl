@@ -1022,7 +1022,7 @@ true
     entries::AbstractVector{&lt;:AbstractString};
     allow_empty::Bool = false,
     allow_missing::Bool = false,
-)::AbstractVector{&lt;:Integer}
+)::Vector{UInt32}
 </code>
 </pre>
 <p>Return a vector of the indices of the 
@@ -1068,7 +1068,7 @@ true
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{&lt;:AbstractString, &lt;:Integer}
+<code class="language-julia hljs">axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{&lt;:AbstractString, UInt32}
 </code>
 </pre>
 <p>Return a dictionary converting axis entry names to their integer index. The indices are 
@@ -1326,7 +1326,9 @@ MPP      │      &quot;gold&quot;
 <code>String
 </code> vector. The special property 
 <code>index
-</code> is a dense vector of the smallest unsigned integer type that holds the axis length.
+</code> is a dense 
+<code>UInt32
+</code> vector.
 </p>
 <p>This first verifies the 
 <code>axis

@@ -1332,25 +1332,17 @@ end
 # Build the name-to-index lookup dictionary that a `NamedArray` uses for an axis. The key type is forced to
 # `AbstractString` so that lookups accept any string type; if it were the concrete type of `names` (for memory-mapped
 # data, a zero-copy `SubString{StringView{...}}`), `NamedArray` would only accept that exact type as a lookup key. The
-# indices are `UInt32` whatever the number of names (`UInt64` past 2^32), so code taking a `NamedArray` compiles once
-# for every axis.
-function names_dict(names::AbstractVector{<:AbstractString})::OrderedDict{AbstractString, <:Unsigned}
+# indices are always `UInt32`, so code taking a `NamedArray` compiles once for every axis.
+function names_dict(names::AbstractVector{<:AbstractString})::OrderedDict{AbstractString, UInt32}
     dict = names_dict_if_unique(names)
     dict === nothing && error("Cannot have duplicated names for indices")
     return dict
 end
 
 # Like `names_dict`, but returns `nothing` if some of the `names` repeat.
-function names_dict_if_unique(names::AbstractVector{<:AbstractString})::Maybe{OrderedDict{AbstractString, <:Unsigned}}
-    return names_dict_if_unique_of_type(length(names) <= typemax(UInt32) ? UInt32 : UInt64, names)
-end
-
-# Like `names_dict_if_unique`, with indices of the type `T`.
-function names_dict_if_unique_of_type(
-    ::Type{T},
-    names::AbstractVector{<:AbstractString},
-)::Maybe{OrderedDict{AbstractString, T}} where {T <: Unsigned}
-    dict = OrderedDict{AbstractString, T}()
+function names_dict_if_unique(names::AbstractVector{<:AbstractString})::Maybe{OrderedDict{AbstractString, UInt32}}
+    @assert length(names) <= typemax(UInt32)
+    dict = OrderedDict{AbstractString, UInt32}()
     sizehint!(dict, length(names))
     for (index, name) in enumerate(names)
         dict[name] = index
