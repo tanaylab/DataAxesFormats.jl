@@ -10,12 +10,11 @@ include("package_methods.jl")
 PACKAGE_NAME = TOML.parsefile("Project.toml")["name"]
 
 # Julia generates the constructors of a struct, at the line of its first field (or of the `struct` line, if it has no
-# fields). Coverage never counts these lines, so they aren't code lines. A macro such as `@kwdef` may come before the
-# `struct`. A constructor written in the struct also takes the struct as its first argument, but it is at the line of
-# its own definition.
-function is_generated_constructor(code::Core.CodeInfo, method::Method, source_lines::AbstractVector{String})::Bool
-    return code.slotnames[1] == Symbol("#ctor-self#") &&
-           1 <= method.line <= length(source_lines) &&
+# fields). A macro such as `@kwdef` may come before the `struct`, and generates more methods at the `struct` line: the
+# keyword constructors (`Core.kwcall` methods) and the bodies they call. These methods are generated, not written, so
+# their lines aren't code lines. A constructor written in the struct is at the line of its own definition.
+function is_generated_method(method::Method, source_lines::AbstractVector{String})::Bool
+    return 1 <= method.line <= length(source_lines) &&
            occursin(
                r"^\s*((@[A-Za-z_.]+\s+)*(mutable\s+)?struct\b|[A-Za-z_][A-Za-z0-9_!]*\s*(::|$|#))",
                source_lines[method.line],
@@ -41,7 +40,7 @@ function write_code_lines(root_module::Module, table_path::AbstractString)::Noth
     foreach_package_method(package_modules(root_module), Set{String}(keys(relative_path_per_path))) do method, path
         source_lines = get!(() -> readlines(path), source_lines_per_path, path)
         code = Base.uncompressed_ir(method)
-        if !is_macro(method) && !is_generated_constructor(code, method, source_lines)
+        if !is_macro(method) && !is_generated_method(method, source_lines)
             for position in eachindex(code.code)
                 for line_info in Base.IRShow.buildLineInfoNode(code.debuginfo, method, position)
                     if line_info.file == method.file && 1 <= line_info.line <= length(source_lines)
