@@ -1514,7 +1514,10 @@ function print_vector_state(vector_state::VectorState, indent::AbstractString)::
     return nothing
 end
 
-function print_pending_final_values(pending_final_values::Maybe{PendingFinalValues}, indent::AbstractString)::Nothing
+function print_pending_final_values(  # NOT COMPILED
+    pending_final_values::Maybe{PendingFinalValues},
+    indent::AbstractString,
+)::Nothing
     if pending_final_values === nothing
         println("   $(indent)pending_final_values: nothing")
     else

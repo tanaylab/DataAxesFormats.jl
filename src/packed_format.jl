@@ -522,7 +522,7 @@ function PackedDenseMatrix{T}(
     n_rows::Int,
     n_columns::Int,
     encoder::Function;
-    finalizer::Function = () -> nothing,  # NOT COMPILED
+    finalizer::Function = () -> nothing,
     in_turn::Function = (write, _) -> write(),
 )::PackedDenseMatrix{T} where {T}
     buffers = ReusableStorage(() -> Vector{T}(undef, n_rows))

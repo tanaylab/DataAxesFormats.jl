@@ -606,10 +606,6 @@ function test_missing_axis(daf::DafReader, depth::Int; append_only::Bool = false
 end
 
 function test_existing_axis(daf::DafReader, depth::Int; append_only::Bool = false)::Nothing
-    if depth > 2
-        return nothing
-    end
-
     if daf isa DafWriter
         nested_test("read_only") do
             test_existing_axis(read_only(daf), depth; append_only)

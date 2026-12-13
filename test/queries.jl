@@ -281,6 +281,13 @@ nested_test("queries") do
             return nothing
         end
 
+        nested_test("failed") do
+            @test_throws "missing vector: weight" get_query(daf, q"@ cell : weight")
+            @test !occursin("pending", description(daf; cache = true))
+            set_vector!(daf, "cell", "weight", [1.5, 2.5])
+            @test get_query(daf, q"@ cell : weight") == [1.5, 2.5]
+        end
+
         nested_test("empty") do
             nested_test("all") do
                 @test get_result(daf, q"@ cell [ is_doublet ] : age") == ("cell", ["A" => 0])

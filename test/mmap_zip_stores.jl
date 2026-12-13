@@ -422,6 +422,15 @@ nested_test("mmap_zip_stores") do
             end
         end
 
+        nested_test("too_long_entry_name_errors") do
+            store = MmapZipStore(zip_path; writable = true, create = true, truncate = true)
+            try
+                @test_throws "zip entry name too long: 65536 bytes" store["x" ^ 65536] = Vector{UInt8}("data")
+            finally
+                close(store)
+            end
+        end
+
         nested_test("remove_entries_from_central_directory") do
             store = MmapZipStore(zip_path; writable = true, create = true, truncate = true)
             try

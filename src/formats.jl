@@ -1160,7 +1160,7 @@ const PENDING_RESULT_SPIN_COUNT = 1000
 function wait_for_pending_result(pending_result::PendingResult)::Nothing
     for _ in 1:PENDING_RESULT_SPIN_COUNT
         if pending_result.is_done[]
-            return nothing
+            return nothing  # FLAKY TESTED
         end
         ccall(:jl_cpu_pause, Cvoid, ())
     end
@@ -1232,21 +1232,14 @@ function fill_pending_cache_entry!(
         result, dependency_keys = getter()
         # The versions may come from other dafs (e.g., the bases of a chain), so they are collected before taking the
         # cache lock.
-        dependency_versions = if dependency_keys === nothing
-            nothing
-        else
-            Dict{CacheKey, UInt32}(
-                dependency_key => format_get_version_counter(format, dependency_key) for
-                dependency_key in dependency_keys
-            )
-        end
+        dependency_versions = Dict{CacheKey, UInt32}(
+            dependency_key => format_get_version_counter(format, dependency_key) for dependency_key in dependency_keys
+        )
         with_cache_write_lock(format, "for slow:", cache_key) do
-            if dependency_versions !== nothing
-                for dependency_key in keys(dependency_versions)
-                    put_cached_dependency_key!(format, cache_key, dependency_key)
-                end
-                format.internal.dependency_versions_of_cache_keys[cache_key] = dependency_versions
+            for dependency_key in keys(dependency_versions)
+                put_cached_dependency_key!(format, cache_key, dependency_key)
             end
+            format.internal.dependency_versions_of_cache_keys[cache_key] = dependency_versions
             cache_entry.data = result
             lock(format.internal.pending_condition) do
                 format.internal.pending_count[1] -= 1
@@ -1258,7 +1251,7 @@ function fill_pending_cache_entry!(
         end
         return result
     catch
-        with_cache_write_lock(format, "for slow error:", cache_key) do  # FLAKY TESTED
+        with_cache_write_lock(format, "for slow error:", cache_key) do
             delete!(format.internal.cache, cache_key)
             lock(format.internal.pending_condition) do
                 format.internal.pending_count[1] -= 1
@@ -1542,9 +1535,7 @@ end
 function put_cached_dependency_key!(format::FormatReader, cache_key::CacheKey, dependency_key::CacheKey)::Nothing
     @assert has_data_read_lock(format)
     @assert has_write_lock(format.internal.cache_lock)
-    if dependency_key == cache_key
-        return nothing
-    end
+    @assert dependency_key != cache_key
     keys_set = get!(format.internal.dependents_of_cache_keys, dependency_key) do
         return Set{CacheKey}()
     end

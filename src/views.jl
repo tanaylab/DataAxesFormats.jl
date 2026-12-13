@@ -390,7 +390,7 @@ function Formats.begin_data_write_lock(view::DafView, what::Any...)::Nothing  # 
     return Formats.begin_data_write_lock(view.daf, what...)
 end
 
-function Formats.end_data_write_lock(view::DafView, what::Any...)::Nothing
+function Formats.end_data_write_lock(view::DafView, what::Any...)::Nothing  # NOT COMPILED
     Formats.end_data_write_lock(view.daf, what...)
     return invoke(Formats.end_data_write_lock, Tuple{DafReader, Vararg{Any}}, view, what...)
 end
