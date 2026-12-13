@@ -1,7 +1,5 @@
 # The common Makefile rules of a Julia package. A package Makefile includes it, then adds any package-only rules.
 
-DOCS_VERSION := v$(shell sed -n 's/^version = "\(.*\)"$$/\1/p' Project.toml)
-
 # A build goes on after a stage fails, so it shows the errors of every stage which can run. A stage which needs a failed
 # one still doesn't run.
 MAKEFLAGS += --keep-going
@@ -35,6 +33,11 @@ unindexed_files:
 check_tools:
 	@deps/check_tools.sh
 
+# Use `make ascii` to list each line of the sources which has a non-ASCII character. It isn't a stage of `ci`.
+.PHONY: ascii
+ascii:
+	@deps/ascii.sh
+
 # Use `make fetch_tools TOOLS=../JuliaPackageTools` to fetch from a local clone instead of GitHub.
 .PHONY: fetch_tools
 fetch_tools:
@@ -67,7 +70,7 @@ precompile:
 	@$(call RUN_LOGGED,deps/precompile.sh,precompile)
 
 deps/.did.lint deps/.did.floss deps/.did.jet deps/.did.aqua deps/.did.test deps/.did.code_lines \
-    docs/$(DOCS_VERSION)/index.html: | precompile
+    deps/.did.docs: | precompile
 
 # In a full build (`ci`, which is also the default goal), the stages are ordered so they can run in parallel (`make
 # -j`). The formatter rewrites the sources, so it runs first. The check that everything is staged runs after everything
@@ -146,14 +149,17 @@ deps/.did.untested: deps/.did.coverage deps/.did.code_lines deps/untested_lines.
 coverage: untested_lines line_coverage
 
 .PHONY: docs
-docs: docs/$(DOCS_VERSION)/index.html
+docs: deps/.did.docs
 
-docs/$(DOCS_VERSION)/index.html: src/*.jl src/*.md deps/document.sh deps/document.jl deps/document.py \
+# The target is a marker, not the generated `index.html`. A `git checkout` of `docs` gives that file a new time, so
+# make would take it as newer than the sources and skip the build.
+deps/.did.docs: src/*.jl src/*.md deps/document.sh deps/document.jl deps/document.py \
     docs/metadata.toml docs/make.jl deps/modules_to_dot.py
 	@$(call RUN_LOGGED,deps/document.sh,document)
 	@# The documentation is generated into the repository, so the check that nothing is left unstaged would
 	@# otherwise trip over the files this very rule just wrote.
 	@git add -A docs $(wildcard src/assets)
+	@touch deps/.did.docs
 
 .PHONY: clean
 clean:

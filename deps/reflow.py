@@ -310,12 +310,13 @@ def check_file(path):
     return is_ok
 
 
-if sys.argv[1:2] == ["--check"]:
-    are_all_ok = True
-    for path in sys.argv[2:]:
-        are_all_ok = check_file(path) and are_all_ok
-    if not are_all_ok:
-        sys.exit(1)
-else:
-    for path in sys.argv[1:]:
-        reflow_file(path)
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--check"]:
+        are_all_ok = True
+        for path in sys.argv[2:]:
+            are_all_ok = check_file(path) and are_all_ok
+        if not are_all_ok:
+            sys.exit(1)
+    else:
+        for path in sys.argv[1:]:
+            reflow_file(path)
