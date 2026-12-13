@@ -29,13 +29,17 @@ fi
         prev_line = -1
         prev_count = "-"
         prev_text = ""
+        prev_is_code = 0
     }
     {
         next_file = $1
         next_line = $2
         next_count = $3
         next_text = $4
+        # Only the code lines table gives the count `N`.
+        next_is_code = next_count == "N"
         if (next_file == prev_file && next_line == prev_line) {
+            prev_is_code = prev_is_code || next_is_code
             if (next_count != "-") {
                 if (prev_count == "-" || prev_count == "N") {
                     prev_count = next_count
@@ -45,12 +49,18 @@ fi
             }
         } else {
             if (prev_file != "") {
-                print prev_file, prev_line, prev_count, prev_text
+                print prev_file, prev_line, prev_count, prev_text, prev_is_code
             }
             prev_file = next_file
             prev_line = next_line
             prev_count = next_count
             prev_text = next_text
+            prev_is_code = next_is_code
+        }
+    }
+    END {
+        if (prev_file != "") {
+            print prev_file, prev_line, prev_count, prev_text, prev_is_code
         }
     }
 ' \
@@ -87,7 +97,7 @@ fi
     }
     function set_buf_signature_count(count,   parts) {
         split(buf[1], parts, "`")
-        buf[1] = parts[1] OFS parts[2] OFS count OFS parts[4]
+        buf[1] = parts[1] OFS parts[2] OFS count OFS parts[4] OFS parts[5]
     }
     function buf_has_assert_false(   i, parts) {
         for (i = 2; i <= buf_count; i++) {
@@ -119,14 +129,15 @@ fi
         func_directive = ""
     }
     # A signature starts with `function`, possibly after macros (`@logged ...`), or after the `)` which closes a
-    # multi-line macro argument (the contract of a `@computation`).
+    # multi-line macro argument (the contract of a `@computation`). A one-line `function ... end` is not a signature.
+    # Its line ends with the `end`, and the line of a name such as `end_data_write_lock` does not.
     state != 3 && ($3 != "-" && $3 != "0" && $3 != "N") && $4 ~ /^(@.* |\).* )?[ ]*function / &&
-    $4 !~ /^function.*end/ {
+    $4 !~ /^function.* end([ ]*#.*)?$/ {
         if (buf_count > 0) { flush_buf() }
         state = 1; func_directive = detect_directive($0)
     }
     state != 3 && ($3 == "-" || $3 == "0" || $3 == "N") && $4 ~ /^(@.* |\).* )?[ ]*function / &&
-    $4 !~ /^function.*end/ {
+    $4 !~ /^function.* end([ ]*#.*)?$/ {
         if (buf_count > 0) { flush_buf() }
         # Tentatively treat as uncovered (forces `$3="0"` so an unmarked uncov function gets reported
         # at the signature line). The buffer decision below revises this if the body turns out to be
@@ -208,7 +219,10 @@ fi
     state == 2 && func_directive == "seems" && $3 != "-" && detect_directive($0) == "" {
         $4 = $4 "  # ONLY SEEMS UNTESTED"
     }
-    state != 2 && state != 1 && ($3 == "0" || $3 == "N") { $3 = "-" }
+    # Outside a `function ... end` block, a line without a count is code only if it is a line of a method, as in a
+    # one-line method `f(x) = ...`. The other lines there, such as top-level statements which ran when the package was
+    # compiled, are not counted by the tests.
+    state != 2 && state != 1 && ($3 == "0" || $3 == "N") && $5 != 1 { $3 = "-" }
     { print }
 ' \
 | awk -F '`' '
@@ -231,7 +245,10 @@ BEGIN {
     is_untested = text ~ /# untested/
     is_not_compiled = text ~ /# not compiled/
     is_seems_untested = text ~ /# only seems untested/
-    is_stub = text ~ /@assert false([ ]*#.*)?$|^[ ]*end([ ]*#.*)?$/
+    # A stub is an `@assert false`, a lone `end`, or a one-line method with an empty body, which gives a generic
+    # function its documentation (`function f(::T)::T end`).
+    is_empty_method = text ~ /^[ ]*function [^#]*\)(::[^#]*)? end([ ]*#.*)?$/
+    is_stub = is_empty_method || text ~ /@assert false([ ]*#.*)?$|^[ ]*end([ ]*#.*)?$/
 }
 text ~ /# flaky tested/ { flaky_tested += 1; next }
 $3 == "-" {
