@@ -49,7 +49,7 @@ struct ReadOnlyChain <: DafReadOnly
 end
 
 """
-    struct WriteChain <: DafWriter ... end
+    @kwdef struct WriteChain <: DafWriter ... end
 
 A wrapper for a chain of [`DafReader`](@ref) data, with a final [`DafWriter`](@ref), presenting them as a single
 [`DafWriter`](@ref). When accessing the content, the exposed value is that provided by the last data set that contains
@@ -61,7 +61,7 @@ Any modifications or additions to the chain are directed at the final writer. De
 exists only in this writer. That is, it is impossible to delete from a chain something that exists in any of the
 readers; it is only possible to override it.
 """
-struct WriteChain <: DafWriter
+@kwdef struct WriteChain <: DafWriter
     name::AbstractString
     internal::Internal
     dafs::Vector{DafReader}
@@ -149,7 +149,7 @@ function chain_writer(dafs::AbstractVector{<:DafReader}; name::Maybe{AbstractStr
         Internal(; is_frozen = false, packed_default = dafs[end].internal.packed_default),
         internal_dafs,
     )
-    chain = WriteChain(name, reader.internal, reader.dafs, dafs[end])
+    chain = WriteChain(; name, internal = reader.internal, dafs = reader.dafs, daf = dafs[end])
     @debug "Daf: $(brief(chain)) chain: $(join(AbstractString[daf.name for daf in dafs], ";"))"
     return chain
 end

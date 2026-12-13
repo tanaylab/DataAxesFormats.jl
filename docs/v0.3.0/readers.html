@@ -854,11 +854,11 @@ true
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">is_same_axis(
+<code class="language-julia hljs">is_same_axis(;
     first_daf::DafReader,
     second_daf::DafReader,
     first_axis::AbstractString,
-    second_axis::AbstractString = first_axis,
+    [second_axis::AbstractString = first_axis],
 )::Bool
 </code>
 </pre>
@@ -875,7 +875,7 @@ true
 <p>This first verifies both axes exist.
 </p>
 <pre>
-<code class="language-julia hljs">is_same_axis(example_metacells_daf(), example_metacells_daf(), &quot;type&quot;)
+<code class="language-julia hljs">is_same_axis(; first_daf = example_metacells_daf(), second_daf = example_metacells_daf(), first_axis = &quot;type&quot;)
 
 # output
 

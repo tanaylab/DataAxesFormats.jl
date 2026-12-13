@@ -1588,7 +1588,12 @@ nested_test("packed_format") do
             for (destination_name, new_destination) in new_destinations(path)
                 nested_test(destination_name) do
                     destination = new_destination()
-                    concatenate!(destination, "cell", sources; empty = Dict(("gene", "cell", "dense") => Float32(-1)))
+                    concatenate!(;
+                        destination,
+                        axis = "cell",
+                        sources,
+                        empty = Dict(("gene", "cell", "dense") => Float32(-1)),
+                    )
                     concatenated_dense = get_matrix(destination, "gene", "cell", "dense"; relayout = false)
                     @test !issparse(concatenated_dense)
                     @test concatenated_dense == expected_dense

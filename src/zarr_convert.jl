@@ -6,33 +6,34 @@ The two on-disk formats differ in their per-property metadata encoding (`FilesDa
 `ZarrDaf` uses one `zarr.json` per array), but both store every numeric blob byte-identically:
 
   - Flat (unpacked) dense array chunks and the `colptr`/`rowval`/`nzind`/`nzval` components of flat sparse arrays
-    are raw little-endian bytes without headers — bit-for-bit identical between `FilesDaf`'s `<name>.data` /
+    are raw little-endian bytes without headers. They are bit-for-bit identical between `FilesDaf`'s `<name>.data` /
     `<name>.<component>` and `ZarrDaf`'s single-chunk file at `<name>/c/0[/0]`.
   - Packed (chunked + compressed) dense properties and packed sparse components are stored in the v3 sharded-array
     binary format (ZEP-0002): one shard file per property (`<name>.zip` in `FilesDaf`, `<name>/c/0[/0]` in
     `ZarrDaf`). For the same input data, same `chunk_shape`, and same codec, the writer emits byte-identical shard
-    bytes regardless of which backend hosts it — so the shard files hard-link cleanly across formats.
+    bytes, whichever backend hosts it. So the shard files hard-link cleanly across formats.
 
 The functions in this module exploit these equivalences to convert one tree into the other by hard-linking every
 numeric blob (flat or packed) and re-serializing only the metadata and the string-valued properties, so the on-disk
 cost of a conversion is close to zero.
 
-The consolidated metadata files of the two formats — `FilesDaf`'s `metadata.json` (a single-line JSON object mapping
-relative path to per-property descriptor) and `ZarrDaf`'s root `zarr.json#consolidated_metadata.metadata` (the same
-mapping in the on-disk shape `zarr-python` 3.x writes) — carry the same information about the same set of properties;
-the per-property descriptor schemas are bijective. The translation rules between the two descriptor schemas are
-formally defined by this module: every dense / sparse / packed / flat / scalar / axis case has a documented mapping,
-and the source's consolidated metadata is read once at the start of a conversion to drive the per-property iteration.
+Each of the two formats has a consolidated metadata file. In `FilesDaf` it is `metadata.json`, a single-line JSON
+object mapping relative path to per-property descriptor. In `ZarrDaf` it is the root
+`zarr.json#consolidated_metadata.metadata`, the same mapping in the on-disk shape `zarr-python` 3.x writes. Both carry
+the same information about the same set of properties, and the per-property descriptor schemas are bijective. The
+translation rules between the two descriptor schemas are formally defined by this module: every dense / sparse /
+packed / flat / scalar / axis case has a documented mapping, and the source's consolidated metadata is read once at
+the start of a conversion to drive the per-property iteration.
 The destination's consolidated metadata is rebuilt at the end of the conversion (via `refresh_consolidated_metadata!`)
 so the destination is immediately usable, including for HTTP serving.
 
 Hard-linking requires the source and destination to live on the same filesystem; each conversion verifies this up front
 with an actual hard-link probe and refuses otherwise. Each conversion also refuses if the destination path already
-exists — it never overwrites pre-existing data. On any error the partially-populated destination is removed, so the
+exists, so it never overwrites pre-existing data. On any error the partially-populated destination is removed, so the
 destination is always either fully-populated or fully-absent.
 
 Only the directory-tree `ZarrDaf` backend is supported (paths ending with `.daf.zarr`). The ZIP archive backend
-(`.daf.zarr.zip`, `.dafs.zarr.zip#/group`) and the HTTP backend (`http(s)://…`) are rejected — neither provides the
+(`.daf.zarr.zip`, `.dafs.zarr.zip#/group`) and the HTTP backend (`http(s)://...`) are rejected. Neither provides the
 per-chunk on-disk file that hard-linking needs.
 """
 module ZarrConvert
@@ -220,7 +221,7 @@ function zarr_to_files_populate(zarr_path::AbstractString, files_path::AbstractS
     for name in scalars_set(source)
         set_scalar!(destination, name, get_scalar(source, name))
     end
-    convert_base_daf_links(source, destination, zarr_path, files_path)
+    convert_base_daf_links(; source, destination, source_path = zarr_path, destination_path = files_path)
 
     for axis in axes_set(source)
         add_axis!(destination, axis, axis_vector(source, axis))
@@ -228,14 +229,14 @@ function zarr_to_files_populate(zarr_path::AbstractString, files_path::AbstractS
 
     for axis in axes_set(source)
         for name in vectors_set(source, axis)
-            zarr_vector_to_files(consolidated, source, destination, zarr_path, files_path, axis, name)
+            zarr_vector_to_files(; consolidated, source, destination, zarr_path, files_path, axis, name)
         end
     end
 
     for rows_axis in axes_set(source)
         for columns_axis in axes_set(source)
             for name in matrices_set(source, rows_axis, columns_axis; relayout = false)
-                zarr_matrix_to_files(
+                zarr_matrix_to_files(;
                     consolidated,
                     source,
                     destination,
@@ -267,7 +268,7 @@ function read_zarr_consolidated_dict(zarr_path::AbstractString)::Dict{String, An
     return Dict{String, Any}(String(key) => value for (key, value) in metadata)
 end
 
-function zarr_vector_to_files(
+function zarr_vector_to_files(;
     consolidated::Dict{String, Any},
     source::DafReader,
     destination::FilesDaf,
@@ -296,7 +297,7 @@ function zarr_vector_to_files(
         end
     else
         @assert zarr_json["node_type"] == "group" "unexpected node_type: $(zarr_json["node_type"])"
-        zarr_sparse_vector_to_files(
+        zarr_sparse_vector_to_files(;
             consolidated,
             source,
             destination,
@@ -310,7 +311,7 @@ function zarr_vector_to_files(
     return nothing
 end
 
-function zarr_sparse_vector_to_files(
+function zarr_sparse_vector_to_files(;
     consolidated::Dict{String, Any},
     source::DafReader,
     destination::FilesDaf,
@@ -345,7 +346,7 @@ function zarr_sparse_vector_to_files(
     nzind_canonical = is_canonical_for_files(nzind_array, ind_type, (nnz_int,))
 
     if !(nzind_canonical && nzval_canonical)
-        # Fallback: any component non-canonical → re-encode the whole sparse property eagerly through `set_vector!`.
+        # If any component isn't canonical, re-encode the whole sparse property eagerly through `set_vector!`.
         set_vector!(destination, axis, name, get_vector(source, axis, name); packed = true)
         return nothing
     end
@@ -388,7 +389,7 @@ end
 # Hard-link a Zarr-side dense property's chunk file to a FilesDaf flat or packed sidecar. For packed sources the
 # JSON sidecar carries the source's `chunk_shape` / codec so the linked bytes decode unchanged. If the source
 # chunk file is not a dual-format shard (e.g. a foreign Zarr-only producer), re-encode it into a dual-format
-# shard at the destination — hard-linking a Zarr-only shard would leave FilesDaf's HTTP read path unable to
+# shard at the destination. Hard-linking a Zarr-only shard would leave FilesDaf's HTTP read path unable to
 # find a ZIP central directory.
 function link_zarr_to_files_dense(
     zarray::Zarr.ZArray,
@@ -411,9 +412,9 @@ function link_zarr_to_files_dense(
     return nothing
 end
 
-# Hard-link the chunk file of a Zarr-side sparse component sub-array. `packed=true` ⇒ source is single-shard
-# (`c/0`) and target is `<base>.zip` (re-encode to dual format if the source is not already dual);
-# `packed=false` ⇒ source is single-chunk-uncompressed and target is the flat path.
+# Hard-link the chunk file of a Zarr-side sparse component sub-array. If `packed=true`, the source is single-shard
+# (`c/0`) and the target is `<base>.zip` (re-encoded to dual format if the source is not already dual). If
+# `packed=false`, the source is single-chunk-uncompressed and the target is the flat path.
 function link_zarr_chunk_to_sparse_component(
     source_array::Zarr.ZArray,
     source_array_dir::AbstractString,
@@ -463,7 +464,7 @@ function link_or_rewrite_zarr_shard_to_files(
     return nothing
 end
 
-function zarr_matrix_to_files(
+function zarr_matrix_to_files(;
     consolidated::Dict{String, Any},
     source::DafReader,
     destination::FilesDaf,
@@ -495,12 +496,12 @@ function zarr_matrix_to_files(
             if is_canonical_for_files(zarray, element_type, shape)
                 link_zarr_to_files_dense(zarray, "$(destination_base).json", destination_base, element_type)
             else
-                reencode_dense_matrix(source, destination, rows_axis, columns_axis, name, element_type, shape)
+                reencode_dense_matrix(; source, destination, rows_axis, columns_axis, name, element_type, shape)
             end
         end
     else
         @assert zarr_json["node_type"] == "group" "unexpected node_type: $(zarr_json["node_type"])"
-        zarr_sparse_matrix_to_files(
+        zarr_sparse_matrix_to_files(;
             consolidated,
             source,
             destination,
@@ -515,7 +516,7 @@ function zarr_matrix_to_files(
     return nothing
 end
 
-function zarr_sparse_matrix_to_files(
+function zarr_sparse_matrix_to_files(;
     consolidated::Dict{String, Any},
     source::DafReader,
     destination::FilesDaf,
@@ -554,7 +555,7 @@ function zarr_sparse_matrix_to_files(
     rowval_canonical = is_canonical_for_files(rowval_array, ind_type, (nnz_int,))
 
     if !(colptr_canonical && rowval_canonical && nzval_canonical)
-        # Fallback: any component non-canonical → re-encode the whole property eagerly through `set_matrix!`. The
+        # If any component isn't canonical, re-encode the whole property eagerly through `set_matrix!`. The
         # destination uses FilesDaf's canonical chunk_shape and the destination's `compressor_for()` global.
         set_matrix!(
             destination,
@@ -617,10 +618,10 @@ function zarr_sparse_matrix_to_files(
     return nothing
 end
 
-# True if `zarray`'s on-disk encoding is byte-identical to what `FilesDaf` would write for the same data right now —
-# the only condition under which `zarr_to_files` may safely hard-link the chunk file. Below-threshold flat ⇒ source
-# must be `can_mmap` (single-chunk uncompressed). Above-threshold packed ⇒ source must be single-shard sharded with
-# inner `chunk_shape == chunks_for(shape, T; is_packed = true)` and inner codec matching `compressor_for()`.
+# Whether `zarray`'s on-disk encoding is byte-identical to what `FilesDaf` would write for the same data now. Only then
+# may `zarr_to_files` hard-link the chunk file. A flat array below the threshold must be `can_mmap` (single-chunk
+# uncompressed). A packed array above the threshold must be single-shard sharded, with inner
+# `chunk_shape == chunks_for(shape, T; is_packed = true)` and inner codec matching `compressor_for()`.
 # The `zarray.metadata.chunks != shape`, `sharding.chunk_shape != canonical_chunk_shape`, and `length(bytes_bytes) !=
 # 1` checks defend against foreign or older zarr writers that produce multi-chunk, off-shape, or compound-codec
 # arrays; the `compressor_for()` writer never produces any of those, so today's tests can only exercise the codec
@@ -653,18 +654,26 @@ end
 # Reads the source column-by-column (`get_matrix(source, ...; relayout = false)` returns a column-major view; the
 # Zarr decoder fetches only the chunks intersecting each column on demand), and submits each column to
 # `empty_dense_matrix!`'s `PackedDenseMatrix` wrapper. Bounded RAM = one column buffer per thread.
-function reencode_dense_matrix(
+function reencode_dense_matrix(;
     source::DafReader,
     destination::FilesDaf,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    ::Type{T},
+    element_type::Type{T},
     shape::NTuple{2, Int},
 )::Nothing where {T}
     n_columns = shape[2]
     source_matrix = get_matrix(source, rows_axis, columns_axis, name; relayout = false)
-    empty_dense_matrix!(destination, rows_axis, columns_axis, name, T; relayout = false, packed = true) do filled
+    empty_dense_matrix!(
+        destination,
+        rows_axis,
+        columns_axis,
+        name,
+        element_type;
+        relayout = false,
+        packed = true,
+    ) do filled
         TanayLabUtilities.parallel_loop_wo_rng(1:n_columns; name = "zarr_to_files_reencode") do column_index
             @views filled[:, column_index] .= source_matrix[:, column_index]
         end
@@ -674,7 +683,7 @@ end
 
 # The converted `destination` rests on the same bases as the `source`, with its record of them rewritten for its own
 # directory.
-function convert_base_daf_links(
+function convert_base_daf_links(;
     source::DafReader,
     destination::DafWriter,
     source_path::AbstractString,
@@ -699,7 +708,7 @@ function files_to_zarr_populate(files_path::AbstractString, zarr_path::AbstractS
     for name in scalars_set(source)
         set_scalar!(destination, name, get_scalar(source, name))
     end
-    convert_base_daf_links(source, destination, files_path, zarr_path)
+    convert_base_daf_links(; source, destination, source_path = files_path, destination_path = zarr_path)
 
     for axis in axes_set(source)
         add_axis!(destination, axis, axis_vector(source, axis))
@@ -707,14 +716,14 @@ function files_to_zarr_populate(files_path::AbstractString, zarr_path::AbstractS
 
     for axis in axes_set(source)
         for name in vectors_set(source, axis)
-            files_vector_to_zarr(consolidated, source, destination, files_path, zarr_path, axis, name)
+            files_vector_to_zarr(; consolidated, source, destination, files_path, zarr_path, axis, name)
         end
     end
 
     for rows_axis in axes_set(source)
         for columns_axis in axes_set(source)
             for name in matrices_set(source, rows_axis, columns_axis; relayout = false)
-                files_matrix_to_zarr(
+                files_matrix_to_zarr(;
                     consolidated,
                     source,
                     destination,
@@ -742,7 +751,7 @@ function read_files_consolidated_dict(files_path::AbstractString)::Dict{String, 
     return Dict{String, Any}(String(key) => value for (key, value) in parsed)
 end
 
-function files_vector_to_zarr(
+function files_vector_to_zarr(;
     consolidated::Dict{String, Any},
     source::DafReader,
     destination::ZarrDaf,
@@ -820,7 +829,7 @@ function files_vector_to_zarr(
     return nothing
 end
 
-function files_matrix_to_zarr(
+function files_matrix_to_zarr(;
     consolidated::Dict{String, Any},
     source::DafReader,
     destination::ZarrDaf,

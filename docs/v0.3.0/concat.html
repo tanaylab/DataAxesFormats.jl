@@ -342,10 +342,10 @@
 <section>
 <div>
 <pre>
-<code class="language-julia hljs">concatenate!(
+<code class="language-julia hljs">concatenate!(;
     destination::DafWriter,
     axis::Union{AbstractString, AbstractVector{&lt;:AbstractString}},
-    sources::AbstractVector{&lt;:DafReader};
+    sources::AbstractVector{&lt;:DafReader},
     [names::Maybe{AbstractVector{&lt;:AbstractString}} = nothing,
     dataset_axis::Maybe{AbstractString} = &quot;dataset&quot;,
     dataset_property::Bool = true,

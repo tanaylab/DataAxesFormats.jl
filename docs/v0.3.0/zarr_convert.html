@@ -346,7 +346,7 @@
 <code>nzind
 </code>/
 <code>nzval
-</code> components of flat sparse arrays are raw little-endian bytes without headers — bit-for-bit identical between 
+</code> components of flat sparse arrays are raw little-endian bytes without headers. They are bit-for-bit identical between 
 <code>FilesDaf
 </code>&#39;s 
 <code>&lt;name&gt;.data
@@ -368,26 +368,26 @@
 <code>ZarrDaf
 </code>). For the same input data, same 
 <code>chunk_shape
-</code>, and same codec, the writer emits byte-identical shard bytes regardless of which backend hosts it — so the shard files hard-link cleanly across formats.
+</code>, and same codec, the writer emits byte-identical shard bytes, whichever backend hosts it. So the shard files hard-link cleanly across formats.
 </li>
 </ul>
 <p>The functions in this module exploit these equivalences to convert one tree into the other by hard-linking every numeric blob (flat or packed) and re-serializing only the metadata and the string-valued properties, so the on-disk cost of a conversion is close to zero.
 </p>
-<p>The consolidated metadata files of the two formats — 
+<p>Each of the two formats has a consolidated metadata file. In 
 <code>FilesDaf
-</code>&#39;s 
+</code> it is 
 <code>metadata.json
-</code> (a single-line JSON object mapping relative path to per-property descriptor) and 
+</code>, a single-line JSON object mapping relative path to per-property descriptor. In 
 <code>ZarrDaf
-</code>&#39;s root 
+</code> it is the root 
 <code>zarr.json#consolidated_metadata.metadata
-</code> (the same mapping in the on-disk shape 
+</code>, the same mapping in the on-disk shape 
 <code>zarr-python
-</code> 3.x writes) — carry the same information about the same set of properties; the per-property descriptor schemas are bijective. The translation rules between the two descriptor schemas are formally defined by this module: every dense / sparse / packed / flat / scalar / axis case has a documented mapping, and the source&#39;s consolidated metadata is read once at the start of a conversion to drive the per-property iteration. The destination&#39;s consolidated metadata is rebuilt at the end of the conversion (via 
+</code> 3.x writes. Both carry the same information about the same set of properties, and the per-property descriptor schemas are bijective. The translation rules between the two descriptor schemas are formally defined by this module: every dense / sparse / packed / flat / scalar / axis case has a documented mapping, and the source&#39;s consolidated metadata is read once at the start of a conversion to drive the per-property iteration. The destination&#39;s consolidated metadata is rebuilt at the end of the conversion (via 
 <code>refresh_consolidated_metadata!
 </code>) so the destination is immediately usable, including for HTTP serving.
 </p>
-<p>Hard-linking requires the source and destination to live on the same filesystem; each conversion verifies this up front with an actual hard-link probe and refuses otherwise. Each conversion also refuses if the destination path already exists — it never overwrites pre-existing data. On any error the partially-populated destination is removed, so the destination is always either fully-populated or fully-absent.
+<p>Hard-linking requires the source and destination to live on the same filesystem; each conversion verifies this up front with an actual hard-link probe and refuses otherwise. Each conversion also refuses if the destination path already exists, so it never overwrites pre-existing data. On any error the partially-populated destination is removed, so the destination is always either fully-populated or fully-absent.
 </p>
 <p>Only the directory-tree 
 <code>ZarrDaf
@@ -398,8 +398,8 @@
 </code>, 
 <code>.dafs.zarr.zip#/group
 </code>) and the HTTP backend (
-<code>http(s)://…
-</code>) are rejected — neither provides the per-chunk on-disk file that hard-linking needs.
+<code>http(s)://...
+</code>) are rejected. Neither provides the per-chunk on-disk file that hard-linking needs.
 </p>
 </div>
 </section>

@@ -504,7 +504,7 @@ function test_missing_axis(daf::DafReader, depth::Int; append_only::Bool = false
                      missing axis: gene
                      for: axis_length
                      of the daf data: $(daf.name)
-                     """) is_same_axis(daf, daf, "gene")
+                     """) is_same_axis(; first_daf = daf, second_daf = daf, first_axis = "gene")
     end
 
     nested_test("axes_set") do
@@ -629,10 +629,10 @@ function test_existing_axis(daf::DafReader, depth::Int; append_only::Bool = fals
         other_daf = MemoryDaf(; name = "other!")
         add_axis!(other_daf, "gene", GENE_NAMES)
         add_axis!(other_daf, "cell", reverse(CELL_NAMES))
-        @test is_same_axis(daf, daf, "gene")
-        @test is_same_axis(daf, other_daf, "gene")
-        @test !is_same_axis(daf, other_daf, "cell")
-        @test !is_same_axis(daf, other_daf, "gene", "cell")
+        @test is_same_axis(; first_daf = daf, second_daf = daf, first_axis = "gene")
+        @test is_same_axis(; first_daf = daf, second_daf = other_daf, first_axis = "gene")
+        @test !is_same_axis(; first_daf = daf, second_daf = other_daf, first_axis = "cell")
+        @test !is_same_axis(; first_daf = daf, second_daf = other_daf, first_axis = "gene", second_axis = "cell")
     end
 
     nested_test("vectors_set") do

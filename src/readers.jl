@@ -563,11 +563,11 @@ function axis_length(daf::DafReader, axis::AbstractString)::Int64
 end
 
 """
-    is_same_axis(
+    is_same_axis(;
         first_daf::DafReader,
         second_daf::DafReader,
         first_axis::AbstractString,
-        second_axis::AbstractString = first_axis,
+        [second_axis::AbstractString = first_axis],
     )::Bool
 
 Whether the `first_axis` of the `first_daf` has the same entries, in the same order, as the `second_axis` of the
@@ -576,14 +576,14 @@ Whether the `first_axis` of the `first_daf` has the same entries, in the same or
 This first verifies both axes exist.
 
 ```jldoctest
-is_same_axis(example_metacells_daf(), example_metacells_daf(), "type")
+is_same_axis(; first_daf = example_metacells_daf(), second_daf = example_metacells_daf(), first_axis = "type")
 
 # output
 
 true
 ```
 """
-function is_same_axis(
+function is_same_axis(;
     first_daf::DafReader,
     second_daf::DafReader,
     first_axis::AbstractString,
