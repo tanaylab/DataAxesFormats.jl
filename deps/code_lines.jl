@@ -14,11 +14,10 @@ PACKAGE_NAME = TOML.parsefile("Project.toml")["name"]
 # keyword constructors (`Core.kwcall` methods) and the bodies they call. These methods are generated, not written, so
 # their lines aren't code lines. A constructor written in the struct is at the line of its own definition.
 function is_generated_method(method::Method, source_lines::AbstractVector{String})::Bool
-    return 1 <= method.line <= length(source_lines) &&
-           occursin(
-               r"^\s*((@[A-Za-z_.]+\s+)*(mutable\s+)?struct\b|[A-Za-z_][A-Za-z0-9_!]*\s*(::|$|#))",
-               source_lines[method.line],
-           )
+    return 1 <= method.line <= length(source_lines) && occursin(
+        r"^\s*((@[A-Za-z_.]+\s+)*(mutable\s+)?struct\b|[A-Za-z_][A-Za-z0-9_!]*\s*(::|$|#))",
+        source_lines[method.line],
+    )
 end
 
 # A macro runs when the code which uses it is compiled, mostly before the tests run, so a line of it without a count
