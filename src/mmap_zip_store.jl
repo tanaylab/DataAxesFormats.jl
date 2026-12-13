@@ -11,15 +11,15 @@ file on the local filesystem. It serves two complementary use cases:
 
     The ZIP compression method (how an *entry* is framed inside the archive) is an independent layer
     from the Zarr codec (how a *chunk's contents* are compressed before becoming an entry). A Zarr
-    chunk is typically already compressed by its own codec (blosc, zstd, …), so re-compressing it at
-    the ZIP layer buys nothing — which is why Zarr-ZIPs in the wild store their entries uncompressed
+    chunk is typically already compressed by its own codec (blosc, zstd, etc.), so re-compressing it at
+    the ZIP layer buys nothing. This is why Zarr-ZIPs in the wild store their entries uncompressed
     (ZIP method `0`), letting the ZIP layer act as a pure container. This package always writes
     method `0` for the same reason, and additionally so that entries can be memory-mapped. Foreign
     archives that nonetheless compress the entry are still read; this store just has to undo the ZIP
     layer before handing the (still Zarr-codec-compressed) chunk bytes to Zarr.jl.
 
     Accordingly: stored (method `0`) entries are returned as zero-copy memory-mapped byte ranges;
-    entries compressed at the ZIP layer are decompressed on demand — deflate (method `8`) and
+    entries compressed at the ZIP layer are decompressed on demand. This covers deflate (method `8`) and
     deflate64 (method `9`) via `ZipArchives.jl`, bzip2 (method `12`) via `CodecBzip2`, and zstd
     (method `93`) via `CodecZstd` (the latter two stream over a zero-copy mmap view of the entry and
     validate the central-directory CRC32 + uncompressed size). Any other method raises a clear error
@@ -35,7 +35,7 @@ On open, `MmapZipStore` memory-maps the archive file once into a single `Vector{
 the store. A read-only open uses an ordinary file-backed `mmap` covering exactly the current file
 size. A writable open uses a two-step mapping that keeps the virtual address of the archive stable
 across file growth: first, `max_file_size` bytes of virtual address space are reserved via an
-anonymous `PROT_NONE` mapping (which consumes VA only — zero RAM, zero disk, zero file bytes); then
+anonymous `PROT_NONE` mapping (which consumes VA only, with zero RAM, zero disk and zero file bytes); then
 the file is overlaid onto the first `filesize` bytes of that reservation via `MAP_SHARED | MAP_FIXED`.
 Each append calls `ftruncate` to extend the real (non-sparse) file, followed by a re-overlay with
 `MAP_SHARED | MAP_FIXED` at the same base address to extend the accessible portion of the
@@ -45,7 +45,7 @@ syscalls. The only writes through the IO stream are the initial bootstrap of an 
 `ftruncate` calls. Each open therefore consumes a single reservation plus one file overlay
 regardless of entry count, and every stored (method-`0`) entry is served directly out of the shared
 mapping with no copy. The file on disk remains a normal, non-sparse file of exactly `filesize`
-bytes — copying the archive with ordinary tools does not inflate to `max_file_size`.
+bytes. Copying the archive with ordinary tools does not inflate to `max_file_size`.
 
 # On-disk protocol
 
@@ -98,7 +98,7 @@ the ordinary decoded copy from `store[key]`.
 # Limitations
 
 Cross-process writers to the same ZIP archive are **not** supported and will corrupt the archive.
-Concurrent access from multiple threads within the same process is not supported either — the
+Concurrent access from multiple threads within the same process is not supported either. The
 store mutates its in-memory entry tables during appends without any internal locking, matching the
 thread-safety conventions of `Zarr.jl`'s other built-in stores (`DirectoryStore`, `DictStore`,
 `ZipStore`). A higher-level writer lock (such as the one held by
@@ -963,12 +963,12 @@ upper-bound size passed to [`reserve_mmap_zip_entry!`](@ref). Patches `compresse
 central-directory ZIP64 extra; rewrites the central directory at the new (smaller) data-end offset
 and `ftruncate`s the file down. No-op when `new_data_size` equals the entry's current size.
 
-Asserts the entry is the last in the archive — no other appends or shrinks may have happened
+Asserts the entry is the last in the archive. No other appends or shrinks may have happened
 between [`reserve_mmap_zip_entry!`](@ref) and this call. Crash recovery is unchanged: the
 placeholder CRC32 set by the reserve still trips `entry_is_valid` and rolls the entry back
 regardless of whether the shrink ran.
 
-Typically pairs with [`patch_mmap_zip_entry_crc!`](@ref) — call this first to set the entry's final
+Typically pairs with [`patch_mmap_zip_entry_crc!`](@ref). Call this first to set the entry's final
 size, then patch the CRC over the now-shrunken data region.
 """
 function shrink_mmap_zip_entry!(store::MmapZipStore, key::AbstractString, new_data_size::Integer)::Nothing

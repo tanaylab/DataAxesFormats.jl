@@ -420,7 +420,7 @@ nested_test("operations") do
                                  for the parameter: type
                                  for the operation: Convert
                                  in: @ cell : value % Convert type Text
-                                 at:                               ▲▲▲▲
+                                 at:                               \u25b2\u25b2\u25b2\u25b2
                                  """) daf["@ cell : value % Convert type Text"]
                 end
 
@@ -532,7 +532,7 @@ nested_test("operations") do
                              for the parameter: type
                              for the operation: Centered
                              in: @ cell : value % Centered type Int32
-                             at:                                ▲▲▲▲▲
+                             at:                                \u25b2\u25b2\u25b2\u25b2\u25b2
                              """) with_type(daf["@ cell : value % Centered type Int32"])
             end
 

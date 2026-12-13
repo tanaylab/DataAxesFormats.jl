@@ -23,7 +23,7 @@ nested_test("lazy_sparse") do
             column_pointers = Int32[1 + (column_index - 1) * n_rows for column_index in 1:(n_columns + 1)]
             row_indices = Int32[((position - 1) % n_rows) + 1 for position in 1:(n_columns * n_rows)]
             nz_values = Float32[
-                ((position - 1) ÷ n_rows + 1) * (((position - 1) % n_rows) + 1) for position in 1:(n_columns * n_rows)
+                (div(position - 1, n_rows) + 1) * (((position - 1) % n_rows) + 1) for position in 1:(n_columns * n_rows)
             ]
             original = SparseMatrixCSC{Float32, Int32}(n_rows, n_columns, column_pointers, row_indices, nz_values)
 
@@ -495,7 +495,7 @@ nested_test("lazy_sparse") do
             column_pointers = Int32[1 + (column_index - 1) * n_rows for column_index in 1:(n_columns + 1)]
             row_indices = Int32[((position - 1) % n_rows) + 1 for position in 1:(n_columns * n_rows)]
             nz_values = Float32[
-                ((position - 1) ÷ n_rows + 1) * (((position - 1) % n_rows) + 1) for position in 1:(n_columns * n_rows)
+                (div(position - 1, n_rows) + 1) * (((position - 1) % n_rows) + 1) for position in 1:(n_columns * n_rows)
             ]
             original = SparseMatrixCSC{Float32, Int32}(n_rows, n_columns, column_pointers, row_indices, nz_values)
             daf = create_daf(path; packed = true)

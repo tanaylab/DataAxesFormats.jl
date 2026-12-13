@@ -3643,7 +3643,7 @@ function test_zip_backed_format(;
     has_consolidated_metadata::Function,
 )::Nothing
     # NestedTests replays each leaf path from the root, so this helper is invoked once per leaf.
-    # The previous leaf's `MmapZipStore` is held only by a global weak-cache entry — GC here
+    # The previous leaf's `MmapZipStore` is held only by a global weak-cache entry. GC here
     # releases it (and its 128 GiB virtual-address reservation) before the new leaf opens its own.
     GC.gc()
 
@@ -3704,7 +3704,7 @@ function test_zip_backed_format(;
         # Two independent repos in the same container archive: writing/appending to one must not
         # disturb the other, and neither's enumerations may leak the other's properties. Every open
         # is dropped + GC'd before the next so the shared (per-container) `MmapZipStore` is released
-        # between steps. All writable opens come first, then all reads — a read-only handle held over
+        # between steps. All writable opens come first, then all reads. A read-only handle held over
         # a later writable open of the same container would be rejected (the container's writability
         # is fixed by its first live handle; see the sub-daf sharing note in the module docs).
         mktempdir() do path
@@ -3752,7 +3752,7 @@ function test_zip_backed_format(;
 
     nested_test("named_from_scalar") do
         # Open a fresh archive without `name = ...`, after a writable open had stored a `name`
-        # scalar — the constructor should adopt the stored value as the daf's name.
+        # scalar. The constructor should adopt the stored value as the daf's name.
         mktempdir() do path
             zip_path = path * "/test" * single_daf_suffix
             writer = open_format(zip_path, "w+"; name = "writer!")
@@ -3792,8 +3792,8 @@ function test_zip_backed_format(;
             @test get_vector(reopened, "gene", "score") == Int32[11, 22, 33, 44]
             @test get_matrix(reopened, "cell", "gene", "UMIs") == Int16.(UMIS_BY_DEPTH[1])
             marker = get_vector(reopened, "gene", "marker")
-            @test marker[2] ≈ 1.5f0
-            @test marker[4] ≈ 2.5f0
+            @test isapprox(marker[2], 1.5f0)
+            @test isapprox(marker[4], 2.5f0)
             @test marker[1] == 0.0f0
             @test marker[3] == 0.0f0
             return nothing
@@ -3857,7 +3857,7 @@ function test_zip_backed_format(;
 
     # Populate the archive, decompose its entries back into a directory of the matching
     # directory-form of this format (the `unzip` workflow), and verify the directory format reads
-    # the same data — and lazily rebuilt the missing metadata sidecar on its first open.
+    # the same data, and that it lazily rebuilt the missing metadata sidecar on its first open.
     nested_test("unzip_round_trip") do
         mktempdir() do path
             zip_path = path * "/source" * single_daf_suffix
@@ -4579,7 +4579,7 @@ nested_test("data") do
                 end
 
                 # A packed sparse matrix wide enough for its `colptr` to itself be a packed shard
-                # (`(n_columns + 1) * sizeof(indtype)` ≥ `DAF_PACKED_TARGET_CHUNK_KB * 1024`) triggers the
+                # (`(n_columns + 1) * sizeof(indtype)` >= `DAF_PACKED_TARGET_CHUNK_KB * 1024`) triggers the
                 # packed-component branch of `read_sparse_component_materialized` on the HTTP side. The same
                 # branch fires for any packed component the caller wants eagerly materialised (e.g. a sparse
                 # string vector's `nzind`).

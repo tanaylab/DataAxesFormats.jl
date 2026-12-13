@@ -267,8 +267,8 @@ nested_test("zarr_convert") do
     end
 
     # Packed round-trip: build a `FilesDaf` with mixed flat and above-threshold packed properties, convert to
-    # `ZarrDaf` and back, and verify each `.zip` (or per-component shard) file is hard-linked between formats —
-    # which is the byte-equivalence invariant the conversion exists to exploit.
+    # `ZarrDaf` and back, and verify each `.zip` (or per-component shard) file is hard-linked between formats.
+    # This is the byte-equivalence invariant the conversion exists to exploit.
     nested_test("packed_round_trip") do
         function populate_packed_zarr_convert!(daf::DafWriter, n_rows::Int, n_columns::Int)::Nothing
             dense_matrix = Matrix{Float32}(reshape(Float32.(1:(n_rows * n_columns)), n_rows, n_columns))
@@ -279,7 +279,7 @@ nested_test("zarr_convert") do
                 Int32[1 + (column_index - 1) * n_rows for column_index in 1:(n_columns + 1)],
                 Int32[((position - 1) % n_rows) + 1 for position in 1:(n_columns * n_rows)],
                 Float32[
-                    ((position - 1) ÷ n_rows + 1) * (((position - 1) % n_rows) + 1) for
+                    (div(position - 1, n_rows) + 1) * (((position - 1) % n_rows) + 1) for
                     position in 1:(n_columns * n_rows)
                 ],
             )
@@ -308,7 +308,7 @@ nested_test("zarr_convert") do
                 Int32[1 + (column_index - 1) * n_rows for column_index in 1:(n_columns + 1)],
                 Int32[((position - 1) % n_rows) + 1 for position in 1:(n_columns * n_rows)],
                 Float32[
-                    ((position - 1) ÷ n_rows + 1) * (((position - 1) % n_rows) + 1) for
+                    (div(position - 1, n_rows) + 1) * (((position - 1) % n_rows) + 1) for
                     position in 1:(n_columns * n_rows)
                 ],
             )
@@ -388,8 +388,8 @@ nested_test("zarr_convert") do
                     populate_packed_zarr_convert!(source, n_rows, n_columns)
                     sparse_vector = SparseVector(
                         n_rows,
-                        Int32[2 * index - 1 for index in 1:(n_rows ÷ 2)],
-                        Float32[index for index in 1:(n_rows ÷ 2)],
+                        Int32[2 * index - 1 for index in 1:div(n_rows, 2)],
+                        Float32[index for index in 1:div(n_rows, 2)],
                     )
                     set_vector!(source, "row", "sparse_score", sparse_vector)
 
@@ -439,7 +439,7 @@ nested_test("zarr_convert") do
         # chunks without prepending the Zarr index, signaled by `packed_format == "zipped"` in the
         # descriptor). The on-disk shard our writer produces is dual-format, but relabeling the descriptor
         # is enough to route reads and `zarr_convert` through the zip-only code paths: FilesDaf reads via
-        # `ZipShardArray` (CD-only — never touches the Zarr index), and `files_to_zarr` re-encodes via
+        # `ZipShardArray` (CD-only, never touching the Zarr index), and `files_to_zarr` re-encodes via
         # `rewrite_zip_only_as_dual_format_shard`.
         nested_test("files_to_zarr_zipped_only_source") do
             mktempdir() do path

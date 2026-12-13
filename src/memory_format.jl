@@ -42,7 +42,7 @@ object that just keeps references to the data it is given.
 
 This is the "default" storage type you should use, unless you need to persist the data on the disk.
 
-The `packed` kwarg is accepted for API uniformity with the disk-based formats but has no effect — `MemoryDaf` stores
+The `packed` kwarg is accepted for API uniformity with the disk-based formats but has no effect. `MemoryDaf` stores
 typed Julia arrays directly, with no on-disk encoding. If `packed = true` is requested, a `@debug` line is emitted
 once to flag the request, and the value is otherwise ignored.
 """

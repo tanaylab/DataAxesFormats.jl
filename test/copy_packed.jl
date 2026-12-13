@@ -1,5 +1,5 @@
 nested_test("copy_packed") do
-    # Comprehensive payload exercised by every source × destination round-trip: scalars (numeric + string),
+    # Comprehensive payload exercised by every source by destination round-trip: scalars (numeric + string),
     # axes, dense / sparse vectors with numeric + Bool + String eltypes, dense / sparse matrices including the
     # Bool all-true `nzval`-omitted form, and a tensor split across a `batch` axis (each batch entry has its
     # own constituent matrix). The shapes are small enough to keep round-trips fast but include every property
@@ -116,7 +116,7 @@ nested_test("copy_packed") do
         return nothing
     end
 
-    # Each source × destination format pair gets one round-trip per per-call `packed` kwarg (`true` / `false`
+    # Each source and destination format pair gets one round-trip per per-call `packed` kwarg (`true` / `false`
     # / `nothing` inherits the destination's `packed_default`). Source-side `packed` is the destination's
     # default for that pair so the writer's on-disk layout varies across the matrix. `MemoryDaf` ignores
     # `packed` and is only meaningful at one end.
@@ -162,7 +162,7 @@ nested_test("copy_packed") do
 
     # `HttpDaf` is read-only so it is a source only. The fixture stages a packed `FilesDaf` directory and
     # serves it through the `Range`-honouring handler shared with the other HTTP tests; the destination is a
-    # local unpacked `FilesDaf` — the canonical "stage to local for compute" pair.
+    # local unpacked `FilesDaf`. This is the canonical "stage to local for compute" pair.
     nested_test("http_source_to_files_flat") do
         mktempdir() do source_path
             files_path = joinpath(source_path, "served.daf")

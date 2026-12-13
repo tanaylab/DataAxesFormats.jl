@@ -345,7 +345,7 @@
 <em>entry
 </em> is framed inside the archive) is an independent layer from the Zarr codec (how a 
 <em>chunk&#39;s contents
-</em> are compressed before becoming an entry). A Zarr chunk is typically already compressed by its own codec (blosc, zstd, …), so re-compressing it at the ZIP layer buys nothing — which is why Zarr-ZIPs in the wild store their entries uncompressed (ZIP method 
+</em> are compressed before becoming an entry). A Zarr chunk is typically already compressed by its own codec (blosc, zstd, etc.), so re-compressing it at the ZIP layer buys nothing. This is why Zarr-ZIPs in the wild store their entries uncompressed (ZIP method 
 <code>0
 </code>), letting the ZIP layer act as a pure container. This package always writes method 
 <code>0
@@ -353,7 +353,7 @@
 </p>
 <p>Accordingly: stored (method 
 <code>0
-</code>) entries are returned as zero-copy memory-mapped byte ranges; entries compressed at the ZIP layer are decompressed on demand — deflate (method 
+</code>) entries are returned as zero-copy memory-mapped byte ranges; entries compressed at the ZIP layer are decompressed on demand. This covers deflate (method 
 <code>8
 </code>) and deflate64 (method 
 <code>9
@@ -393,7 +393,7 @@
 <code>max_file_size
 </code> bytes of virtual address space are reserved via an anonymous 
 <code>PROT_NONE
-</code> mapping (which consumes VA only — zero RAM, zero disk, zero file bytes); then the file is overlaid onto the first 
+</code> mapping (which consumes VA only, with zero RAM, zero disk and zero file bytes); then the file is overlaid onto the first 
 <code>filesize
 </code> bytes of that reservation via 
 <code>MAP_SHARED | MAP_FIXED
@@ -411,7 +411,7 @@
 <code>0
 </code>) entry is served directly out of the shared mapping with no copy. The file on disk remains a normal, non-sparse file of exactly 
 <code>filesize
-</code> bytes — copying the archive with ordinary tools does not inflate to 
+</code> bytes. Copying the archive with ordinary tools does not inflate to 
 <code>max_file_size
 </code>.
 </p>
@@ -507,7 +507,7 @@
 </p>
 <p>Cross-process writers to the same ZIP archive are 
 <strong>not
-</strong> supported and will corrupt the archive. Concurrent access from multiple threads within the same process is not supported either — the store mutates its in-memory entry tables during appends without any internal locking, matching the thread-safety conventions of 
+</strong> supported and will corrupt the archive. Concurrent access from multiple threads within the same process is not supported either. The store mutates its in-memory entry tables during appends without any internal locking, matching the thread-safety conventions of 
 <code>Zarr.jl
 </code>&#39;s other built-in stores (
 <code>DirectoryStore
@@ -850,7 +850,7 @@
 <code>new_data_size
 </code> equals the entry&#39;s current size.
 </p>
-<p>Asserts the entry is the last in the archive — no other appends or shrinks may have happened between 
+<p>Asserts the entry is the last in the archive. No other appends or shrinks may have happened between 
 <a href="mmap_zip_store.html#DataAxesFormats.MmapZipStores.reserve_mmap_zip_entry!">
 <code>reserve_mmap_zip_entry!
 </code>
@@ -862,7 +862,7 @@
 <a href="mmap_zip_store.html#DataAxesFormats.MmapZipStores.patch_mmap_zip_entry_crc!">
 <code>patch_mmap_zip_entry_crc!
 </code>
-</a> — call this first to set the entry&#39;s final size, then patch the CRC over the now-shrunken data region.
+</a>. Call this first to set the entry&#39;s final size, then patch the CRC over the now-shrunken data region.
 </p>
 </div>
 </section>

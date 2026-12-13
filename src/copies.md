@@ -21,25 +21,25 @@ for slow tiers, unpacked on fast local SSD if you can stage it. Neither side is 
 
 ### When packed wins for compute
 
-Packed format isn't only for transport and archival — for compute against data living on a slow tier, packed
+Packed format isn't only for transport and archival. For compute against data living on a slow tier, packed
 often beats the equivalent unpacked layout because the bandwidth saving outweighs the decompression CPU and
 the chunk-cache lock overhead:
 
   - **Data on an NFS mount.** NFS mmap is page-by-page; random scattered scalar access can produce one
     round-trip per page, and aggregate bandwidth from a network file system is typically tens of MB/s. Packed
-    format compresses the wire transfer 2–10× and decodes chunks on demand, so a per-block
+    format compresses the wire transfer 2 to 10 times and decodes chunks on demand, so a per-block
     iteration touches only the chunks it needs. Net throughput is usually higher than reading the equivalent
     unpacked layout.
   - **Data accessed via HTTP** ([`HttpDaf`](@ref DataAxesFormats.HttpFormat.HttpDaf),
     [`ZarrDaf`](@ref DataAxesFormats.ZarrFormat.ZarrDaf) over HTTP). Same story more so: round-trip latency
     is the dominant cost; striped / chunked access amortises it across the data the user actually touches,
     and compression cuts wire bytes. Reading an unpacked HTTP-served property doesn't even avoid the
-    chunk-pool machinery — the unpacked HTTP striped path also reads through the chunk pool — so the
+    chunk-pool machinery, since the unpacked HTTP striped path also reads through the chunk pool. So the
     only thing un-packing the source buys you is wire bandwidth, which is precisely the thing you don't want
     to give up here.
   - **Data on a slow local disk** (mechanical HDD, slow USB storage, some cloud-attached block volumes).
     Disk bandwidth is on the same order as a single core's decompression speed (~150 MB/s at the low end),
-    so the trade is roughly even on raw bytes — but packed reads fewer bytes, so the disk-bound side wins.
+    so the trade is roughly even on raw bytes. But packed reads fewer bytes, so the disk-bound side wins.
 
 ### When staging to local SSD wins
 
@@ -49,7 +49,7 @@ throughput-optimal choice for compute-intensive work:
   - mmap-Strided fast path: zero per-access overhead, full `@turbo` / `LoopVectorization` / BLAS support.
   - No chunk pool `SpinLock` in the access path; on many-core boxes (32+ threads) the cache-line
     bouncing on the lock atomic is meaningful, and the unpacked path avoids it entirely.
-  - NVMe SSD bandwidth (~3–7 GB/s for modern drives) exceeds zstd decompression speed (~500 MB/s/core), so
+  - NVMe SSD bandwidth (~3 to 7 GB/s for modern drives) exceeds zstd decompression speed (~500 MB/s/core), so
     even when bytes-on-disk are similar, the unpacked side reads them faster.
 
 ### Staging idiom
@@ -72,7 +72,7 @@ copy_all!(; destination = staged, source = remote)
 The same pattern applies for compressed local archives you want to run heavy compute against: open packed,
 `copy_all!` to a fresh unpacked daf on local SSD, compute against that. [`copy_all!`](@ref) resolves its
 `packed` kwarg against the destination's per-daf default and routes every property through the same writer
-the user would call directly — so the staged copy ends up byte-identical to one written from scratch.
+the user would call directly. So the staged copy ends up byte-identical to one written from scratch.
 
 ## Index
 
