@@ -45,7 +45,6 @@ using Base.MathConstants
 using Base.Threads
 using SparseArrays
 using StatsBase
-using LoopVectorization
 using TanayLabUtilities
 
 import ..Registry.buffer_reduction_eltype
@@ -1303,31 +1302,29 @@ function log_vector!(
     n_elements = length(output)
     output = canonical_array(output)
     input = canonical_array(input)
-    @check_turbo_vector(output)
-    @check_turbo_vector(input)
     # Counted in the same pass, since a non-positive value would give a `-Inf` or `NaN` result.
     n_non_positive = zero(T)
     if base == 2.0
-        @turbo for element_index in 1:n_elements
+        @checked_turbo for element_index in 1:n_elements
             value = T(input[element_index]) + eps
             output[element_index] = log2(value)
             n_non_positive += ifelse(value <= 0, one(T), zero(T))
         end
     elseif base == 10.0
-        @turbo for element_index in 1:n_elements  # UNTESTED
+        @checked_turbo for element_index in 1:n_elements  # UNTESTED
             value = T(input[element_index]) + eps  # UNTESTED
             output[element_index] = log10(value)  # UNTESTED
             n_non_positive += ifelse(value <= 0, one(T), zero(T))  # UNTESTED
         end
     elseif base == Float64(e)
-        @turbo for element_index in 1:n_elements
+        @checked_turbo for element_index in 1:n_elements
             value = T(input[element_index]) + eps
             output[element_index] = log(value)
             n_non_positive += ifelse(value <= 0, one(T), zero(T))
         end
     else
         inverse_log_base = T(1.0 / log(base))  # UNTESTED
-        @turbo for element_index in 1:n_elements  # UNTESTED
+        @checked_turbo for element_index in 1:n_elements  # UNTESTED
             value = T(input[element_index]) + eps  # UNTESTED
             output[element_index] = log(value) * inverse_log_base  # UNTESTED
             n_non_positive += ifelse(value <= 0, one(T), zero(T))  # UNTESTED

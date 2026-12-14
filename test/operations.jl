@@ -660,6 +660,21 @@ nested_test("operations") do
                       (Float32[1.0, log2(3)], Float32)
             end
 
+            # A `Float32` result of 64-bit integers past 32 bits isn't vectorized, since `@turbo` would truncate them.
+            nested_test("64 bit integers") do
+                for element_type in (Int64, UInt64)
+                    set_vector!(daf, "cell", "value", element_type[2 ^ 33, 2 ^ 34]; overwrite = true)
+                    @test_throws "@turbo would truncate 64-bit integers" daf["@ cell : value % Log base 2 type Float32"]
+                    try
+                        TanayLabUtilities.MatrixLayouts.GLOBAL_INEFFICIENT_ACTION_HANDLER = IgnoreHandler
+                        @test with_type(daf["@ cell : value % Log base 2 type Float32"]) ==
+                              (Float32[33.0, 34.0], Float32)
+                    finally
+                        TanayLabUtilities.MatrixLayouts.GLOBAL_INEFFICIENT_ACTION_HANDLER = ErrorHandler
+                    end
+                end
+            end
+
             nested_test("matrix") do
                 set_matrix!(daf, "cell", "gene", "value", [0 1 2; 3 4 5])
                 @test with_type(daf["@ cell @ gene :: value % Log eps 1"]) ==
