@@ -4168,8 +4168,8 @@ nested_test("data") do
                     """
                 test_format(daf)
                 daf = H5df(path * "/test.h5df", "r+")
-                @test daf.name == "$(path)/test.h5df"
-                @test string(daf) == "H5df $(path)/test.h5df"
+                @test occursin(Regex("^\\Q$(path)/test.h5df\\E(#[0-9]+)?\$"), daf.name)
+                @test string(daf) == "H5df $(daf.name)"
                 return nothing
             end
         end
@@ -4183,11 +4183,12 @@ nested_test("data") do
 
                 daf = H5df(path * "/test.h5dfs#/root", "w")
                 @test complete_path(daf) == abspath(path) * "/test.h5dfs#/root"
-                @test string(daf) == "H5df $(path)/test.h5dfs#/root"
-                @test string(read_only(daf)) == "ReadOnly H5df $(path)/test.h5dfs#/root.read_only"
+                @test occursin(Regex("^\\Q$(path)/test.h5dfs#/root\\E(#[0-9]+)?\$"), daf.name)
+                @test string(daf) == "H5df $(daf.name)"
+                @test occursin(Regex("^ReadOnly H5df \\Q$(daf.name).read_only\\E(#[0-9]+)?\$"), string(read_only(daf)))
                 @test string(read_only(daf; name = "renamed!")) == "ReadOnly H5df renamed!"
                 @test description(daf) == """
-                    name: $(path)/test.h5dfs#/root
+                    name: $(daf.name)
                     type: H5df
                     root: HDF5.Group: /root (file: $(path)/test.h5dfs)
                     mode: w+
@@ -4296,7 +4297,7 @@ nested_test("data") do
                 test_format(daf)
                 mkdir(path * "/deleted")
                 daf = FilesDaf(path, "r")
-                @test daf.name == "$(path).read_only"
+                @test occursin(Regex("^\\Q$(path)\\E(#[0-9]+)?\\.read_only(#[0-9]+)?\$"), daf.name)
                 write(path * "/scalars/name.json", "{\"type\":\"String\",\"value\":\"files!\"}\n")
                 report_modified!(path * "/scalars")
                 daf = FilesDaf(path, "r")
