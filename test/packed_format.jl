@@ -1841,6 +1841,18 @@ nested_test("packed_format") do
         nested_test("unsupported_from_v3") do
             @test_throws "unsupported v3 codec for packed conversion" packed_codec_from_v3_codec("bogus")
         end
+
+        # A corrupt `vlen-utf8` chunk is an error naming the problem, rather than wrong or undefined strings.
+        nested_test("corrupt_vlen_utf8") do
+            codec = DataAxesFormats.PackedFormat.VLenUTF8V3Codec()
+            encoded = Zarr.Codecs.V3Codecs.codec_encode(codec, ["ab", "cde"])
+            decode(bytes, shape) = Zarr.Codecs.V3Codecs.codec_decode(codec, bytes, String, shape)
+            @test decode(encoded, (2,)) == ["ab", "cde"]
+            @test_throws "wrong number of vlen-utf8 items: 2\nfor the chunk length: 3" decode(encoded, (3,))
+            @test_throws "wrong number of vlen-utf8 items: 2\nfor the chunk length: 1" decode(encoded, (1,))
+            @test_throws "truncated vlen-utf8 item: 2\nof the items: 2" decode(encoded[1:(end - 1)], (2,))
+            @test_throws "extra bytes after the vlen-utf8 items: 1" decode([encoded; UInt8(0)], (2,))
+        end
     end
 
     # Packed strings stream into their file or reserved entry. The reserved entry is sized from the strings themselves,

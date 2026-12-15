@@ -2291,11 +2291,27 @@ function Zarr.Codecs.V3Codecs.codec_decode(
     fill_value = nothing,  # NOLINT
 )::Array{String, N} where {T, N}
     buffer = IOBuffer(encoded)
-    nitems = Int(read(buffer, UInt32))
+    n_items = Int(read(buffer, UInt32))
     output = Array{String, N}(undef, shape)
-    for index in 1:nitems
-        len = Int(read(buffer, UInt32))
-        output[index] = String(read(buffer, len))
+    if n_items != length(output)
+        error(chomp("""
+                    wrong number of vlen-utf8 items: $(n_items)
+                    for the chunk length: $(length(output))
+                    """))
+    end
+    for index in 1:n_items
+        n_bytes = Int(read(buffer, UInt32))
+        item_bytes = read(buffer, n_bytes)
+        if length(item_bytes) != n_bytes
+            error(chomp("""
+                        truncated vlen-utf8 item: $(index)
+                        of the items: $(n_items)
+                        """))
+        end
+        output[index] = String(item_bytes)
+    end
+    if !eof(buffer)
+        error("extra bytes after the vlen-utf8 items: $(bytesavailable(buffer))")
     end
     close(buffer)
     return output
