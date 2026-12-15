@@ -38,8 +38,10 @@ while [ $# -gt 0 ]; do
             shift;;
     esac
 done
+# A failed run deletes its partial coverage, and nothing else.
 if [ "$TEST_RUNNERS" = 1 ]; then
-    julia --compiled-modules=strict --color=no deps/test.jl "${ARGUMENTS[@]}" || (deps/clean.sh && false)
+    julia --compiled-modules=strict --color=no deps/test.jl "${ARGUMENTS[@]}" \
+        || (rm -rf src/*.cov src/*/*.cov test/*.cov && false)
     exit 0
 fi
 RUN_DIRECTORY="$PWD/.nested_tests/`date +%Y-%m-%d.%H-%M-%S`.`hostname -s`"
@@ -66,6 +68,6 @@ done
 # If no runner created the run, nothing will ever use or delete its claims directory.
 [ -d "$RUN_DIRECTORY" ] || rm -rf "$CLAIMS_DIRECTORY"
 if [ -n "$DID_ANY_FAIL" ]; then
-    deps/clean.sh
+    rm -rf src/*.cov src/*/*.cov test/*.cov
     exit 1
 fi

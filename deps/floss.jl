@@ -112,6 +112,35 @@ function is_empty_string(node::SyntaxNode)::Bool
     return kind(node) == K"string" && sourcetext(node) == "\"\""
 end
 
+# The plain `@turbo` and `@tturbo` loops of a file, as `(line_number, problem)` (`JULIA_RULES.md` item 16). Such a loop
+# silently truncates `Int64` and `UInt64` values to 32 bits when its arrays and reductions promote to a 4-byte type. So
+# every loop uses TanayLabUtilities' `@checked_turbo`, which runs a plain loop instead.
+function plain_turbo_loops(path::AbstractString)::Vector{Tuple{Int, String}}
+    loops = Tuple{Int, String}[]
+    collect_plain_turbo_loops!(loops, parseall(SyntaxNode, read(path, String); filename = path))
+    return loops
+end
+
+function collect_plain_turbo_loops!(loops::Vector{Tuple{Int, String}}, node::SyntaxNode)::Nothing
+    node_children = children(node)
+    if node_children === nothing
+        return nothing
+    end
+    if kind(node) == K"macrocall"
+        name = node_children[1]
+        if kind(name) == K"."
+            name = children(name)[end]
+        end
+        if kind(name) == K"MacroName" && sourcetext(name) in ("turbo", "tturbo")
+            push!(loops, (source_line(node), "Plain @$(sourcetext(name)) instead of @checked_turbo"))
+        end
+    end
+    for child in node_children
+        collect_plain_turbo_loops!(loops, child)
+    end
+    return nothing
+end
+
 function is_static_type(node::SyntaxNode, assigned_names::Set{String})::Bool
     node_kind = kind(node)
     if node_kind == K"Identifier"
@@ -1431,6 +1460,26 @@ function self_test()::Nothing
         error("floss self-test failed: empty string comparisons: $(found_comparisons) expected: [2, 3, 4]")
     end
 
+    found_turbo_loops = mktemp() do module_path, io
+        write(
+            io,
+            """
+            module M
+            fill_one!(x) = @turbo for i in eachindex(x); x[i] = 1; end
+            fill_two!(x) = LoopVectorization.@turbo for i in eachindex(x); x[i] = 2; end
+            fill_three!(x) = @tturbo for i in eachindex(x); x[i] = 3; end
+            fill_four!(x) = @checked_turbo for i in eachindex(x); x[i] = 4; end
+            describe() = "a @turbo loop"
+            end
+            """,
+        )
+        close(io)
+        return Int[line_number for (line_number, _) in plain_turbo_loops(module_path)]
+    end
+    if found_turbo_loops != [2, 3, 4]
+        error("floss self-test failed: plain turbo loops: $(found_turbo_loops) expected: [2, 3, 4]")
+    end
+
     found_workload_calls = mktemp() do module_path, io
         write(
             io,
@@ -1560,6 +1609,9 @@ function floss(root_module::Module)::Nothing
                 for (line_number, problem) in empty_string_comparisons(path)
                     push!(problems, (line_number, problem))
                 end
+                for (line_number, problem) in plain_turbo_loops(path)
+                    push!(problems, (line_number, problem))
+                end
                 # The element types of comprehensions matter only for the speed of the package's own code.
                 if directory == "src"
                     for (line_number, problem) in unstatic_comprehensions(path)
@@ -1597,7 +1649,7 @@ function floss(root_module::Module)::Nothing
             push!(problems_per_path[path], (line_number, problem))
         end
     end
-    # The precompile workload calls the lab packages' functions through `Core.invokelatest` (`PRECOMPILE_PLAN.md`).
+    # The precompile workload calls the lab packages' functions through `Core.invokelatest` (`WORKLOAD_RULES.md`).
     if isfile("src/workloads.jl") && isdefined(root_module, :Workloads)
         path = realpath("src/workloads.jl")
         for (line_number, problem) in
