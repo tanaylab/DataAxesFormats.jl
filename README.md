@@ -160,16 +160,16 @@ interoperability with legacy computation pipelines.
 optimises for different bottlenecks. **The rule: pick the format that matches where the data actually lives.** Packed
 for slow tiers, unpacked on fast local SSD if you can stage it. Neither side is the blanket default.
 
-Packed wins for data on slow storage (NFS / HTTP / mechanical disks): the wire transfer compresses 2–10×, chunked access
+Packed wins for data on slow storage (NFS / HTTP / mechanical disks): the wire transfer compresses 2-10x, chunked access
 only fetches the chunks the workload touches, and chunk-cache amortisation pays for itself when round-trip latency
 dominates.
 
 Unpacked-on-local-SSD wins for compute-intensive work on data that fits on a fast local drive: mmap-strided fast path,
 full `@turbo` / `LoopVectorization` / BLAS support, no chunk-cache `SpinLock` contention on many-core boxes, NVMe
-bandwidth (~3–7 GB/s) outruns zstd decompression speed (~500 MB/s/core).
+bandwidth (~3-7 GB/s) outruns zstd decompression speed (~500 MB/s/core).
 
-You can use the "stage to local" idiom — open the packed source, copy once to a local unpacked daf via `copy_all!`, then
-run compute against the staged copy:
+You can use the "stage to local" idiom. Open the packed source, copy it once to a local unpacked daf via `copy_all!`,
+then run compute against the staged copy:
 
 ```julia
 using DataAxesFormats
@@ -224,7 +224,7 @@ modest amount of data and is useful for tracking what is being computed in compl
 
 ## License (MIT)
 
-Copyright © 2023-2026 Weizmann Institute of Science
+Copyright (c) 2023-2026 Weizmann Institute of Science
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
