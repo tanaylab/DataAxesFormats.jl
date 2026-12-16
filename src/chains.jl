@@ -30,6 +30,7 @@ using ..Writers
 import ..Formats.CacheKey
 import ..Formats.FormatReader
 import ..Formats.Internal
+import ..Queries.Query
 import ..ReadOnly.DafReadOnlyWrapper
 import ..Readers.stored_base_daf_links
 import ..Writers.write_base_daf_links!
@@ -372,8 +373,18 @@ end
 # neither pairs nor ordered objects, so they are written as an array of single-entry objects rather than as one object.
 function view_json(parameters::Union{AbstractVector, NamedTuple})::Vector{Dict{String, Any}}
     return Dict{String, Any}[
-        Dict{String, Any}(view_json_key(key) => value) for (key, value) in named_tuple_as_pairs(parameters)
+        Dict{String, Any}(view_json_key(key) => view_json_value(value)) for
+        (key, value) in named_tuple_as_pairs(parameters)
     ]
+end
+
+function view_json_value(value::Maybe{AbstractString})::Maybe{AbstractString}
+    return value
+end
+
+# A query is stored as its string, which is how a view reads it back.
+function view_json_value(query::Query)::String
+    return string(query)
 end
 
 function view_json_key(key::AbstractString)::AbstractString

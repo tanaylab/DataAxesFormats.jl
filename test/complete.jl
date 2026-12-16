@@ -104,6 +104,23 @@ nested_test("complete") do
             end
         end
 
+        nested_test("viewed query") do
+            mktempdir() do path
+                cells = FilesDaf("$(path)/cells", "w"; name = "cells!")
+                populate_complete_cells!(cells)
+                metacells = FilesDaf("$(path)/metacells", "w"; name = "metacells!")
+                complete_chain!(;
+                    base_daf = BaseDaf(; daf = cells, axes = ["cell" => Axis("cell")]),
+                    new_daf = metacells,
+                )
+
+                json = JSON.parse(stored_record(metacells))
+                @test json == [Dict("path" => "cells", "axes" => [Dict("cell" => "@ cell")])]
+                @test axis_vector(complete_daf("$(path)/metacells", "r"), "cell") == ["A", "B", "C"]
+                return nothing
+            end
+        end
+
         nested_test("several") do
             mktempdir() do path
                 _, results_chain, masks_chain = populate_complete_diamond!(path)
