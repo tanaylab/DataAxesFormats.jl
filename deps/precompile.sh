@@ -5,6 +5,7 @@ set -e -o pipefail
 # compiled both ways. A precompile of the whole workspace isn't enough: it skips the projects nested in the package's
 # workspace (`Base.Precompilation` collects the members of the root workspace only). Pkg's automatic precompile is off,
 # so it doesn't compile the package one way before the call that compiles it both ways at once.
+# shellcheck disable=SC2016
 JULIA_PKG_PRECOMPILE_AUTO=0 julia --project=. -e '
 using Pkg
 using TOML

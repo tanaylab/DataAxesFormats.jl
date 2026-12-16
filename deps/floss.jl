@@ -1022,6 +1022,189 @@ function lowered_type(code::Core.CodeInfo, value::Any)::Any
     end
 end
 
+# The type piracy of the methods of the `modules` defined in the `paths`, as `(path, line_number, problem)`
+# (`JULIA_RULES.md` item 24). A method is piracy when no type in its signature, the function's included, belongs to the
+# `modules`. Such a method is defined inside a top-level `if`, after a comment which names a package that the condition
+# mentions, and a version. The condition is false while the methods of the `if` exist, and true once they are deleted.
+# This deletes them, so it runs after the other rules.
+function piracies(modules::Set{Module}, paths::Set{String})::Vector{Tuple{String, Int, String}}
+    found = Set{Tuple{String, Int, String}}()
+    root_per_path = Dict{String, SyntaxNode}()
+    if_node_per_key = Dict{Tuple{String, Int}, SyntaxNode}()
+    methods_per_key = Dict{Tuple{String, Int}, Vector{Method}}()
+    foreach_package_method(modules, paths) do method, path
+        if is_piracy(method, modules)
+            root = get!(root_per_path, path) do
+                return parseall(SyntaxNode, read(path, String); filename = path)
+            end
+            if_node = top_level_if(root, Int(method.line))
+            if if_node === nothing
+                push!(found, (path, Int(method.line), "Type piracy outside a top-level if: $(piracy_name(method))"))
+            else
+                key = (path, source_line(if_node))
+                if_node_per_key[key] = if_node
+                push!(get!(methods_per_key, key, Method[]), method)
+            end
+        end
+        return nothing
+    end
+
+    for ((path, if_line), piracy_methods) in methods_per_key
+        condition = children(if_node_per_key[(path, if_line)])[1]
+        condition_module = piracy_methods[1].module
+        comment_problem = piracy_comment_problem(path, if_line, condition, condition_module, modules)
+        flip_problem = piracy_flip_problem(Expr(condition), condition_module, piracy_methods)
+        for problem in (comment_problem, flip_problem)
+            if problem !== nothing
+                for method in piracy_methods
+                    push!(found, (path, Int(method.line), "$(problem): $(piracy_name(method))"))
+                end
+            end
+        end
+    end
+    return sort!(collect(found))
+end
+
+# Whether a method is type piracy: no type in its signature, the function's included, belongs to the `modules`. The
+# method which passes the keyword arguments of a call is checked by the function it calls and the call's arguments.
+function is_piracy(method::Method, modules::Set{Module})::Bool
+    signature = Base.unwrap_unionall(method.sig)
+    if !(signature isa DataType)
+        return false
+    end
+    parameters = collect(signature.parameters)
+    if parameters[1] === typeof(Core.kwcall) && length(parameters) >= 3
+        parameters = parameters[3:end]
+    end
+    return !any(parameter -> is_owned_type(parameter, modules), parameters)
+end
+
+# Whether a type belongs to the `modules`, or has a parameter, a member or an upper bound which does.
+function is_owned_type(type::Any, modules::Set{Module})::Bool
+    if type isa DataType
+        return is_in_modules(parentmodule(type), modules) ||
+               any(parameter -> is_owned_type(parameter, modules), type.parameters)
+    elseif type isa UnionAll
+        return is_owned_type(type.var, modules) || is_owned_type(type.body, modules)
+    elseif type isa Union
+        return any(member -> is_owned_type(member, modules), Base.uniontypes(type))
+    elseif type isa TypeVar
+        return is_owned_type(type.ub, modules)
+    elseif type isa Core.TypeofVararg
+        return isdefined(type, :T) && is_owned_type(type.T, modules)
+    else
+        return false
+    end
+end
+
+# The name of the function a piracy method belongs to, or of the method if it belongs to no function (a constructor).
+function piracy_name(method::Method)::Symbol
+    piracy_function = method_function(method)
+    return piracy_function === nothing ? method.name : nameof(piracy_function)
+end
+
+# The top-level `if` or `@static if` (in the file, or in a module in it) which holds a line, or `nothing`.
+function top_level_if(node::SyntaxNode, line_number::Int)::Union{SyntaxNode, Nothing}
+    for child in something(children(node), SyntaxNode[])
+        statement = child
+        if kind(child) == K"macrocall" &&
+           length(children(child)) == 2 &&
+           kind(children(child)[1]) == K"MacroName" &&
+           sourcetext(children(child)[1]) == "static"
+            statement = children(child)[2]
+        end
+        if kind(statement) == K"if"
+            first_line = source_line(statement)
+            if first_line <= line_number <= first_line + count(==('\n'), sourcetext(statement))
+                return statement
+            end
+        elseif kind(statement) in (K"doc", K"module", K"block", K"toplevel")
+            if_node = top_level_if(statement, line_number)
+            if if_node !== nothing
+                return if_node
+            end
+        end
+    end
+    return nothing
+end
+
+# The problem with the comment right before the `if` of piracy methods, or `nothing`. The comment names a package which
+# the condition mentions, other than the `modules`, and a version, e.g. "PythonCall 0.9.31".
+function piracy_comment_problem(
+    path::AbstractString,
+    if_line::Int,
+    condition::SyntaxNode,
+    condition_module::Module,
+    modules::Set{Module},
+)::Union{String, Nothing}
+    lines = readlines(path)
+    comment_lines = String[]
+    line_number = if_line - 1
+    while line_number >= 1 && startswith(lstrip(lines[line_number]), "#")
+        push!(comment_lines, lines[line_number])
+        line_number -= 1
+    end
+    comment = join(comment_lines, " ")
+    own_names = Set{String}()
+    for own_module in modules
+        union!(own_names, module_names(own_module))
+    end
+    mentioned_names = Set{String}()
+    collect_mentioned_names!(mentioned_names, condition_module, condition)
+    setdiff!(mentioned_names, own_names)
+    if !any(name -> occursin(Regex("\\b$(name)\\b"), comment), mentioned_names) || !occursin(r"\b\d+\.\d+", comment)
+        return "Type piracy without a comment naming a package of its condition and a version"
+    end
+    return nothing
+end
+
+# Collect the names of the modules which a condition mentions: those of the modules, functions and types it names, and
+# of the modules they are nested in.
+function collect_mentioned_names!(mentioned_names::Set{String}, condition_module::Module, node::SyntaxNode)::Nothing
+    if kind(node) in (K"Identifier", K".")
+        value = resolved_name(condition_module, node)
+        if value isa Module
+            union!(mentioned_names, module_names(value))
+        elseif value isa Function || value isa Type
+            union!(mentioned_names, module_names(parentmodule(value)))
+        end
+    end
+    for child in something(children(node), SyntaxNode[])
+        collect_mentioned_names!(mentioned_names, condition_module, child)
+    end
+    return nothing
+end
+
+# The names of a module and of the modules it is nested in.
+function module_names(inner_module::Module)::Set{String}
+    names = Set{String}([String(nameof(inner_module))])
+    while parentmodule(inner_module) !== inner_module
+        inner_module = parentmodule(inner_module)
+        push!(names, String(nameof(inner_module)))
+    end
+    return names
+end
+
+# The problem with the condition of the `if` of piracy methods, or `nothing`. The condition is false while the methods
+# exist, and true once they are deleted, so it tests what they change. This deletes the methods.
+function piracy_flip_problem(
+    condition::Any,
+    condition_module::Module,
+    piracy_methods::Vector{Method},
+)::Union{String, Nothing}
+    try
+        with_methods = Core.eval(condition_module, condition)
+        foreach(Base.delete_method, piracy_methods)
+        without_methods = Core.eval(condition_module, condition)
+        if with_methods === false && without_methods === true
+            return nothing
+        end
+        return "Type piracy whose condition doesn't flip ($(with_methods) with the methods, $(without_methods) without)"
+    catch exception
+        return "Type piracy whose condition fails ($(sprint(showerror, exception)))"
+    end
+end
+
 # Known cases for the self-test. Each boxed variable is marked on the line of its first assignment, which is never the
 # first statement of its scope (where the box is created), except for a variable which is only assigned in a closure.
 module FlossFixtures
@@ -1347,6 +1530,60 @@ function calls_on_mapped_package_data(data::FakeDaf.Reader)::Int
     return length(values_per_data)  # UNKNOWN length
 end
 
+# The package which the piracy cases patch.
+module Shapes
+
+abstract type Shape end
+
+struct Square <: Shape end
+
+struct Circle <: Shape end
+
+struct Line <: Shape end
+
+struct Dot <: Shape end
+
+is_round(::Shape)::Bool = false
+
+corners(::Shape)::Int = 0
+
+end  # module
+
+"""
+The package whose piracy is checked. Each problem is marked on the line of its method. The docstring tests that the
+rule finds the `if`s of a documented module.
+"""
+module Patches
+
+using ..Shapes
+
+struct Own end
+
+# Shapes 1.0: `is_round(Circle())` is false.
+if !Shapes.is_round(Shapes.Circle())
+    Shapes.is_round(::Shapes.Circle)::Bool = true
+end
+
+# Shapes 1.0: `is_round(Dot())` is false.
+@static if !Shapes.is_round(Shapes.Dot())
+    Shapes.is_round(::Shapes.Dot)::Bool = true
+end
+
+Shapes.corners(::Own)::Int = 0
+
+Shapes.corners(::Shapes.Square)::Int = 4  # PIRACY outside
+
+if Shapes.corners(Shapes.Line()) == 0
+    Shapes.corners(::Shapes.Line)::Int = 2  # PIRACY comment
+end
+
+# Shapes 1.0: `corners(Dot())` is 0. The condition tests another method.
+if Shapes.corners(Shapes.Square()) == 4
+    Shapes.corners(::Shapes.Dot)::Int = 1  # PIRACY flip
+end
+
+end  # module
+
 end  # module
 
 # Verify the rules find exactly the known cases. The boxed variables are found through Julia internals, which a new
@@ -1563,6 +1800,22 @@ function self_test()::Nothing
         error("floss self-test failed: unused dependencies: $(found_dependencies) expected: [8]")
     end
 
+    # This deletes methods of the fixtures, so it comes last.
+    expected_piracies = Tuple{Int, String}[]
+    for (line_number, line_text) in enumerate(readlines(path))
+        piracy_match = match(r"# PIRACY (\w+)$", line_text)
+        if piracy_match !== nothing
+            push!(expected_piracies, (line_number, piracy_match.captures[1]))
+        end
+    end
+    found_piracies = Tuple{Int, String}[
+        (line_number, String(something(match(r"outside|comment|flip|fails", problem)).match)) for
+        (_, line_number, problem) in piracies(Set{Module}([FlossFixtures.Patches]), Set{String}([path]))
+    ]
+    if found_piracies != expected_piracies || length(expected_piracies) != 3
+        error("floss self-test failed: type piracy: $(found_piracies) expected: $(expected_piracies)")
+    end
+
     return nothing
 end
 
@@ -1656,6 +1909,10 @@ function floss(root_module::Module)::Nothing
             direct_workload_calls(path, getfield(root_module, :Workloads), lab_package_modules(root_module))
             push!(problems_per_path[path], (line_number, problem))
         end
+    end
+    # This deletes methods of the package, so it comes last.
+    for (path, line_number, problem) in piracies(modules, source_paths)
+        push!(problems_per_path[path], (line_number, problem))
     end
 
     errors = 0

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e -o pipefail
 deps/unindexed_files.sh
-if grep -i 'TODO'"X" `git ls-files`
+if git grep -i 'TODO'"X"
 then
     exit 1
 fi

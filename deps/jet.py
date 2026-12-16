@@ -1,28 +1,35 @@
-from glob import glob
+"""
+Filters the report of JET, read from the standard input or the given files. A report is printed if it is in a file of
+this package, and isn't disabled by a NOJET directive. Lists each NOJET directive which disables no report. Exits with
+an error if it finds any.
+"""
+
 import fileinput
 import os
 import re
 import sys
+from dataclasses import dataclass
+from dataclasses import field
+from glob import glob
 
-location_pattern = re.compile(r'(\S+):(\d+)\s*$')
+LOCATION_PATTERN = re.compile(r"(\S+):(\d+)\s*$")
 
-read_path = None
-read_lines = {}
-unused_lines = {}
-bad_paths = set()
-# The files of this package. Only their NOJET directives disable reports, so each package disables the reports of its own
-# analysis in its own files, and only these are checked for unused NOJET directives.
-local_paths = set()
+read_lines: dict[str, list[str]] = {}
+unused_lines: dict[str, list[str]] = {}
+bad_paths: set[str] = set()
+# The files of this package. Only their NOJET directives disable reports, so each package disables the reports of its
+# own analysis in its own files, and only these are checked for unused NOJET directives.
+local_paths: set[str] = set()
 
-def normalized(path):
-    # The same file may be reached through several paths (e.g. through a symbolic link), so it is keyed by its real path.
+
+def _normalized(path: str) -> str:
+    # The same file may be reached through several paths (e.g. through a symbolic link), so it is keyed by its real
+    # path.
     return os.path.relpath(os.path.realpath(path))
 
-def load_file(path):
-    global read_lines
-    global unused_lines
-    global bad_paths
 
+def _load_file(path: str) -> bool:
+    # Reads the lines of the file, once. Returns whether it could be read.
     if path in bad_paths:
         return False
 
@@ -30,7 +37,7 @@ def load_file(path):
         return True
 
     try:
-        with open(path) as file:
+        with open(path, encoding="utf-8") as file:
             file_lines = list(file.readlines())
 
         read_lines[path] = file_lines
@@ -41,117 +48,121 @@ def load_file(path):
         bad_paths.add(path)
         return False
 
-# Whether a reported location is in a file of this package. Matching the name of the package's directory in the line
-# would also match other paths which contain it (e.g. `julia` in `~/.julia/`).
-def is_local(path):
-    return normalized(path) in local_paths
 
-def is_disabled(path, line):
-    path = normalized(path)
-    if not load_file(path):
+def _is_local(path: str) -> bool:
+    # Whether a reported location is in a file of this package. Matching the name of the package's directory in the line
+    # would also match other paths which contain it (e.g. `julia` in `~/.julia/`).
+    return _normalized(path) in local_paths
+
+
+def _is_disabled(path: str, line_number: str) -> bool:
+    # Whether a NOJET directive disables the reports of the location. Marks the directive as used.
+    path = _normalized(path)
+    if not _load_file(path):
         return False
 
-    line = int(line) - 1
-    if line >= len(read_lines[path]):
+    line_index = int(line_number) - 1
+    if line_index >= len(read_lines[path]):
         return True  # macro-expanded line beyond file end; skip
-    unused_lines[path][line] = ""
-    return path in local_paths and "NOJET" in read_lines[path][line]
+    unused_lines[path][line_index] = ""
+    return path in local_paths and "NOJET" in read_lines[path][line_index]
 
-for path in glob("src/*.jl") + glob("test/*.jl"):
-    path = normalized(path)
-    local_paths.add(path)
-    load_file(path)
 
-context_lines = []
-context_disabled = []
-context_is_local = []
-context_changed = False
+@dataclass
+class _Context:
+    # The stack of locations of the current report, from the outermost call to the innermost.
+    lines: list[str] = field(default_factory=list)
+    is_disabled: list[bool] = field(default_factory=list)
+    is_local: list[bool] = field(default_factory=list)
 
-errors = 0
-non_local = 0
-skipped = 0
-undefined = 0
 
-is_undefined = False
-for line in fileinput.input():
-    if line.startswith("[toplevel-info]"):
-        print(line[:-1])
-        sys.stdout.flush()
-        continue
+def _push_location(context: _Context, line: str, match: re.Match) -> None:
+    # Add the location of the line to the context, at the depth given by its indentation.
+    depth = len(line.split(" ")[0])
+    while len(context.lines) >= depth:
+        context.lines.pop()
+        context.is_disabled.pop()
+        context.is_local.pop()
+    context.lines.append(line)
+    context.is_disabled.append(_is_disabled(*match.groups()))
+    context.is_local.append(_is_local(match.group(1)))
 
-    if line == "\n" or "[toplevel-info]" in line or "possible errors" in line:
-        continue
 
-    match = location_pattern.search(line)
-    if match:
-        is_undefined = False
-        context_changed = True
-        depth = len(line.split(' ')[0])
-
-        while len(context_lines) >= depth:
-            context_lines.pop()
-            context_disabled.pop()
-            context_is_local.pop()
-
-        context_lines.append(line)
-        context_disabled.append(is_disabled(*match.groups()))
-        context_is_local.append(is_local(match.group(1)))
-        continue
-
-    if 'UndefVarError' in line and 'not defined' in line:
-        print(line)
-        is_undefined = True
-        undefined += 1
-
-    if not is_undefined:
-        if any(context_disabled):
-            if context_changed:
-                skipped += 1
-
-        elif any(context_is_local):
-            if context_changed:
-                errors += 1
-                print("")
-                for context_line in context_lines:
-                    print(context_line[:-1])
+def _filter_reports(counts: dict[str, int]) -> None:
+    # Prints the reports of the input which are in the files of this package and not disabled, and counts all of them.
+    context = _Context()
+    is_context_changed = False
+    is_undefined = False
+    for line in fileinput.input():
+        if line.startswith("[toplevel-info]"):
             print(line[:-1])
+            sys.stdout.flush()
+            continue
 
-        else:
-            if context_changed:
-                non_local += 1
+        if line == "\n" or "[toplevel-info]" in line or "possible errors" in line:
+            continue
 
-    context_changed = False
+        match = LOCATION_PATTERN.search(line)
+        if match:
+            is_undefined = False
+            is_context_changed = True
+            _push_location(context, line, match)
+            continue
 
-unused = 0
-for path in sorted(local_paths):
-    for line_index, line_text in enumerate(unused_lines.get(path, [])):
-        if "NOJET" in line_text:
-            if unused == 0:
-                print("")
-            unused += 1
-            print(f"{path}:{line_index + 1}: Unused NOJET directive")
+        if "UndefVarError" in line and "not defined" in line:
+            print(line)
+            is_undefined = True
+            counts["undefined"] += 1
 
-print("")
+        if not is_undefined:
+            if any(context.is_disabled):
+                if is_context_changed:
+                    counts["skipped"] += 1
 
-message = "JET:"
-separator = ""
-if errors > 0:
-    message += f" {errors} errors"
-    separator = ","
-if skipped > 0:
-    message += f"{separator} {skipped} skipped"
-    separator = ","
-if undefined > 0:
-    message += f"{separator} {undefined} undefined"
-if non_local > 0:
-    message += f"{separator} {non_local} non_local"
-if unused > 0:
-    message += f"{separator} {unused} unused"
+            elif any(context.is_local):
+                if is_context_changed:
+                    counts["errors"] += 1
+                    print("")
+                    for context_line in context.lines:
+                        print(context_line[:-1])
+                print(line[:-1])
 
-if errors + skipped + non_local + unused + undefined > 0:
-    print(message)
-else:
-    print("JET: clean!")
+            elif is_context_changed:
+                counts["non_local"] += 1
 
-if errors + unused + undefined > 0:
-    sys.exit(1)
+        is_context_changed = False
+
+
+def _report_unused_directives(counts: dict[str, int]) -> None:
+    # Prints each NOJET directive of this package which disabled no report, and counts them.
+    for path in sorted(local_paths):
+        for line_index, line_text in enumerate(unused_lines.get(path, [])):
+            if "NOJET" in line_text:
+                if counts["unused"] == 0:
+                    print("")
+                counts["unused"] += 1
+                print(f"{path}:{line_index + 1}: Unused NOJET directive")
+
+
+def _main() -> None:
+    for path in glob("src/*.jl") + glob("test/*.jl"):
+        local_path = _normalized(path)
+        local_paths.add(local_path)
+        _load_file(local_path)
+
+    counts = {"errors": 0, "skipped": 0, "undefined": 0, "non_local": 0, "unused": 0}
+    _filter_reports(counts)
+    _report_unused_directives(counts)
+
+    print("")
+    parts = [f" {count} {name}" for name, count in counts.items() if count > 0]
+    if parts:
+        print("JET:" + ",".join(parts))
+    else:
+        print("JET: clean!")
+
+    if counts["errors"] + counts["unused"] + counts["undefined"] > 0:
+        sys.exit(1)
+
+
+_main()

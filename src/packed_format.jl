@@ -1417,7 +1417,7 @@ function read_chunks_in_parallel!(
     first_chunk_index = div(first(last_range) - 1, chunk_length) + 1
     last_chunk_index = div(last(last_range) - 1, chunk_length) + 1
     n_chunks = last_chunk_index - first_chunk_index + 1
-    chunk_slab_bytes = chunk_length * sizeof(T) * prod(length, ranges[1:(N - 1)]; init = 1)
+    chunk_slab_bytes = chunk_length * effective_sizeof(T) * prod(length, ranges[1:(N - 1)]; init = 1)
     n_chunks_per_piece = max(1, div(piece_bytes, chunk_slab_bytes))
     n_pieces = cld(n_chunks, n_chunks_per_piece)
     if n_pieces < 2
@@ -2258,11 +2258,8 @@ end
 # default `BytesCodec` cannot reinterpret `String`). The codec below mirrors the wire format of Zarr.jl's v2
 # `VLenUTF8Filter` (numcodecs `vlen-utf8`) so v3 stores written here round-trip through the same standard
 # encoding. `__init__` checks at module load whether Zarr.jl now ships its own `vlen-utf8` v3 codec; if so, it
-# logs a warning and skips the local registration. Also defines a `Base.sizeof(::Type{String})` shim because
-# Zarr.jl 0.10's v3 metadata parser computes `sizeof(T)` unconditionally for the blosc-typesize default of the
-# codec context (irrelevant on our path because every blosc instance we emit carries an explicit `typesize`).
-# This entire block is meant to be deleted in favour of upstream support when Zarr.jl ships v3 vlen-utf8 and
-# fixes the `sizeof` call site.
+# logs a warning and skips the local registration. This entire block is meant to be deleted in favour of upstream
+# support when Zarr.jl ships v3 vlen-utf8.
 # ==============================================================================
 
 struct VLenUTF8V3Codec <: Zarr.Codecs.V3Codecs.V3Codec{:array, :bytes} end
@@ -2316,10 +2313,6 @@ function Zarr.Codecs.V3Codecs.codec_decode(
     close(buffer)
     return output
 end
-
-# Type piracy on `Base.sizeof` is bounded. `sizeof(::Type{String})` is otherwise undefined in Julia and is
-# virtually never called outside the Zarr.jl 0.10 v3 metadata-parse code path that needs this shim.
-Base.sizeof(::Type{String}) = 1
 
 function __init__()
     if haskey(Zarr.Codecs.V3Codecs.codec_parsers, "vlen-utf8")

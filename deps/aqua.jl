@@ -13,7 +13,8 @@ PACKAGE_NAME = Symbol(PROJECT["name"])
 PACKAGE = getfield(Main, PACKAGE_NAME)
 
 Aqua.test_ambiguities([PACKAGE])
-# Floss reports the unused dependencies, of the tests too, so Aqua's stale dependencies test is off.
+# Floss reports the unused dependencies, of the tests too, so Aqua's stale dependencies test is off. Floss also reports
+# type piracy, in all the package's modules, where Aqua's piracy test checks only the package's own module.
 Aqua.test_all(
     PACKAGE;
     ambiguities = false,
@@ -21,6 +22,7 @@ Aqua.test_all(
     deps_compat = false,
     persistent_tasks = false,
     stale_deps = false,
+    piracies = false,
 )
 
 # Whether a process that loads the package exits within `tmax` seconds of the loading. A task left running would keep

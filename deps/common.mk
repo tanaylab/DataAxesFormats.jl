@@ -17,7 +17,7 @@ TODO = todo
 TODO_X = $(TODO)x
 
 .PHONY: ci
-ci: format check coverage docs $(TODO_X) unindexed_files check_tools
+ci: format ascii check coverage docs $(TODO_X) unindexed_files check_tools shared_manifest
 
 $(TODO_X): deps/.did.$(TODO_X)
 
@@ -33,10 +33,17 @@ unindexed_files:
 check_tools:
 	@deps/check_tools.sh
 
-# Use `make ascii` to list each line of the sources which has a non-ASCII character. It isn't a stage of `ci`.
+.PHONY: shared_manifest
+shared_manifest:
+	@deps/shared_manifest.sh
+
+# The check that the sources are ASCII lists each line which has a non-ASCII character.
 .PHONY: ascii
-ascii:
-	@deps/ascii.sh
+ascii: deps/.did.ascii
+
+deps/.did.ascii: $(shell git ls-files)
+	@$(call RUN_LOGGED,deps/ascii.sh,ascii)
+	@touch deps/.did.ascii
 
 # Use `make fetch_tools TOOLS=../JuliaPackageTools` to fetch from a local clone instead of GitHub.
 .PHONY: fetch_tools
@@ -72,13 +79,26 @@ precompile:
 deps/.did.lint deps/.did.floss deps/.did.jet deps/.did.aqua deps/.did.test deps/.did.code_lines \
     deps/.did.docs: | precompile
 
+# The state of what the package is checked against: the workspace's manifest and the upstream lab packages. The rule
+# runs every time, but rewrites the file only when the state changed. So the stages which depend on it run again after a
+# change upstream, even when none of the package's own files changed.
+deps/.did.upstream: FORCE | precompile
+	@julia --project=. --startup-file=no deps/upstream.jl > deps/.did.upstream.new
+	@if cmp -s deps/.did.upstream.new deps/.did.upstream; then rm deps/.did.upstream.new; \
+	else mv deps/.did.upstream.new deps/.did.upstream; fi
+
+FORCE:
+
+deps/.did.lint deps/.did.floss deps/.did.jet deps/.did.aqua deps/.did.test deps/.did.code_lines \
+    deps/.did.docs: deps/.did.upstream
+
 # In a full build (`ci`, which is also the default goal), the stages are ordered so they can run in parallel (`make
 # -j`). The formatter rewrites the sources, so it runs first. The check that everything is staged runs after everything
 # which writes files, and the check of the tools runs last. A stage run by itself is not affected.
 ifeq ($(if $(MAKECMDGOALS),$(filter ci,$(MAKECMDGOALS)),ci),ci)
 precompile: | deps/.did.format
-deps/.did.$(TODO_X): | deps/.did.format
-unindexed_files: format check coverage docs $(TODO_X)
+deps/.did.$(TODO_X) deps/.did.ascii: | deps/.did.format
+unindexed_files: format ascii check coverage docs $(TODO_X)
 check_tools: unindexed_files
 endif
 

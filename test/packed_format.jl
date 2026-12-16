@@ -1976,7 +1976,7 @@ nested_test("packed_format") do
         end
     end
 
-    # The empty arrays of an in-memory `ZarrDaf` aren't memory-mapped. A 2-D `ZArray` is column-major.
+    # The empty arrays of an in-memory `ZarrDaf` aren't memory-mapped.
     nested_test("zarr_empty_arrays") do
         daf = ZarrDaf(; name = "memory!")
         add_axis!(daf, "cell", String[])
@@ -1986,7 +1986,6 @@ nested_test("packed_format") do
         empty_cache!(daf)
         @test isempty(get_vector(daf, "cell", "score"))
         @test size(get_matrix(daf, "cell", "gene", "UMIs"; relayout = false)) == (0, 1)
-        @test major_axis(Zarr.zzeros(Float32, 3, 4)) == Columns
     end
 
     # A legacy v1.0 sparse descriptor doesn't record its nnz. It is computed from the size of its indices.

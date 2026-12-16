@@ -25,8 +25,10 @@ function JuliaFormatter.escape_docstring_code(text::AbstractString, context::Jul
     end
 end
 
+# A package's `deps/` holds the shared tools, which JuliaPackageTools formats itself.
 format(
     ".";
+    ignore = ["/deps"],
     indent = 4,
     margin = 120,
     always_for_in = true,

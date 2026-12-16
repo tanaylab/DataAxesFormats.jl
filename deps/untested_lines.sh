@@ -10,8 +10,9 @@ if [ ! -f deps/code_lines_table.log ]; then
 fi
 # The count of a line is a number if the tests compiled it, `N` if it is code which they never compiled (from the code
 # lines table), and `-` if it isn't code. A number beats `N`, which beats `-`.
+# shellcheck disable=SC2016
 {
-    grep -H -n '.' */*.cov
+    grep -H -n -e '.' -- */*.cov
     cat deps/code_lines_table.log
     # A source file without any coverage file had none of its code compiled. The code lines table gives its code lines.
     for source in src/*.jl; do

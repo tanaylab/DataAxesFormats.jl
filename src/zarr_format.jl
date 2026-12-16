@@ -1327,13 +1327,6 @@ function try_mmap_matrix_chunk(daf::ZarrDaf, array::ZArray{T})::Maybe{Matrix{T}}
     return nothing  # UNTESTED
 end
 
-# `Zarr.ZArray` doesn't expose `strides` (chunked storage), so the default `MatrixLayouts.major_axis(::AbstractMatrix)`
-# fallback returns `nothing`. ZarrDaf writes matrices in C order with reversed `shape` (see the module docstring),
-# which is column-major in Julia's view; declare it.
-function TanayLabUtilities.MatrixLayouts.major_axis(::ZArray{T, 2})::Maybe{Int8} where {T}
-    return Columns
-end
-
 # Whether `array.storage` (peeled of any `Zarr.ConsolidatedStore` wrapper) is a `Zarr.HTTPStore`. The consolidated
 # wrapper holds metadata inline but forwards chunk reads through `parent`, so peeling once suffices.
 function is_http_array(array::ZArray)::Bool
