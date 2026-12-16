@@ -493,7 +493,7 @@ function mapped_values(
 )::Vector{T} where {T <: StorageReal}
     output_values = Vector{T}(undef, length(input_values))
     parallel_foreach_block(length(input_values), name) do indices
-        @views map_values!(output_values[indices], input_values[indices])  # NOJET
+        @views map_values!(output_values[indices], input_values[indices])
         return nothing
     end
     return output_values
@@ -944,7 +944,7 @@ function compute_eltwise(operation::Clamp, input::StorageMatrix)::StorageMatrix
     clamp_min = operation.min
     clamp_max = operation.max
     return compute_blind_eltwise(input, type, "Clamp") do output_values, input_values
-        clamp_values!(output_values, input_values, clamp_min, clamp_max)
+        clamp_values!(output_values, input_values, clamp_min, clamp_max)  # NOJET
         return nothing
     end
 end
