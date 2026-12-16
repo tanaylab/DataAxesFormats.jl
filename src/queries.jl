@@ -1404,7 +1404,7 @@ function print_query_stack_entry(query_operation::QueryOperation)::Nothing  # NO
 end
 
 function print_query_stack_entry(names_state::NamesState)::Nothing  # NOT COMPILED
-    println("   names_set: $(brief(names_state.names_set))")  # NOJET
+    println("   names_set: $(brief(names_state.names_set))")
     return nothing
 end
 
@@ -6070,7 +6070,7 @@ function get_frame(
                         of the daf data: $(daf.name)
                         """))
         end
-        push!(data, String(column_name) => vector.array)
+        push!(data, String(column_name)::String => vector.array)
     end
 
     result = DataFrame(data; copycols = false)

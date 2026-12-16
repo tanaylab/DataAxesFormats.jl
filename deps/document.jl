@@ -15,6 +15,8 @@ using Logging
 using LoggingExtras
 using TOML
 
+using Base.JuliaSyntax: @K_str, children, kind, parseall, sourcetext, SyntaxNode
+
 PACKAGE_ROOT = abspath(joinpath(@__DIR__, ".."))
 # The tool environment doesn't depend on the package. The package's own project comes first, so the documentation is of
 # the package in this directory, and not of another copy in the default environment.
@@ -57,6 +59,31 @@ function verify_pages()::Nothing
         )
     end
     return nothing
+end
+
+# The modules defined at the top level of the files in `vendored`, which the package copies from another project. That
+# project documents them, so the manual needn't include their docstrings, nor those of their submodules.
+function vendored_modules()::Vector{Module}
+    directory = joinpath(PACKAGE_ROOT, "vendored")
+    names = Set{String}()
+    if isdir(directory)
+        for path in readdir(directory; join = true)
+            if endswith(path, ".jl")
+                for node in children(parseall(SyntaxNode, read(path, String); filename = path))
+                    statement = kind(node) == K"doc" ? children(node)[end] : node
+                    if kind(statement) == K"module"
+                        push!(names, sourcetext(children(statement)[1]))
+                    end
+                end
+            end
+        end
+    end
+    for name in names
+        if !(isdefined(PACKAGE, Symbol(name)) && getfield(PACKAGE, Symbol(name)) isa Module)
+            error("the module $(name) in vendored/ is not a module of $(NAME)")
+        end
+    end
+    return Module[getfield(PACKAGE, Symbol(name)) for name in sort!(collect(names))]
 end
 
 """
@@ -116,6 +143,7 @@ function make_documentation(; is_local::Bool)::Nothing
         clean = true,
         doctest = true,
         modules = [PACKAGE],
+        checkdocs_ignored_modules = vendored_modules(),
         highlightsig = true,
         sitename,
         draft = false,

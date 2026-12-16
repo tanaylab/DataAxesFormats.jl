@@ -1182,9 +1182,9 @@ function write_through_cache(getter::Function, format::FormatReader, cache_key::
             if cache_group !== nothing
                 put_in_cache!(format, cache_key, result, cache_group)
             end
-            return result
+            return result::T
         end
-    end
+    end::Maybe{T}
 end
 
 function write_slow_through_cache(
@@ -1270,19 +1270,19 @@ end
 
 function get_scalars_set_through_cache(format::FormatReader)::Set{String}
     return get_through_cache(format, scalars_set_cache_key(), Set{String}) do
-        return (format_scalars_set(format), MemoryData)
+        return (format_scalars_set(format)::Set{String}, MemoryData)
     end
 end
 
 function get_axes_set_through_cache(format::FormatReader)::Set{String}
     return get_through_cache(format, axes_set_cache_key(), Set{String}) do
-        return (format_axes_set(format), MemoryData)
+        return (format_axes_set(format)::Set{String}, MemoryData)
     end
 end
 
 function get_vectors_set_through_cache(format::FormatReader, axis::AbstractString)::Set{String}
     return get_through_cache(format, vectors_set_cache_key(axis), Set{String}) do
-        return (format_vectors_set(format, axis), MemoryData)
+        return (format_vectors_set(format, axis)::Set{String}, MemoryData)
     end
 end
 
@@ -1292,7 +1292,7 @@ function get_matrices_set_through_cache(
     columns_axis::AbstractString,
 )::Set{String}
     return get_through_cache(format, matrices_set_cache_key(rows_axis, columns_axis; relayout = false), Set{String}) do
-        return (format_matrices_set(format, rows_axis, columns_axis), MemoryData)
+        return (format_matrices_set(format, rows_axis, columns_axis)::Set{String}, MemoryData)
     end
 end
 

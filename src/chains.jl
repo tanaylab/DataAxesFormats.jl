@@ -324,11 +324,12 @@ function immediate_base(
     new_directory::AbstractString;
     absolute::Bool,
 )::Pair{RecordedBase, DafReader}
-    return RecordedBase(base_path(base_daf, new_directory; absolute), nothing, nothing) => base_daf
+    return RecordedBase(String(base_path(base_daf, new_directory; absolute))::String, nothing, nothing) => base_daf
 end
 
 function immediate_base(base_daf::BaseDaf, new_directory::AbstractString; absolute::Bool)::Pair{RecordedBase, DafReader}
-    recorded = RecordedBase(base_path(base_daf.daf, new_directory; absolute), base_daf.axes, base_daf.data)
+    recorded =
+        RecordedBase(String(base_path(base_daf.daf, new_directory; absolute))::String, base_daf.axes, base_daf.data)
     return recorded => viewer(base_daf.daf; base_daf.axes, base_daf.data)
 end
 
@@ -346,40 +347,66 @@ end
 
 # How the immediate bases are described in the stored record. A lone unviewed base is stored as its path rather than as
 # JSON, both because that is what almost every repository has, and because it is what someone looking at the record
-# expects to see.
+# expects to see. The JSON is written piece by piece, so that each piece has a concrete type.
 function base_specification(bases::AbstractVector{Pair{RecordedBase, DafReader}})::AbstractString
     if length(bases) == 1 && bases[1].first.axes === nothing && bases[1].first.data === nothing
         return bases[1].first.path
-    else
-        return JSON.json(Any[base_json(base.first) for base in bases])
     end
+    io = IOBuffer()
+    write(io, '[')
+    for (index, base) in enumerate(bases)
+        if index > 1
+            write(io, ',')
+        end
+        write_base_json(io, base.first)
+    end
+    write(io, ']')
+    return String(take!(io))
 end
 
-function base_json(base::RecordedBase)::Any
+function write_base_json(io::IO, base::RecordedBase)::Nothing
     if base.axes === nothing && base.data === nothing
-        return base.path
+        JSON.print(io, base.path)
+        return nothing
     end
-    json = Dict{String, Any}("path" => base.path)
+    write(io, "{\"path\":")
+    JSON.print(io, base.path)
     if base.axes !== nothing
-        json["axes"] = view_json(base.axes)
+        write(io, ",\"axes\":")
+        write_view_json(io, base.axes)
     end
     if base.data !== nothing
-        json["data"] = view_json(base.data)
+        write(io, ",\"data\":")
+        write_view_json(io, base.data)
     end
-    return json
+    write(io, '}')
+    return nothing
 end
 
 # A view's axes and data are pairs, and the order of them matters - a pattern is overridden by a later one. JSON has
 # neither pairs nor ordered objects, so they are written as an array of single-entry objects rather than as one object.
-function view_json(parameters::Union{AbstractVector, NamedTuple})::Vector{Dict{String, Any}}
-    return Dict{String, Any}[
-        Dict{String, Any}(view_json_key(key) => view_json_value(value)) for
-        (key, value) in named_tuple_as_pairs(parameters)
-    ]
+function write_view_json(io::IO, parameters::Union{AbstractVector, NamedTuple})::Nothing
+    write(io, '[')
+    for (index, (key, value)) in enumerate(named_tuple_as_pairs(parameters))
+        if index > 1
+            write(io, ',')
+        end
+        write(io, '{')
+        JSON.print(io, String(view_json_key(key))::String)
+        write(io, ':')
+        JSON.print(io, view_json_value(value))
+        write(io, '}')
+    end
+    write(io, ']')
+    return nothing
 end
 
-function view_json_value(value::Maybe{AbstractString})::Maybe{AbstractString}
-    return value
+function view_json_value(::Nothing)::Nothing
+    return nothing
+end
+
+function view_json_value(value::AbstractString)::String
+    return String(value)::String
 end
 
 # A query is stored as its string, which is how a view reads it back.
@@ -411,7 +438,7 @@ end
 function recorded_bases(specification::AbstractString)::Vector{RecordedBase}
     specification = lstrip(specification)
     if !startswith(specification, "[") && !startswith(specification, "{")
-        return [RecordedBase(specification, nothing, nothing)]
+        return [RecordedBase(String(specification)::String, nothing, nothing)]
     end
 
     json = JSON.parse(specification)
@@ -423,12 +450,12 @@ function recorded_bases(specification::AbstractString)::Vector{RecordedBase}
 end
 
 function recorded_base(json::AbstractString)::RecordedBase
-    return RecordedBase(json, nothing, nothing)
+    return RecordedBase(String(json)::String, nothing, nothing)
 end
 
 function recorded_base(json::AbstractDict)::RecordedBase
     return RecordedBase(
-        json["path"],
+        String(json["path"])::String,
         view_parameters(get(json, "axes", nothing)),
         view_parameters(get(json, "data", nothing)),
     )
@@ -506,7 +533,7 @@ function flatten_dafs(dafs::AbstractVector, name::AbstractString)::Vector{DafRea
         if path === nothing
             push!(flat_dafs, daf)
         elseif !(path in whole_paths)
-            push!(whole_paths, path)
+            push!(whole_paths, String(path)::String)
             push!(flat_dafs, daf)
         end
     end
@@ -523,7 +550,7 @@ function reader_internal_dafs(dafs::AbstractVector, name::AbstractString)::Vecto
             new_axis_entries = axis_vector(daf, axis)
             old_axis_entries = get(axes_entries, axis, nothing)
             if old_axis_entries === nothing
-                axes_entries[axis] = (daf.name, new_axis_entries)
+                axes_entries[axis] = (String(daf.name)::String, new_axis_entries)
             elseif length(new_axis_entries) != length(old_axis_entries[2])
                 error(chomp("""
                       different number of entries: $(length(new_axis_entries))
@@ -662,9 +689,9 @@ function Formats.format_scalars_set(chain::AnyChain)::Set{String}
     @assert Formats.has_data_read_lock(chain)
     return reduce(
         union,
-        Set{String}[Formats.get_scalars_set_through_cache(daf) for daf in chain.dafs];
+        Set{String}[Formats.get_scalars_set_through_cache(daf)::Set{String} for daf in chain.dafs];
         init = Set{String}(),
-    )
+    )::Set{String}
 end
 
 function Formats.format_has_axis(chain::AnyChain, axis::AbstractString; for_change::Bool)::Bool
@@ -708,9 +735,9 @@ function Formats.format_axes_set(chain::AnyChain)::Set{String}
     @assert Formats.has_data_read_lock(chain)
     return reduce(
         union,
-        Set{String}[Formats.get_axes_set_through_cache(daf) for daf in chain.dafs];
+        Set{String}[Formats.get_axes_set_through_cache(daf)::Set{String} for daf in chain.dafs];
         init = Set{String}(),
-    )
+    )::Set{String}
 end
 
 function Formats.format_axis_vector(
@@ -857,11 +884,11 @@ function Formats.format_vectors_set(chain::AnyChain, axis::AbstractString)::Set{
     return reduce(
         union,
         Set{String}[
-            Formats.get_vectors_set_through_cache(daf, axis) for
+            Formats.get_vectors_set_through_cache(daf, axis)::Set{String} for
             daf in chain.dafs if Formats.format_has_axis(daf, axis; for_change = false)
         ];
         init = Set{String}(),
-    )
+    )::Set{String}
 end
 
 function Formats.format_get_vector(
@@ -1106,12 +1133,12 @@ function Formats.format_matrices_set(
     names = reduce(
         union,
         Set{String}[
-            Formats.get_matrices_set_through_cache(daf, rows_axis, columns_axis) for
+            Formats.get_matrices_set_through_cache(daf, rows_axis, columns_axis)::Set{String} for
             daf in chain.dafs if Formats.format_has_axis(daf, rows_axis; for_change = false) &&
                 Formats.format_has_axis(daf, columns_axis; for_change = false)
         ];
         init = Set{String}(),
-    )
+    )::Set{String}
     return filter!(name -> Formats.format_has_matrix(chain, rows_axis, columns_axis, name), names)
 end
 

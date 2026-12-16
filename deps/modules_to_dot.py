@@ -31,6 +31,10 @@ def _read_modules() -> tuple[dict[str, set[str]], dict[str, str]]:
                     dependency_name = parts[1].split(".")[0]
                     if " " not in dependency_name:
                         dependencies_of[module_name].add(dependency_name)
+
+    # A module from elsewhere, such as one in `vendored`, is not shown.
+    for dependency_names in dependencies_of.values():
+        dependency_names.intersection_update(dependencies_of.keys())
     return dependencies_of, file_name_of
 
 

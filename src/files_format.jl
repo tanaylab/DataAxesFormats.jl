@@ -444,7 +444,7 @@ function Formats.format_set_scalar!(
         type = String
     end
 
-    json_bytes = Vector{UInt8}(JSON.json(Dict("type" => "$(type)", "value" => value)) * "\n")
+    json_bytes = Vector{UInt8}(JSON.json((type = "$(type)", value = value)) * "\n")
     write_property_json!(files, "scalars/$(name)", json_bytes)
     return Formats.MemoryData
 end
@@ -530,7 +530,7 @@ function Formats.format_add_axis!(
         end
     end
 
-    descriptor = Vector{UInt8}(JSON.json(Dict("format" => "axis", "n_entries" => length(entries))))
+    descriptor = Vector{UInt8}(JSON.json((format = "axis", n_entries = length(entries))))
     metadata_json_append!(files, "axes/$(axis)", descriptor)
     return nothing
 end

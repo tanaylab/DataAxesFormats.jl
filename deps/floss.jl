@@ -155,16 +155,16 @@ function is_static_type(node::SyntaxNode, assigned_names::Set{String})::Bool
     end
 end
 
-# The dependencies in the `[deps]` of a project file which no `using` or `import` in the files under a directory loads,
-# as `(line_number, problem)`. This includes the statements in quoted code, such as `@eval using Name`. The `exempt`
-# packages are never reported. Each problem gives the command which removes the dependency.
+# The dependencies in the `[deps]` of a project file which no `using` or `import` in the files under the directories
+# loads, as `(line_number, problem)`. This includes the statements in quoted code, such as `@eval using Name`. The
+# `exempt` packages are never reported. Each problem gives the command which removes the dependency.
 function unused_dependencies(
     project_path::AbstractString,
-    directory::AbstractString,
+    directories::AbstractVector{<:AbstractString},
     exempt::Set{String},
 )::Vector{Tuple{Int, String}}
     loaded = Set{String}()
-    for (root, _, file_names) in walkdir(directory)
+    for directory in directories, (root, _, file_names) in walkdir(directory)
         for file_name in file_names
             if endswith(file_name, ".jl")
                 path = joinpath(root, file_name)
@@ -1771,6 +1771,8 @@ function self_test()::Nothing
             """,
         )
         write(joinpath(directory, "src", "inner", "N.jl"), "import Nested as Alias\n")
+        mkpath(joinpath(directory, "vendored"))
+        write(joinpath(directory, "vendored", "V.jl"), "using Vendored\n")
         write(
             joinpath(directory, "Project.toml"),
             """
@@ -1783,6 +1785,7 @@ function self_test()::Nothing
             Nested = "00000000-0000-0000-0000-000000000004"
             Unused = "00000000-0000-0000-0000-000000000005"
             Used = "00000000-0000-0000-0000-000000000006"
+            Vendored = "00000000-0000-0000-0000-000000000007"
 
             [compat]
             Unused = "1"
@@ -1791,7 +1794,7 @@ function self_test()::Nothing
         return Int[
             line_number for (line_number, _) in unused_dependencies(
                 joinpath(directory, "Project.toml"),
-                joinpath(directory, "src"),
+                [joinpath(directory, "src"), joinpath(directory, "vendored")],
                 Set{String}(["Exempt"]),
             )
         ]
@@ -1875,12 +1878,15 @@ function floss(root_module::Module)::Nothing
         end
     end
 
-    # The tests needn't load the package itself, since `Pkg.test` does.
-    for (project_path, directory, exempt) in
-        (("Project.toml", "src", Set{String}()), ("test/Project.toml", "test", Set{String}([PACKAGE_NAME])))
+    # The tests needn't load the package itself, since `Pkg.test` does. The files in `vendored` are copied from another
+    # project. The package loads them, so their dependencies are the package's.
+    for (project_path, directories, exempt) in (
+        ("Project.toml", filter(isdir, ["src", "vendored"]), Set{String}()),
+        ("test/Project.toml", ["test"], Set{String}([PACKAGE_NAME])),
+    )
         path = realpath(project_path)
         relative_path_per_path[path] = project_path
-        problems_per_path[path] = unused_dependencies(project_path, directory, exempt)
+        problems_per_path[path] = unused_dependencies(project_path, directories, exempt)
     end
 
     # These rules check the package's loaded methods, so they check only its own files.

@@ -143,7 +143,7 @@ String.(scalars_set(example_cells_daf()))
 function scalars_set(daf::DafReader)::Set{String}
     return Formats.with_data_read_lock(daf, "scalars_set") do
         # Formats.assert_valid_cache(daf)
-        cached_names = Formats.get_scalars_set_through_cache(daf)
+        cached_names = Formats.get_scalars_set_through_cache(daf)::Set{String}
         result = if any(Formats.is_reserved_scalar, cached_names)
             filter(!Formats.is_reserved_scalar, cached_names)
         else
@@ -331,7 +331,7 @@ sort!(String.(axes_set(example_cells_daf())))
 function axes_set(daf::DafReader)::Set{String}
     return Formats.with_data_read_lock(daf, "axes_set") do
         # Formats.assert_valid_cache(daf)
-        result = Formats.get_axes_set_through_cache(daf)
+        result = Formats.get_axes_set_through_cache(daf)::Set{String}
         @debug "axes_set daf: $(brief(daf)) result: $(brief(result))" _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
@@ -703,7 +703,7 @@ function vectors_set(daf::DafReader, axis::AbstractString)::Set{String}
     return Formats.with_data_read_lock(daf, "vectors_set of:", axis) do
         # Formats.assert_valid_cache(daf)
         require_axis(daf, "for: vectors_set", axis)
-        result = Formats.get_vectors_set_through_cache(daf, axis)
+        result = Formats.get_vectors_set_through_cache(daf, axis)::Set{String}
         @debug "vectors_set daf: $(brief(daf)) axis: $(axis) result: $(brief(result))" _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
@@ -949,9 +949,9 @@ function matrices_set(
         require_axis(daf, "for the columns of: matrices_set", columns_axis)
 
         if !relayout
-            names = Formats.get_matrices_set_through_cache(daf, rows_axis, columns_axis)
+            names = Formats.get_matrices_set_through_cache(daf, rows_axis, columns_axis)::Set{String}
         else
-            names = Formats.get_relayout_matrices_set_through_cache(daf, rows_axis, columns_axis)
+            names = Formats.get_relayout_matrices_set_through_cache(daf, rows_axis, columns_axis)::Set{String}
         end
 
         if tensors

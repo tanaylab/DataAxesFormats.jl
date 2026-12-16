@@ -1494,7 +1494,7 @@ function read_chunks!(
         # may evict chunks at any time. So each chunk is copied into the destination as soon as it is at hand.
         missing_chunk_coords = CartesianIndex{N}[]
         for chunk_coords in chunk_range
-            chunk = get(array.pool.chunks, chunk_key(array, chunk_coords), nothing)  # NOJET
+            chunk = get(array.pool.chunks, chunk_key(array, chunk_coords), nothing)::Maybe{Array{T, N}}  # NOJET
             if chunk === nothing
                 push!(missing_chunk_coords, chunk_coords)
             else
@@ -3312,18 +3312,18 @@ end
 # omitted (writer skipped the file for a Bool all-`true` property), the `eltype` is `"Bool"` by construction.
 function parse_sparse_descriptor(json::AbstractDict, indtype_property::AbstractString)::Tuple{String, String}
     if haskey(json, "eltype")
-        return (String(json["eltype"]), String(json["indtype"]))
+        return (String(json["eltype"])::String, String(json["indtype"])::String)
     else
         indtype_descriptor = json[indtype_property]
         @assert indtype_descriptor isa AbstractDict
         eltype_name = if haskey(json, "nzval")
             nzval_descriptor = json["nzval"]
             @assert nzval_descriptor isa AbstractDict
-            String(nzval_descriptor["eltype"])
+            String(nzval_descriptor["eltype"])::String
         else
             "Bool"
         end
-        return (eltype_name, String(indtype_descriptor["eltype"]))
+        return (eltype_name, String(indtype_descriptor["eltype"])::String)
     end
 end
 

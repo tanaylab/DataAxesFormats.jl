@@ -630,7 +630,7 @@ function scalar_json_bytes(value::StorageScalar)::Vector{UInt8}
         type = String
     end
     io = IOBuffer()
-    JSON.print(io, Dict("type" => "$(type)", "value" => value))
+    JSON.print(io, (type = "$(type)", value = value))
     write(io, '\n')
     return take!(io)
 end

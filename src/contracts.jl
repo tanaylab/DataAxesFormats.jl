@@ -1227,7 +1227,7 @@ function Formats.format_get_scalar(
 end
 
 function Formats.format_scalars_set(contract_daf::ContractDaf)::Set{String}
-    return Formats.format_scalars_set(contract_daf.daf)
+    return Formats.format_scalars_set(contract_daf.daf)::Set{String}
 end
 
 function Formats.format_has_axis(contract_daf::ContractDaf, axis::AbstractString; for_change::Bool)::Bool
@@ -1283,7 +1283,7 @@ function Formats.format_delete_axis!(contract_daf::ContractDaf, axis::AbstractSt
 end
 
 function Formats.format_axes_set(contract_daf::ContractDaf)::Set{String}
-    return Formats.format_axes_set(contract_daf.daf)
+    return Formats.format_axes_set(contract_daf.daf)::Set{String}
 end
 
 function Readers.axis_vector(
@@ -1411,7 +1411,7 @@ function Formats.format_delete_failed_vector!(
 end
 
 function Formats.format_vectors_set(contract_daf::ContractDaf, axis::AbstractString)::Set{String}
-    return Formats.format_vectors_set(contract_daf.daf, axis)
+    return Formats.format_vectors_set(contract_daf.daf, axis)::Set{String}
 end
 
 function Readers.get_vector(
@@ -1573,7 +1573,7 @@ function Formats.format_matrices_set(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
 )::Set{String}
-    return Formats.format_matrices_set(contract_daf.daf, rows_axis, columns_axis)
+    return Formats.format_matrices_set(contract_daf.daf, rows_axis, columns_axis)::Set{String}
 end
 
 function Readers.get_matrix(
@@ -1641,15 +1641,15 @@ function Formats.get_axis_dict_through_cache(
 end
 
 function Formats.get_scalars_set_through_cache(contract_daf::ContractDaf)::Set{String}
-    return Formats.get_scalars_set_through_cache(contract_daf.daf)
+    return Formats.get_scalars_set_through_cache(contract_daf.daf)::Set{String}
 end
 
 function Formats.get_axes_set_through_cache(contract_daf::ContractDaf)::Set{String}
-    return Formats.get_axes_set_through_cache(contract_daf.daf)
+    return Formats.get_axes_set_through_cache(contract_daf.daf)::Set{String}
 end
 
 function Formats.get_vectors_set_through_cache(contract_daf::ContractDaf, axis::AbstractString)::Set{String}
-    return Formats.get_vectors_set_through_cache(contract_daf.daf, axis)
+    return Formats.get_vectors_set_through_cache(contract_daf.daf, axis)::Set{String}
 end
 
 function Formats.get_matrices_set_through_cache(
@@ -1657,7 +1657,7 @@ function Formats.get_matrices_set_through_cache(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
 )::Set{String}
-    return Formats.get_matrices_set_through_cache(contract_daf.daf, rows_axis, columns_axis)
+    return Formats.get_matrices_set_through_cache(contract_daf.daf, rows_axis, columns_axis)::Set{String}
 end
 
 function Formats.get_relayout_matrices_set_through_cache(
@@ -1665,7 +1665,7 @@ function Formats.get_relayout_matrices_set_through_cache(
     rows_axis::AbstractString,
     columns_axis::AbstractString,
 )::Set{String}
-    return Formats.get_relayout_matrices_set_through_cache(contract_daf.daf, rows_axis, columns_axis)
+    return Formats.get_relayout_matrices_set_through_cache(contract_daf.daf, rows_axis, columns_axis)::Set{String}
 end
 
 function Formats.format_has_cached_matrix(
