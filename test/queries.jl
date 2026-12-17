@@ -714,6 +714,7 @@ nested_test("queries") do
                 nested_test("value") do
                     @test get_result(daf, "@ metacell : type ?? blue : color") ==
                           ("metacell", ["X" => "red", "Y" => "blue"])
+                    @test eltype(daf["@ metacell : type ?? blue : color"]) == String
                 end
 
                 nested_test("chained") do

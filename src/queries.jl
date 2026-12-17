@@ -3545,10 +3545,21 @@ function lookup_vector_of_matrix(
     lookup_value::AbstractString;
     is_column::Bool,
 )::NamedVector
+    # The vector reuses the names dict of the matrix's other axis.
     if is_column
-        return named_matrix_values[:, lookup_value]
+        column_index = named_matrix_values.dicts[2][lookup_value]
+        return NamedArray(
+            named_matrix_values.array[:, column_index],
+            (named_matrix_values.dicts[1],),
+            (named_matrix_values.dimnames[1],),
+        )
     else
-        return named_matrix_values[lookup_value, :]
+        row_index = named_matrix_values.dicts[1][lookup_value]
+        return NamedArray(
+            named_matrix_values.array[row_index, :],
+            (named_matrix_values.dicts[2],),
+            (named_matrix_values.dimnames[2],),
+        )
     end
 end
 
@@ -3586,7 +3597,7 @@ function looked_up_values(
     else
         final_value_index_per_element = pending_final_values.index_per_element
         if type <: AbstractString
-            type = AbstractString
+            type = Union{type, String}
             placeholder = ""
         else
             placeholder = zero(type)
@@ -5618,7 +5629,7 @@ function as_booleans(matrix::AbstractMatrix{<:Real})::Union{AbstractMatrix{Bool}
 end
 
 function cast_value(::QueryState, ::AbstractString, value::AbstractString, ::Type{T})::T where {T <: AbstractString}
-    return value
+    return value isa T ? value : String(value)
 end
 
 function cast_value(query_state::QueryState, what::AbstractString, value::AbstractString, ::Type{T})::T where {T}

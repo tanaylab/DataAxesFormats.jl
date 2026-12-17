@@ -149,6 +149,11 @@ const WRITES = Pair{String, Function}[
     "set_scalar" => daf -> Core.invokelatest(set_scalar!, daf, "scalar", 1.0),
 ]
 
+# A view of the whole `daf`. A read of it runs a query on the repository it views, as a user's view does.
+function whole_view(daf::DafReader)::DafReader
+    return Core.invokelatest(viewer, daf; name = "view", axes = [VIEW_ALL_AXES], data = VIEW_ALL_DATA)
+end
+
 # The reads, by name, of each stored kind of data.
 const READS = Pair{String, Function}[
     "get_vector.uint32" => daf -> Core.invokelatest(get_vector, daf, "cell", "n_UMIs"),
@@ -161,6 +166,7 @@ const READS = Pair{String, Function}[
     "get_matrix.sparse_float64" => daf -> Core.invokelatest(get_matrix, daf, "gene", "gene", "correlation"),
     "query" => daf -> Core.invokelatest(getindex, daf, "@ cell : age"),
     "query.mask" => daf -> Core.invokelatest(getindex, daf, "@ gene [ is_marker ] : is_lateral"),
+    "query.lookup_matrix" => daf -> Core.invokelatest(getindex, daf, "@ cell :: fraction @ gene = A"),
     "query.reduction" => daf -> Core.invokelatest(getindex, daf, "@ gene @ cell :: fraction >- Median"),
     "query.mask.reduction" => daf -> Core.invokelatest(
         getindex,
@@ -174,6 +180,8 @@ const READS = Pair{String, Function}[
     "get_frame" => daf -> Core.invokelatest(get_frame, daf, "cell"),
     "axis_vector" => daf -> Core.invokelatest(axis_vector, daf, "cell"),
     "viewer" => daf -> Core.invokelatest(description, Core.invokelatest(viewer, daf; name = "view")),
+    "viewer.vector" => daf -> Core.invokelatest(get_vector, whole_view(daf), "cell", "age"),
+    "viewer.matrix" => daf -> Core.invokelatest(get_matrix, whole_view(daf), "gene", "cell", "fraction"),
     "copy_all" => daf -> Core.invokelatest(
         copy_all!;
         destination = Core.invokelatest(MemoryDaf; name = "copy"),
