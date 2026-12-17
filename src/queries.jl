@@ -76,6 +76,8 @@ import ..LazySparse.n_stored_in_columns
 import ..Operations.compute_grouped_columns_reduction!
 import ..Operations.is_column_streamable
 import ..Operations.tryparse_integer
+import ..Operations.uninitialized_matrix
+import ..Operations.uninitialized_vector
 import ..Readers.do_keys_match
 import ..Readers.require_axis
 import ..Readers.require_matrix
@@ -1192,9 +1194,8 @@ function parse_registered_operation(
 
     parameters_values, next_token_index = parse_operation_parameters(tokens, next_token_index)
     parameters_dict = Dict{String, Token}()
-    parameter_symbols = fieldnames(operation_type)
     for (name_token, value_token) in parameters_values
-        if !(Symbol(name_token.value) in parameter_symbols)
+        if !hasfield(operation_type, Symbol(name_token.value))
             error_at_token(
                 name_token,
                 """
@@ -2224,7 +2225,10 @@ struct IfMissing <: QueryOperation
 end
 
 function Base.show(io::IO, if_missing::IfMissing)::Nothing
-    string_default_value = string(if_missing.default_value)
+    default_value = if_missing.default_value
+    string_default_value = (@barrier begin
+        string(default_value)
+    end)::String
     print(io, "|| $(escape_value(string_default_value))")
     # The text is also the cache key of the query, so it names the type whenever parsing the value alone would give
     # another one, even an equal value (`UInt8(1) == 1`). Any string is printed as a `String`.
@@ -4197,7 +4201,10 @@ end
 # vector.
 function group_values(query_state::QueryState, group_state::VectorState)::AbstractVector
     if group_state.property_axis_name === nothing
-        return sort!(unique(group_state.vector_values))
+        vector_values = group_state.vector_values
+        return (@barrier begin
+            sort!(unique(vector_values))
+        end)::AbstractVector
     else
         @assert query_state.daf !== nothing
         return axis_vector(query_state.daf, group_state.property_axis_name)  # NOJET
@@ -4240,7 +4247,7 @@ function reduce_grouped_vector(
     end
 
     result_type = reduction_result_type(reduction_operation, eltype(vector_values))
-    reduced_values = Vector{result_type}(undef, length(unique_group_values))
+    reduced_values = uninitialized_vector(result_type, length(unique_group_values))
     used_group_indices, base_indices_per_used_group = base_indices_per_used_group!(
         query_state,
         reduced_values,
@@ -5046,7 +5053,7 @@ function compute_grouped_matrix(
 
     result_type = reduction_result_type(reduce_to_column.reduction_operation, eltype(matrix_values))
     reduced_values =
-        Matrix{result_type}(undef, length(base_state.rows_state.vector_entries), length(unique_group_values))
+        uninitialized_matrix(result_type, length(base_state.rows_state.vector_entries), length(unique_group_values))
     reduction_operation = reduce_to_column.reduction_operation
     used_group_indices, column_indices_per_used_group = base_indices_per_used_group!(
         query_state,
@@ -5130,7 +5137,7 @@ function compute_grouped_matrix(
 
     result_type = reduction_result_type(reduce_to_row.reduction_operation, eltype(matrix_values))
     reduced_values =
-        Matrix{result_type}(undef, length(unique_group_values), length(base_state.columns_state.vector_entries))
+        uninitialized_matrix(result_type, length(unique_group_values), length(base_state.columns_state.vector_entries))
     reduction_operation = reduce_to_row.reduction_operation
     used_group_indices, row_indices_per_used_group = base_indices_per_used_group!(
         query_state,
@@ -5143,7 +5150,7 @@ function compute_grouped_matrix(
     )
     if is_column_streamable(reduction_operation, matrix_values)
         # Reduce the rows of each group in one pass over each column (see `compute_grouped_reduction!`).
-        used_position_per_row = zeros(Int, size(matrix_values, 1))
+        used_position_per_row = zeros(Int, matrix_size(matrix_values)[1])
         for (used_position, row_indices) in enumerate(row_indices_per_used_group)
             used_position_per_row[row_indices] .= used_position
         end

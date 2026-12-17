@@ -2446,6 +2446,11 @@ function uninitialized_matrix(::Type{T}, n_rows::Integer, n_columns::Integer)::M
     return Matrix{T}(undef, n_rows, n_columns)
 end
 
+# An uninitialized vector of `T`, an element type which callers only know at run time. A function barrier for the type.
+function uninitialized_vector(::Type{T}, n_entries::Integer)::Vector{T} where {T}
+    return Vector{T}(undef, n_entries)
+end
+
 """
     compute_grouped_reduction!(
         output::AbstractMatrix,
