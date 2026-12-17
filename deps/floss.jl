@@ -602,7 +602,8 @@ function accepts_random_generator(callee::Union{Function, Type})::Tuple{Bool, Bo
     return (does_accept_keyword, does_accept_positional)
 end
 
-# The function a call's callee refers to: a global (`f`) or a module's global (`M.f`). Anything else is `nothing`.
+# The global a value of the lowered code refers to, such as a call's callee or a type: a global (`f`) or a module's
+# global (`M.f`, `M.N.T`). Anything else is `nothing`.
 function resolved_callee(code::Core.CodeInfo, value::Any)::Any
     if value isa Core.SSAValue
         value = code.code[value.id]
@@ -610,7 +611,7 @@ function resolved_callee(code::Core.CodeInfo, value::Any)::Any
     if value isa GlobalRef
         return isdefined(value.mod, value.name) ? getglobal(value.mod, value.name) : nothing
     end
-    if value isa Expr && value.head == :call && value.args[1] == GlobalRef(Base, :getproperty)
+    if is_property_call(value)
         parent = resolved_callee(code, value.args[2])
         name = value.args[3]
         if parent isa Module && name isa QuoteNode && isdefined(parent, name.value)
@@ -618,6 +619,11 @@ function resolved_callee(code::Core.CodeInfo, value::Any)::Any
         end
     end
     return nothing
+end
+
+# Whether a value of the lowered code is a property access (`x.name`), which is how `M.f` is lowered.
+function is_property_call(value::Any)::Bool
+    return value isa Expr && value.head == :call && value.args[1] == GlobalRef(Base, :getproperty)
 end
 
 # The names and values of a keyword call's named tuple, or `nothing` if the names aren't a literal tuple.
@@ -1022,7 +1028,9 @@ function is_type_parameter(code::Core.CodeInfo, parameter::Any)::Bool
         return true
     elseif is_call_of(statement, :apply_type)
         return all(argument -> is_type_parameter(code, argument), statement.args[2:end])
-    elseif statement isa Expr || statement isa Core.SlotNumber || statement isa Core.Argument
+    elseif (statement isa Expr && !is_property_call(statement)) ||
+           statement isa Core.SlotNumber ||
+           statement isa Core.Argument
         return false
     else
         return lowered_type(code, statement) !== nothing
@@ -1052,8 +1060,8 @@ function lowered_type(code::Core.CodeInfo, value::Any)::Any
     end
     if value isa Type
         return value
-    elseif value isa GlobalRef
-        return isdefined(value.mod, value.name) ? getglobal(value.mod, value.name) : nothing
+    elseif value isa GlobalRef || is_property_call(value)
+        return resolved_callee(code, value)
     elseif is_call_of(value, :apply_type)
         parameters = Any[lowered_type(code, argument) for argument in value.args[2:end]]
         if any(parameter -> parameter === nothing, parameters)
@@ -1478,9 +1486,9 @@ function scale_by_settings(settings::RandomSettings)::Float64
 end
 
 # A stand-in for DataAxesFormats: a getter whose declared return type isn't concrete, one whose is, the same two with a
-# required keyword argument, one which returns a reader, a writer, and a query (indexing a reader). Five more functions
-# declare a return type with a free variable: a static parameter of the method (with and without a keyword argument, and
-# in an abstract type), `<:`, and the return type's own `where`.
+# required keyword argument, one which returns a reader, a writer, and a query (indexing a reader). Six more functions
+# declare a return type with a free variable: a static parameter of the method (with and without a keyword argument, in
+# an abstract type, and in a type written with its module), `<:`, and the return type's own `where`.
 module FakeDaf
 
 abstract type Reader end
@@ -1535,6 +1543,10 @@ function shadowed_data(::AbstractVector{T})::(Vector{T} where {T <: Integer}) wh
     return Base.inferencebarrier(UInt8[1, 2])
 end
 
+function qualified_pair_data(values::AbstractVector{T})::Base.Pair{T, Base.Int} where {T <: Integer}
+    return Base.inferencebarrier(values[1] => 1)
+end
+
 end  # module
 
 function calls_on_data(data::FakeDaf.Reader)::Int
@@ -1570,6 +1582,16 @@ end
 
 function asserts_data_type(data::FakeDaf.Reader)::Int
     values = FakeDaf.get_data(data, "x")::Vector{Int}
+    return length(values)
+end
+
+function asserts_qualified_data_type(data::FakeDaf.Reader)::Int
+    values = FakeDaf.get_data(data, "x")::Base.Vector{Base.Int}
+    return length(values)
+end
+
+function asserts_nested_qualified_data_type(data::FakeDaf.Reader)::Int
+    values = FakeDaf.get_data(data, "x")::Base.Iterators.Reverse{Base.Vector{Base.Int}}
     return length(values)
 end
 
@@ -1620,6 +1642,11 @@ end
 function calls_on_shadowed_data()::Int
     values = FakeDaf.shadowed_data([1, 2])
     return length(values)  # UNKNOWN length
+end
+
+function calls_on_qualified_pair_data()::Int
+    pair = FakeDaf.qualified_pair_data([1, 2])
+    return first(pair)
 end
 
 # Functions of the package which return a value of unknown type: directly, and through another one (with a keyword
