@@ -12,7 +12,10 @@ from dataclasses import dataclass
 from dataclasses import field
 from glob import glob
 
-LOCATION_PATTERN = re.compile(r"(\S+):(\d+)\s*$")
+# A frame of a report starts with a corner, after a vertical bar for each enclosing frame, and ends with its location
+# (`path:line`). The text of an error may also end with a `path:line` (e.g. a candidate of a `MethodError`), but it
+# doesn't start with a corner.
+LOCATION_PATTERN = re.compile(r"^\u2502*\u250c\s.*?(\S+):(\d+)\s*$")
 
 read_lines: dict[str, list[str]] = {}
 unused_lines: dict[str, list[str]] = {}

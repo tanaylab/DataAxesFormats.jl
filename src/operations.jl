@@ -660,9 +660,9 @@ function Abs(operation_name::Token, parameters_values::Dict{String, Token})::Abs
     return Abs(type)
 end
 
-function compute_eltwise(operation::Abs, input::StorageMatrix)::StorageMatrix
+function compute_eltwise(operation::Abs, input::StorageMatrix{<:StorageReal})::StorageMatrix{<:StorageReal}
     type = unsigned_type_for(eltype(input), operation.type)
-    return compute_blind_eltwise(input, type, "Abs") do output_values, input_values
+    return compute_blind_eltwise(input, type, "Abs") do output_values, input_values  # NOJET
         output_values .= absolute_value.(input_values)
         return nothing
     end
@@ -769,7 +769,7 @@ function rounded_integer(value::Integer, n_zeros::Int)::Int128
     return quotient * scale
 end
 
-function compute_eltwise(operation::Round, input::StorageMatrix)::StorageMatrix
+function compute_eltwise(operation::Round, input::StorageMatrix{<:StorageReal})::StorageMatrix{<:StorageReal}
     type = round_type(operation, eltype(input))
     digits = operation.digits
     return compute_blind_eltwise(input, type, "Round") do output_values, input_values
@@ -939,12 +939,12 @@ function type_for_clamp(operation::Clamp, input_type::Type)::Type
     return input_type
 end
 
-function compute_eltwise(operation::Clamp, input::StorageMatrix)::StorageMatrix
+function compute_eltwise(operation::Clamp, input::StorageMatrix{<:StorageReal})::StorageMatrix
     type = type_for_clamp(operation, eltype(input))
     clamp_min = operation.min
     clamp_max = operation.max
     return compute_blind_eltwise(input, type, "Clamp") do output_values, input_values
-        clamp_values!(output_values, input_values, clamp_min, clamp_max)  # NOJET
+        clamp_values!(output_values, input_values, clamp_min, clamp_max)
         return nothing
     end
 end
@@ -998,7 +998,7 @@ function Convert(operation_name::Token, parameters_values::Dict{String, Token}):
     return Convert(type)
 end
 
-function compute_eltwise(operation::Convert, input::StorageMatrix)::StorageMatrix
+function compute_eltwise(operation::Convert, input::StorageMatrix{<:StorageReal})::StorageMatrix
     if operation.type === String
         return strings_of_matrix(input)
     end
@@ -1076,7 +1076,7 @@ function Fraction(operation_name::Token, parameters_values::Dict{String, Token})
     return Fraction(type)
 end
 
-function compute_eltwise(operation::Fraction, input::StorageMatrix)::StorageMatrix
+function compute_eltwise(operation::Fraction, input::StorageMatrix{<:StorageReal})::StorageMatrix{<:StorageReal}
     type = float_type_for(eltype(input), operation.type)
     return compute_columns_eltwise(input, type, "Fraction") do output_values, input_values
         column_sum = sum(input_values)
@@ -1137,11 +1137,11 @@ function Centered(operation_name::Token, parameters_values::Dict{String, Token})
     return Centered(type)
 end
 
-function compute_eltwise(operation::Centered, input::StorageMatrix)::StorageMatrix
+function compute_eltwise(operation::Centered, input::StorageMatrix{<:StorageReal})::StorageMatrix{<:StorageReal}
     type = float_type_for(eltype(input), operation.type)
     return with_column_major(input) do column_major_input
         if issparse(column_major_input)
-            return centered_sparse_matrix(plain_sparse_matrix(column_major_input), type)
+            return centered_sparse_matrix(plain_sparse_matrix(column_major_input), type)  # NOJET
         else
             return centered_dense_matrix(column_major_input, type)
         end
@@ -1350,9 +1350,9 @@ function log_values_mapper(operation::Log, ::Type{T})::Function where {T <: Abst
     return (output_values, input_values) -> log_vector!(output_values, input_values, eps, base)
 end
 
-function compute_eltwise(operation::Log, input::StorageMatrix)::StorageMatrix
+function compute_eltwise(operation::Log, input::StorageMatrix{<:StorageReal})::StorageMatrix{<:StorageReal}
     type = float_type_for(eltype(input), operation.type)
-    return compute_blind_eltwise(log_values_mapper(operation, type), input, type, "Log")
+    return compute_blind_eltwise(log_values_mapper(operation, type), input, type, "Log")  # NOJET
 end
 
 function compute_eltwise(operation::Log, input::StorageVector{<:StorageReal})::StorageVector{<:StorageReal}
