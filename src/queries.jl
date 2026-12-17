@@ -3139,7 +3139,7 @@ function lookup_vector_entry(
         @assert query_state.daf !== nothing
         default = default_value(if_missing)
         named_vector = get_vector(query_state.daf, axis.axis_name, lookup_vector.property_name; default)  # NOJET
-        scalar_value = named_vector[string(is_equal.comparison_value)]
+        scalar_value = named_vector.array[named_vector.dicts[1][string(is_equal.comparison_value)]]
         push!(query_state.stack, ScalarState(scalar_value))
         push!(query_state.dependency_keys, Formats.vector_cache_key(axis.axis_name, lookup_vector.property_name))  # NOJET
 
@@ -3182,9 +3182,9 @@ function lookup_matrix_entry(
         row_name = string(row_is_equal.comparison_value)
         column_name = string(column_is_equal.comparison_value)
         if is_flipped
-            scalar_value = named_matrix[column_name, row_name]  # NOJET
+            scalar_value = named_matrix.array[named_matrix.dicts[1][column_name], named_matrix.dicts[2][row_name]]
         else
-            scalar_value = named_matrix[row_name, column_name]
+            scalar_value = named_matrix.array[named_matrix.dicts[1][row_name], named_matrix.dicts[2][column_name]]
         end
         push!(query_state.stack, ScalarState(scalar_value))
 
