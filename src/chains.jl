@@ -1307,12 +1307,13 @@ function Formats.cache_vector!(
     return nothing
 end
 
-function Formats.cache_axis_dict!(
+function Formats.cache_axis!(
     chain::WriteChain,
     axis::AbstractString,
+    entries::AbstractVector{String},
     dict::AbstractDict{<:AbstractString, <:Integer},
 )::Nothing
-    Formats.cache_axis_dict!(chain.daf, axis, dict)
+    Formats.cache_axis!(chain.daf, axis, entries, dict)
     return nothing
 end
 

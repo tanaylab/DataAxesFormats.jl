@@ -257,7 +257,7 @@ function add_axis!(
     end
 
     entries_array = canonical_array(entries)
-    entries = issparse(entries_array) ? Vector(entries_array) : entries_array
+    entries = Formats.strings_vector(issparse(entries_array) ? Vector(entries_array) : entries_array)
 
     return Formats.with_data_write_lock(daf, "add_axis! of:", axis) do
         # Formats.assert_valid_cache(daf)
@@ -272,7 +272,7 @@ function add_axis!(
 
         Formats.invalidate_cached!(daf, Formats.axes_set_cache_key())
         Formats.format_add_axis!(daf, axis, entries)
-        Formats.cache_axis_dict!(daf, axis, entries_dict)
+        Formats.cache_axis!(daf, axis, entries, entries_dict)
 
         # Formats.assert_valid_cache(daf)
         return nothing

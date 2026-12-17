@@ -619,7 +619,7 @@ function Formats.get_axis_dict_through_cache(
             MemoryData,
         ) do
             return (
-                Formats.names_dict(fetch_axis_data(view, axis)),
+                Formats.names_dict(Formats.get_axis_vector_through_cache(view, axis)),
                 Set{CacheKey}([Formats.axis_vector_cache_key(axis)]),
             )
         end

@@ -1318,32 +1318,67 @@ end
 function get_axis_vector_through_cache(format::FormatReader, axis::AbstractString)::AbstractVector{<:AbstractString}
     return get_through_cache(format, axis_vector_cache_key(axis), AbstractVector{<:AbstractString}) do
         vector, cache_group = format_axis_vector(format, axis)
-        return (read_only_array(vector), cache_group)
+        strings = strings_vector(vector)
+        if strings !== vector && cache_group === MappedData
+            cache_group = MemoryData
+        end
+        return (read_only_array(strings), cache_group)
     end
 end
 
-# Build the name-to-index lookup dictionary that a `NamedArray` uses for an axis. The key type is forced to
-# `AbstractString` so that lookups accept any string type; if it were the concrete type of `names` (for memory-mapped
-# data, a zero-copy `SubString{StringView{...}}`), `NamedArray` would only accept that exact type as a lookup key. The
-# indices are always `UInt32`, so code taking a `NamedArray` compiles once for every axis.
-function names_dict(names::AbstractVector{<:AbstractString})::OrderedDict{AbstractString, UInt32}
+# The `names` as `String`s, which are the same objects on every access. A `Vector{String}`, or a read-only wrapper of
+# one, is returned as is. Other names are copied into a new `Vector{String}`.
+function strings_vector(names::AbstractVector{<:AbstractString})::AbstractVector{String}
+    if names isa Vector{String} || (names isa SparseArrays.ReadOnly && parent(names) isa Vector{String})
+        return names
+    end
+    n_names = length(names)
+    strings = Vector{String}(undef, n_names)
+    if names isa Vector
+        @barrier begin
+            parallel_loop_wo_rng(1:n_names; name = "strings_vector", policy = :static) do index
+                strings[index] = String(names[index])
+                return nothing
+            end
+        end
+    else
+        for (index, name) in enumerate(names)
+            strings[index] = String(name)
+        end
+    end
+    return strings
+end
+
+# Build the name-to-index lookup dictionary that a `NamedArray` uses for an axis. The keys are `String`s. A `String`
+# name is shared with `names`, and other names are copied. The indices are always `UInt32`, so code taking a
+# `NamedArray` compiles once for every axis.
+function names_dict(names::AbstractVector{<:AbstractString})::OrderedDict{String, UInt32}
     dict = names_dict_if_unique(names)
     dict === nothing && error("Cannot have duplicated names for indices")
     return dict
 end
 
 # Like `names_dict`, but returns `nothing` if some of the `names` repeat.
-function names_dict_if_unique(names::AbstractVector{<:AbstractString})::Maybe{OrderedDict{AbstractString, UInt32}}
+function names_dict_if_unique(names::AbstractVector{<:AbstractString})::Maybe{OrderedDict{String, UInt32}}
     @assert length(names) <= typemax(UInt32)
-    dict = OrderedDict{AbstractString, UInt32}()
+    dict = OrderedDict{String, UInt32}()
     sizehint!(dict, length(names))
     for (index, name) in enumerate(names)
-        dict[name] = index
+        dict[String(name)] = index
     end
     if length(dict) != length(names)
         return nothing
     end
     return dict
+end
+
+# NamedArrays 0.10.5 looks up a `SubString` name only in a dict with `Int64` values (its `indices` of a `SubString`).
+# The dicts of our axes have `String` keys and `UInt32` values, so `named[name]` with a `SubString` name raises a
+# `MethodError`. This defines the lookup, unless NamedArrays already does it.
+if !applicable(NamedArrays.indices, OrderedDict{String, UInt32}(), SubString("name"))
+    function NamedArrays.indices(dict::AbstractDict{String, UInt32}, name::SubString)::UInt32
+        return dict[String(name)]
+    end
 end
 
 # The smallest unsigned integer type that holds all the values up to `max_value`.
@@ -1366,12 +1401,14 @@ function get_axis_dict_through_cache(
     end
 end
 
-# Cache the `dict` of an `axis`, which `names_dict` built from its entries.
-function cache_axis_dict!(
+# Cache the `entries` of an `axis` and their `dict`, which `names_dict` built from them.
+function cache_axis!(
     format::FormatReader,
     axis::AbstractString,
+    entries::AbstractVector{String},
     dict::AbstractDict{<:AbstractString, <:Integer},
 )::Nothing
+    set_in_cache!(format, axis_vector_cache_key(axis), read_only_array(entries), MemoryData)
     set_in_cache!(format, axis_dict_cache_key(axis), dict, MemoryData)
     return nothing
 end

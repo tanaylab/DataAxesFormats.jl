@@ -1339,6 +1339,12 @@ nested_test("contracts") do
                 @test axis_vector(contract_daf, "cell") === axis_vector(daf, "cell")
             end
 
+            nested_test("axis_vector_uncached") do
+                empty_cache!(daf)
+                @test axis_vector(contract_daf, "cell") == ["A", "B"]
+                @test axis_vector(contract_daf, "cell") === axis_vector(daf, "cell")
+            end
+
             nested_test("axis_dict") do
                 @test axis_dict(contract_daf, "cell") === axis_dict(daf, "cell")
             end

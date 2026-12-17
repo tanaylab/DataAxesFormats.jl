@@ -653,6 +653,21 @@ function test_existing_axis(daf::DafReader, depth::Int; append_only::Bool = fals
     nested_test("axis_dict") do
         @test collect(axis_dict(daf, "gene")) == [name => index for (index, name) in enumerate(GENE_NAMES)]
         @test collect(axis_dict(daf, "cell")) == [name => index for (index, name) in enumerate(CELL_NAMES)]
+
+        # The keys of the dictionary are the `String`s of the axis vector.
+        nested_test("shared") do
+            for axis in ("gene", "cell")
+                dict = axis_dict(daf, axis)
+                @test keytype(dict) == String
+                @test all(key === entry for (key, entry) in zip(keys(dict), axis_vector(daf, axis)))
+            end
+        end
+
+        # A `NamedArray` over the dictionary looks up a name of any string type.
+        nested_test("substring") do
+            named_vector = NamedArray(collect(1:length(GENE_NAMES)), (axis_dict(daf, "gene"),), ("gene",))
+            @test named_vector[SubString("x" * GENE_NAMES[2], 2)] == 2
+        end
     end
 
     nested_test("axis_indices") do

@@ -404,7 +404,7 @@ axis_dict(example_metacells_daf(), "type")
 
 # output
 
-OrderedCollections.OrderedDict{AbstractString, UInt32} with 4 entries:
+OrderedCollections.OrderedDict{String, UInt32} with 4 entries:
   "memory-B" => 0x00000001
   "MEBEMP-E" => 0x00000002
   "MEBEMP-L" => 0x00000003

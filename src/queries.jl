@@ -210,7 +210,7 @@ cells["@ experiment"]
 
 # output
 
-23-element Named SparseArrays.ReadOnly{SubString{StringViews.StringView{Vector{UInt8}}}, 1, Vector{SubString{StringViews.StringView{Vector{UInt8}}}}}
+23-element Named SparseArrays.ReadOnly{String, 1, Vector{String}}
 experiment       \u2502
 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 demux_01_02_21_1 \u2502 "demux_01_02_21_1"
@@ -273,7 +273,7 @@ cells["@ gene [ ! is_lateral ]"]
 
 # output
 
-245-element Named Vector{SubString{StringViews.StringView{Vector{UInt8}}}}
+245-element Named Vector{String}
 gene       \u2502
 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 ENO1       \u2502      "ENO1"
@@ -312,7 +312,7 @@ cells["@ donor [ age > 60 & sex = male ]"]
 
 # output
 
-29-element Named Vector{SubString{StringViews.StringView{Vector{UInt8}}}}
+29-element Named Vector{String}
 donor  \u2502
 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 N16    \u2502  "N16"
