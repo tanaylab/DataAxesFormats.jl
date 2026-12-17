@@ -141,6 +141,53 @@ function collect_plain_turbo_loops!(loops::Vector{Tuple{Int, String}}, node::Syn
     return nothing
 end
 
+# The conversions of a file to a sparse array, as `(line_number, problem)`. A conversion is a call of `SparseVector` or
+# `SparseMatrixCSC` with one positional argument, unless it gives both type parameters (`{Tv, Ti}`). TanayLabUtilities'
+# `sparse_vector` and `sparse_matrix_csc` choose the smallest index type and infer their result type, so code converts
+# through them. Construction from parts (`SparseVector(n, nzind, nzval)`) isn't reported.
+function raw_sparse_conversions(path::AbstractString)::Vector{Tuple{Int, String}}
+    conversions = Tuple{Int, String}[]
+    collect_raw_sparse_conversions!(conversions, parseall(SyntaxNode, read(path, String); filename = path))
+    return conversions
+end
+
+function collect_raw_sparse_conversions!(conversions::Vector{Tuple{Int, String}}, node::SyntaxNode)::Nothing
+    node_children = children(node)
+    if node_children === nothing
+        return nothing
+    end
+    # The signature of a method definition isn't a call. Calls in it (e.g. in default values) aren't checked.
+    if kind(node) == K"function" || (kind(node) == K"=" && is_signature(node_children[1]))
+        node_children = node_children[2:end]
+    elseif kind(node) == K"call"
+        callee = node_children[1]
+        n_type_parameters = 0
+        if kind(callee) == K"curly"
+            n_type_parameters = length(children(callee)) - 1
+            callee = children(callee)[1]
+        end
+        if kind(callee) == K"."
+            callee = children(callee)[end]
+        end
+        positional_arguments = filter(child -> !(kind(child) in (K"parameters", K"=")), node_children[2:end])
+        if kind(callee) == K"Identifier" &&
+           sourcetext(callee) in ("SparseVector", "SparseMatrixCSC") &&
+           n_type_parameters != 2 &&
+           length(positional_arguments) == 1 &&
+           kind(positional_arguments[1]) != K"..."
+            text = first(strip(replace(sourcetext(node), r"\s+" => " ")), 80)
+            push!(
+                conversions,
+                (source_line(node), "Raw sparse conversion instead of sparse_vector or sparse_matrix_csc: $(text)"),
+            )
+        end
+    end
+    for child in node_children
+        collect_raw_sparse_conversions!(conversions, child)
+    end
+    return nothing
+end
+
 function is_static_type(node::SyntaxNode, assigned_names::Set{String})::Bool
     node_kind = kind(node)
     if node_kind == K"Identifier"
@@ -1717,6 +1764,35 @@ function self_test()::Nothing
         error("floss self-test failed: plain turbo loops: $(found_turbo_loops) expected: [2, 3, 4]")
     end
 
+    found_sparse_conversions = mktemp() do module_path, io
+        write(
+            io,
+            """
+            module M
+            as_matrix(matrix) = SparseMatrixCSC(matrix)
+            as_vector(vector) = SparseArrays.SparseVector(vector)
+            as_mask(vector) = SparseVector{Bool}(vector)
+            as_typed(matrix) = SparseMatrixCSC{Float32, UInt32}(matrix)
+            from_parts(n, nzind, nzval) = SparseVector(n, nzind, nzval)
+            from_splat(parts) = SparseMatrixCSC(parts...)
+            SparseArrays.SparseMatrixCSC(matrix::Wrapper) = matrix.sparse
+            function SparseArrays.SparseVector(vector::Wrapper)
+                return vector.sparse
+            end
+            \"\"\"
+                SparseMatrixCSC(matrix)
+            \"\"\"
+            documented(matrix) = sparse_matrix_csc(matrix)
+            end
+            """,
+        )
+        close(io)
+        return Int[line_number for (line_number, _) in raw_sparse_conversions(module_path)]
+    end
+    if found_sparse_conversions != [2, 3, 4]
+        error("floss self-test failed: raw sparse conversions: $(found_sparse_conversions) expected: [2, 3, 4]")
+    end
+
     found_workload_calls = mktemp() do module_path, io
         write(
             io,
@@ -1868,9 +1944,13 @@ function floss(root_module::Module)::Nothing
                 for (line_number, problem) in plain_turbo_loops(path)
                     push!(problems, (line_number, problem))
                 end
-                # The element types of comprehensions matter only for the speed of the package's own code.
+                # The element types of comprehensions and the types of sparse arrays matter only for the speed of the
+                # package's own code.
                 if directory == "src"
                     for (line_number, problem) in unstatic_comprehensions(path)
+                        push!(problems, (line_number, problem))
+                    end
+                    for (line_number, problem) in raw_sparse_conversions(path)
                         push!(problems, (line_number, problem))
                     end
                 end
