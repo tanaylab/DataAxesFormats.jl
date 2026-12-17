@@ -1069,6 +1069,85 @@ function lowered_type(code::Core.CodeInfo, value::Any)::Any
     end
 end
 
+# The functions which index, slice or view an array, or give its names.
+const NAMED_ARRAY_CALLEES = (getindex, setindex!, view, Base.maybeview, Base.dotview, names)
+
+# The calls through a `NamedArray` in the methods of the `modules` defined in the `paths`, as `(path, line_number,
+# problem)` (`JULIA_RULES.md` item 25). A call indexes, slices or views a `NamedArray`, or gives its names. Each method
+# is inferred for the argument types it declares. A call is reported when its first argument may be a `NamedArray`, as
+# the results of `get_vector`, `get_matrix` and queries may be. Not seen: a `NamedArray` given to an argument of another
+# type, such as an `AbstractVector`, and one which a closure captures.
+function named_array_calls(
+    modules::Set{Module},
+    paths::Set{String},
+    named_array_type::Type,
+)::Vector{Tuple{String, Int, String}}
+    calls = Set{Tuple{String, Int, String}}()
+    foreach_package_method(modules, paths) do method, path
+        # Inference is slow, so a method which calls none of these functions isn't inferred.
+        lowered_code = Base.uncompressed_ir(method)
+        if any(statement -> named_array_callee(lowered_code, statement) !== nothing, lowered_code.code)
+            collect_named_array_calls!(calls, method, lowered_code, path, named_array_type)
+        end
+        return nothing
+    end
+    return sort!(collect(calls))
+end
+
+# Inference of a method's signature also gives the code of the function's more specific methods. Each is checked as a
+# method of its own. The typed code has no lines, but its statements are those of the lowered code.
+function collect_named_array_calls!(
+    calls::Set{Tuple{String, Int, String}},
+    method::Method,
+    lowered_code::Core.CodeInfo,
+    path::String,
+    named_array_type::Type,
+)::Nothing
+    for (code, _) in Base.code_typed_by_type(method.sig; optimize = false)
+        if code isa Core.CodeInfo && code.parent.def === method
+            @assert length(code.code) == length(lowered_code.code)
+            for (position, statement) in enumerate(code.code)
+                callee = named_array_callee(code, statement)
+                if callee !== nothing
+                    argument_type = typed_value_type(code, unassigned_expression(statement).args[2])
+                    if any(member -> member <: named_array_type, Base.uniontypes(argument_type))
+                        line_number = statement_line(lowered_code, method, position, method.line)
+                        push!(calls, (path, line_number, "Call through a NamedArray: $(nameof(callee))"))
+                    end
+                end
+            end
+        end
+    end
+    return nothing
+end
+
+# The function of `NAMED_ARRAY_CALLEES` which a statement calls with at least one argument, or `nothing`. A macro may
+# call a function itself rather than its name (`@views` calls `Base.maybeview`).
+function named_array_callee(code::Core.CodeInfo, statement::Any)::Union{Function, Nothing}
+    expression = unassigned_expression(statement)
+    if expression isa Expr && expression.head == :call && length(expression.args) >= 2
+        callee = expression.args[1]
+        if !(callee isa Function)
+            callee = resolved_callee(code, callee)
+        end
+        if callee in NAMED_ARRAY_CALLEES
+            return callee
+        end
+    end
+    return nothing
+end
+
+# The inferred type of a value of the typed code. A constant is its own type.
+function typed_value_type(code::Core.CodeInfo, value::Any)::Any
+    if value isa Core.SlotNumber
+        return Core.Compiler.widenconst(code.slottypes[value.id])
+    elseif value isa Core.SSAValue
+        return Core.Compiler.widenconst(code.ssavaluetypes[value.id])
+    else
+        return Core.Typeof(value)
+    end
+end
+
 # The type piracy of the methods of the `modules` defined in the `paths`, as `(path, line_number, problem)`
 # (`JULIA_RULES.md` item 24). A method is piracy when no type in its signature, the function's included, belongs to the
 # `modules`. Such a method is defined inside a top-level `if`, after a comment which names a package that the condition
@@ -1577,6 +1656,84 @@ function calls_on_mapped_package_data(data::FakeDaf.Reader)::Int
     return length(values_per_data)  # UNKNOWN length
 end
 
+# A stand-in for NamedArrays, with getters which return a `NamedArray` or `nothing`, and a union, as `get_vector` and
+# queries do.
+module FakeNamedArrays
+
+struct NamedArray{T, N} <: AbstractArray{T, N}
+    array::Array{T, N}
+end
+
+Base.size(named_array::NamedArray)::Tuple = size(named_array.array)
+
+Base.getindex(named_array::NamedArray, indices...)::Any = named_array.array[indices...]
+
+Base.setindex!(named_array::NamedArray, value::Any, indices...)::Any = (named_array.array[indices...] = value)
+
+function Base.names(named_array::NamedArray, dimension::Integer)::Vector{String}
+    return String[string(index) for index in axes(named_array.array, dimension)]
+end
+
+function maybe_named(values::Vector{Int})::Union{NamedArray, Nothing}
+    return isempty(values) ? nothing : NamedArray(values)
+end
+
+function any_named(values::Vector{Int})::Union{NamedArray, Set{String}, Int}
+    return NamedArray(values)
+end
+
+end  # module
+
+function named_entry(named_vector::FakeNamedArrays.NamedArray{Int, 1})::Int
+    return named_vector[1]  # NAMED getindex
+end
+
+function named_view(named_matrix::FakeNamedArrays.NamedArray)::AbstractVector
+    return view(named_matrix, 1, :)  # NAMED view
+end
+
+function named_views(named_matrix::FakeNamedArrays.NamedArray)::AbstractVector
+    return @views named_matrix[1, :]  # NAMED maybeview
+end
+
+function named_store!(named_vector::FakeNamedArrays.NamedArray)::Nothing
+    named_vector[1] = 0  # NAMED setindex!
+    return nothing
+end
+
+function named_fill!(named_matrix::FakeNamedArrays.NamedArray)::Nothing
+    named_matrix[1, :] .= 0  # NAMED dotview
+    return nothing
+end
+
+function named_axis(named_matrix::FakeNamedArrays.NamedArray)::Vector{String}
+    return names(named_matrix, 1)  # NAMED names
+end
+
+function maybe_named_entry(values::Vector{Int})::Int
+    return FakeNamedArrays.maybe_named(values)[1]  # NAMED getindex
+end
+
+function any_named_entry(values::Vector{Int})::Any
+    return FakeNamedArrays.any_named(values)[1]  # NAMED getindex
+end
+
+function plain_entry(named_vector::FakeNamedArrays.NamedArray{Int, 1})::Int
+    return named_vector.array[1]
+end
+
+function abstract_entry(vector::AbstractVector{Int})::Int
+    return vector[1]
+end
+
+function untyped_entry(vector::Any)::Any
+    return vector[1]
+end
+
+function captured_entries(named_vector::FakeNamedArrays.NamedArray{Int, 1})::Vector{Int}
+    return map(index -> named_vector[index], 1:2)
+end
+
 # The package which the piracy cases patch.
 module Shapes
 
@@ -1684,6 +1841,24 @@ function self_test()::Nothing
     ]
     if found_unknown != expected_unknown || length(expected_unknown) != 11
         error("floss self-test failed: calls on values of unknown type: $(found_unknown) expected: $(expected_unknown)")
+    end
+
+    expected_named = Tuple{Int, String}[]
+    for (line_number, line_text) in enumerate(readlines(path))
+        named_match = match(r"# NAMED (\S+)$", line_text)
+        if named_match !== nothing
+            push!(expected_named, (line_number, named_match.captures[1]))
+        end
+    end
+    found_named = Tuple{Int, String}[
+        (line_number, String(last(split(problem)))) for (_, line_number, problem) in named_array_calls(
+            Set{Module}([FlossFixtures]),
+            Set{String}([path]),
+            FlossFixtures.FakeNamedArrays.NamedArray,
+        )
+    ]
+    if found_named != expected_named || length(expected_named) != 8
+        error("floss self-test failed: calls through a NamedArray: $(found_named) expected: $(expected_named)")
     end
 
     found_untyped = mktemp() do module_path, io
@@ -1985,6 +2160,13 @@ function floss(root_module::Module)::Nothing
     if data_axes_formats !== nothing && PACKAGE_NAME != "DataAxesFormats"
         for (path, line_number, problem) in
             unknown_type_calls(modules, source_paths, data_axes_formats, data_axes_formats.DafReader)
+            push!(problems_per_path[path], (line_number, problem))
+        end
+    end
+    # A `NamedArray` is only a wrapper at the package's API (`JULIA_RULES.md` item 25).
+    named_arrays = loaded_package_module("NamedArrays")
+    if named_arrays !== nothing
+        for (path, line_number, problem) in named_array_calls(modules, source_paths, named_arrays.NamedArray)
             push!(problems_per_path[path], (line_number, problem))
         end
     end
