@@ -364,8 +364,8 @@ end
 # The column subset forms of `getindex`. Each mirrors the signature of one `SparseArrays` method for an
 # `AbstractSparseMatrixCSC`, so the call isn't ambiguous between the two. The forms that select some rows of all the
 # columns, a single row, or a single element are left to `SparseArrays`, which reads the whole matrix once.
-function Base.getindex(matrix::LazySparseMatrix, ::Colon, ::Colon)::SparseMatrixCSC
-    return SparseMatrixCSC(matrix)
+function Base.getindex(matrix::LazySparseMatrix{Tv, Ti}, ::Colon, ::Colon)::SparseMatrixCSC{Tv, Ti} where {Tv, Ti}
+    return SparseMatrixCSC{Tv, Ti}(matrix)
 end
 
 function Base.getindex(matrix::LazySparseMatrix, ::Colon, columns::AbstractVector)::SparseMatrixCSC

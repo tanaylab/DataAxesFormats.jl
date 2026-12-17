@@ -437,7 +437,7 @@ function locked_set_vector!(
         end
         if vector isa BitVector || Base.eltype(vector) != eltype
             if issparse(vector)
-                vector = SparseVector{eltype}(vector)
+                vector = sparse_vector(vector; eltype)
             else
                 vector = Vector{eltype}(vector)
             end
@@ -960,7 +960,7 @@ function locked_set_matrix!(
         end
         if matrix isa BitMatrix || Base.eltype(matrix) != eltype
             if issparse(matrix)
-                matrix = SparseMatrixCSC{eltype}(matrix)
+                matrix = sparse_matrix_csc(matrix; eltype)
             else
                 matrix = Matrix{eltype}(matrix)
             end

@@ -521,7 +521,7 @@ end
 # The plain storage of a column-major sparse matrix.
 function plain_sparse_matrix(input::StorageMatrix)::SparseMatrixCSC
     plain_input = plain_array(input)
-    return plain_input isa SparseMatrixCSC ? plain_input : SparseMatrixCSC(plain_input)
+    return plain_input isa SparseMatrixCSC ? plain_input : sparse_matrix_csc(plain_input)
 end
 
 # A sparse matrix with the structure of the `sparse_input`, holding the `value_per_stored`. It shares the indices of the
