@@ -763,8 +763,9 @@ function get_vector(
         if name == "name" || name == "index"
             values = Formats.get_axis_vector_through_cache(daf, axis)
             if name == "index"
-                @assert length(values) <= typemax(UInt32)
-                values = UnitRange{UInt32}(1, length(values))
+                n_entries = length(values)::Int
+                @assert n_entries <= typemax(UInt32)
+                values = UnitRange{UInt32}(1, n_entries)
             end
             vector = Formats.as_named_vector(daf, axis, values)
             @debug (

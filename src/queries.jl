@@ -694,7 +694,7 @@ const VECTOR_GROUP = nothing
 """
 A query fragment for reducing a matrix to a vector. Valid phrases are:
 
-  - Reduce each row into a single value, resulting in an entry for each column of the matrix
+  - Reduce each row into a single value, resulting in an entry for each row of the matrix
     (...matrix... `>| ReductionOperation ...`). Example:
 
 ```jldoctest
@@ -715,7 +715,7 @@ M756.63   \u2502 0.0249121
 M412.08   \u2502 0.0284936
 ```
 
-  - Reduce each column into a single value, resulting in an entry for each row of the matrix
+  - Reduce each column into a single value, resulting in an entry for each column of the matrix
     (...matrix... `>- ReductionOperation ...`).
 
 ```jldoctest
