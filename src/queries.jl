@@ -295,6 +295,36 @@ SOD1       \u2502      "SOD1"
 ATP5PO     \u2502    "ATP5PO"
 ```
 
+Looking up the special property `index` after a mask gives the indices of the masked entries in the axis:
+
+```jldoctest
+cells = example_cells_daf()
+cells["@ gene [ ! is_lateral ] : index"]
+
+# output
+
+245-element Named Vector{UInt32}
+gene       \u2502
+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+ENO1       \u2502 0x00000003
+PRDM2      \u2502 0x00000004
+HP1BP3     \u2502 0x00000005
+HNRNPR     \u2502 0x00000007
+RSRP1      \u2502 0x0000000b
+KHDRBS1    \u2502 0x00000012
+THRAP3     \u2502 0x00000014
+SMAP2      \u2502 0x00000017
+\u22ee                     \u22ee
+MYADM      \u2502 0x00000293
+DDT        \u2502 0x0000029a
+UQCR10     \u2502 0x0000029b
+EIF3L      \u2502 0x0000029e
+TNRC6B     \u2502 0x000002a1
+TNFRSF13C  \u2502 0x000002a3
+SOD1       \u2502 0x000002a7
+ATP5PO     \u2502 0x000002a9
+```
+
 [**Syntax diagram:**](assets/vector_mask_lookup.svg)
 
 ![](assets/vector_mask_lookup.svg)

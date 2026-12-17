@@ -5448,6 +5448,38 @@ SOD1       │      &quot;SOD1&quot;
 ATP5PO     │    &quot;ATP5PO&quot;
 </code>
 </pre>
+<p>Looking up the special property 
+<code>index
+</code> after a mask gives the indices of the masked entries in the axis:
+</p>
+<pre>
+<code class="language-julia hljs">cells = example_cells_daf()
+cells[&quot;@ gene [ ! is_lateral ] : index&quot;]
+
+# output
+
+245-element Named Vector{UInt32}
+gene       │
+───────────┼───────────
+ENO1       │ 0x00000003
+PRDM2      │ 0x00000004
+HP1BP3     │ 0x00000005
+HNRNPR     │ 0x00000007
+RSRP1      │ 0x0000000b
+KHDRBS1    │ 0x00000012
+THRAP3     │ 0x00000014
+SMAP2      │ 0x00000017
+⋮                     ⋮
+MYADM      │ 0x00000293
+DDT        │ 0x0000029a
+UQCR10     │ 0x0000029b
+EIF3L      │ 0x0000029e
+TNRC6B     │ 0x000002a1
+TNFRSF13C  │ 0x000002a3
+SOD1       │ 0x000002a7
+ATP5PO     │ 0x000002a9
+</code>
+</pre>
 <p>
 <a href="assets/vector_mask_lookup.svg">
 <strong>Syntax diagram:

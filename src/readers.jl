@@ -720,7 +720,8 @@ end
 
 Get the vector property with some `name` for some `axis` in `daf`. The names of the result are the names of the vector
 entries (same as returned by [`axis_vector`](@ref)). The special property `name` returns an array whose values are also
-the (read-only) names of the entries of the axis.
+the (read-only) names of the entries of the axis. The special property `index` returns the (`UInt32`) indices of the
+entries of the axis, `1` to its length.
 
 This first verifies the `axis` exists in `daf`. If `default` is `undef` (the default), this first verifies the `name`
 vector exists in `daf`. Otherwise, if `default` is `nothing`, it will be returned. If it is a [`StorageVector`](@ref),
