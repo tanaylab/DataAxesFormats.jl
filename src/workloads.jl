@@ -12,6 +12,7 @@ using ..FilesFormat
 using ..Formats
 using ..MemoryFormat
 using ..Queries
+using ..ReadOnly
 using ..Readers
 using ..Views
 using ..Writers
@@ -27,6 +28,7 @@ end
 # The entries of each axis.
 const GENES = ["A", "B", "C", "D", "E", "F"]
 const CELLS = ["C1", "C2", "C3", "C4"]
+const TYPES = ["T1", "T2"]
 
 # Write the genes and cells into the `daf`, with their properties. Their sizes don't matter, but their types do: each is
 # stored with the element type, dense or sparse layout, and sparse index type of a real metacells repository, since
@@ -34,6 +36,9 @@ const CELLS = ["C1", "C2", "C3", "C4"]
 function write_base_data(daf::DafWriter)::Nothing
     Core.invokelatest(add_axis!, daf, "gene", GENES)
     Core.invokelatest(add_axis!, daf, "cell", CELLS)
+    Core.invokelatest(add_axis!, daf, "type", TYPES)
+
+    Core.invokelatest(set_scalar!, daf, "organism", "human")
 
     Core.invokelatest(set_vector!, daf, "gene", "is_lateral", SparseVector(length(GENES), UInt16[2, 5], [true, true]))
     Core.invokelatest(set_vector!, daf, "gene", "is_marker", [true, true, true, true, false, false])
@@ -42,6 +47,7 @@ function write_base_data(daf::DafWriter)::Nothing
     Core.invokelatest(set_vector!, daf, "cell", "type", ["T1", "T1", "T2", "T2"])
     Core.invokelatest(set_vector!, daf, "cell", "n_UMIs", UInt32[10, 20, 30, 40])
     Core.invokelatest(set_vector!, daf, "cell", "age", Float32[1, 2, 3, 4])
+    Core.invokelatest(set_vector!, daf, "cell", "neighbor", ["C2", "C1", "C4", "C3"])
 
     fractions = Float32[
         0.1 0.2 0.3 0.4
@@ -59,6 +65,22 @@ function write_base_data(daf::DafWriter)::Nothing
         "cell",
         "is_high",
         SparseMatrixCSC{Bool, UInt32}(sparse(fractions .> 0.25)),
+    )
+    Core.invokelatest(
+        set_matrix!,
+        daf,
+        "gene",
+        "cell",
+        "sparse_fraction",
+        SparseMatrixCSC{Float32, UInt32}(sparse(fractions .* (fractions .> 0.25))),
+    )
+    Core.invokelatest(
+        set_matrix!,
+        daf,
+        "gene",
+        "cell",
+        "UMIs",
+        SparseMatrixCSC{UInt32, UInt32}(sparse(round.(UInt32, fractions .* 10))),
     )
 
     correlations = zeros(Float64, length(GENES), length(GENES))
@@ -120,6 +142,13 @@ const STORAGES = Dict{String, Function}(
 # A small API function called directly is inlined into its caller. Then its own compiled code isn't cached, so a user's
 # first call compiles it.
 
+# Add an axis to the `daf`, then delete it.
+function add_and_delete_axis(daf::DafWriter)::Nothing
+    Core.invokelatest(add_axis!, daf, "extra", ["X", "Y"])
+    Core.invokelatest(delete_axis!, daf, "extra")
+    return nothing
+end
+
 # The writes, by name, each with the kind of value users pass.
 const WRITES = Pair{String, Function}[
     "set_vector.float32" => daf -> Core.invokelatest(set_vector!, daf, "cell", "float32", Float32[1, 2, 3, 4]),
@@ -146,7 +175,62 @@ const WRITES = Pair{String, Function}[
         "sparse_bool",
         sparse(Bool[1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1; 0 0 0 0; 0 0 0 0]),
     ),
+    "set_matrix.sparse_uint32" => daf -> Core.invokelatest(
+        set_matrix!,
+        daf,
+        "gene",
+        "cell",
+        "sparse_uint32",
+        SparseMatrixCSC{UInt32, UInt32}(sparse(UInt32[1 0 0 0; 0 2 0 0; 0 0 3 0; 0 0 0 4; 0 0 0 0; 0 0 0 0])),
+    ),
     "set_scalar" => daf -> Core.invokelatest(set_scalar!, daf, "scalar", 1.0),
+    "empty_dense_vector" => daf -> Core.invokelatest(
+        empty_dense_vector!,
+        empty_vector -> (empty_vector .= 1),
+        daf,
+        "cell",
+        "empty_dense",
+        Float32;
+        overwrite = true,
+    ),
+    "empty_sparse_vector" => daf -> Core.invokelatest(
+        empty_sparse_vector!,
+        (nzind, nzval) -> (nzind .= [1, 3]; nzval .= 1),
+        daf,
+        "cell",
+        "empty_sparse",
+        Float32,
+        2,
+        UInt32;
+        overwrite = true,
+    ),
+    "empty_dense_matrix" => daf -> Core.invokelatest(
+        empty_dense_matrix!,
+        empty_matrix -> (empty_matrix .= 1),
+        daf,
+        "gene",
+        "cell",
+        "empty_dense",
+        Float32;
+        overwrite = true,
+    ),
+    "empty_sparse_matrix" => daf -> Core.invokelatest(
+        empty_sparse_matrix!,
+        (colptr, rowval, nzval) -> (colptr .= [1, 2, 3, 3, 3]; rowval .= [1, 2]; nzval .= 1),
+        daf,
+        "gene",
+        "cell",
+        "empty_sparse",
+        Float32,
+        2,
+        UInt32;
+        overwrite = true,
+    ),
+    "relayout_matrix" => daf -> Core.invokelatest(relayout_matrix!, daf, "gene", "cell", "float32"; overwrite = true),
+    "delete_scalar" => daf -> Core.invokelatest(delete_scalar!, daf, "scalar"),
+    "delete_vector" => daf -> Core.invokelatest(delete_vector!, daf, "cell", "int64"),
+    "delete_matrix" => daf -> Core.invokelatest(delete_matrix!, daf, "gene", "cell", "uint32"),
+    "delete_axis" => add_and_delete_axis,
 ]
 
 # A view of the whole `daf`. A read of it runs a query on the repository it views, as a user's view does.
@@ -173,7 +257,51 @@ const READS = Pair{String, Function}[
         daf,
         "@ cell @ gene [ is_marker ] :: fraction >- Median",
     ),
+    "query.sum" => daf -> Core.invokelatest(getindex, daf, "@ gene @ cell :: is_high >- Sum type UInt32"),
+    "query.max" => daf -> Core.invokelatest(getindex, daf, "@ gene @ cell :: sparse_fraction >- Max"),
+    "query.grouped_mean" => daf -> Core.invokelatest(getindex, daf, "@ cell : age / type >> Mean"),
+    "query.grouped_sum" => daf -> Core.invokelatest(getindex, daf, "@ cell : n_UMIs / type =@ >> Sum type UInt32 || 0"),
+    "query.grouped_matrix_sum" => daf -> Core.invokelatest(
+        getindex,
+        daf,
+        "@ gene @ cell :: UMIs |/ type =@ >| Sum type UInt64 || 0",
+    ),
+    "query.grouped_matrix_mean" => daf -> Core.invokelatest(getindex, daf, "@ cell @ gene :: fraction -/ type >- Mean"),
     "get_query.cache" => daf -> Core.invokelatest(get_query, daf, "@ cell : age"; cache = false),
+    "get_scalar" => daf -> Core.invokelatest(get_scalar, daf, "organism"),
+    "get_scalar.default" => daf -> Core.invokelatest(get_scalar, daf, "missing"; default = nothing),
+    "get_vector.default" => daf -> Core.invokelatest(get_vector, daf, "cell", "missing"; default = false),
+    "get_matrix.default" => daf -> Core.invokelatest(get_matrix, daf, "gene", "cell", "missing"; default = nothing),
+    "get_matrix.sparse_uint32" => daf -> Core.invokelatest(get_matrix, daf, "gene", "cell", "UMIs"),
+    "has_scalar" => daf -> Core.invokelatest(has_scalar, daf, "organism"),
+    "scalars_set" => daf -> Core.invokelatest(scalars_set, daf),
+    "axes_set" => daf -> Core.invokelatest(axes_set, daf),
+    "axis_dict" => daf -> Core.invokelatest(axis_dict, daf, "cell"),
+    "axis_entries" => daf -> Core.invokelatest(axis_entries, daf, "cell"),
+    "axis_entries.indices" => daf -> Core.invokelatest(axis_entries, daf, "cell", [1, 2]),
+    "axis_indices" => daf -> Core.invokelatest(axis_indices, daf, "cell", ["C1", "C2"]),
+    "axis_indices.vector" => daf -> Core.invokelatest(
+        axis_indices,
+        daf,
+        "cell",
+        Core.invokelatest(get_vector, daf, "cell", "neighbor");
+        allow_empty = true,
+        allow_missing = true,
+    ),
+    "axis_length" => daf -> Core.invokelatest(axis_length, daf, "cell"),
+    "axis_version_counter" => daf -> Core.invokelatest(axis_version_counter, daf, "cell"),
+    "vector_version_counter" => daf -> Core.invokelatest(vector_version_counter, daf, "cell", "age"),
+    "matrix_version_counter" => daf -> Core.invokelatest(matrix_version_counter, daf, "gene", "cell", "fraction"),
+    "vector_metadata" => daf -> Core.invokelatest(vector_metadata, daf, "cell", "age"),
+    "matrix_metadata" => daf -> Core.invokelatest(matrix_metadata, daf, "gene", "cell", "fraction"),
+    "has_matrix" => daf -> Core.invokelatest(has_matrix, daf, "gene", "cell", "fraction"),
+    "has_matrix.relayout" => daf -> Core.invokelatest(has_matrix, daf, "gene", "cell", "fraction"; relayout = false),
+    "matrices_set" => daf -> Core.invokelatest(matrices_set, daf, "gene", "cell"),
+    "matrices_set.relayout" => daf -> Core.invokelatest(matrices_set, daf, "gene", "cell"; relayout = false),
+    "is_leaf" => daf -> Core.invokelatest(is_leaf, daf),
+    "complete_path" => daf -> Core.invokelatest(complete_path, daf),
+    "is_same_axis" => daf -> Core.invokelatest(is_same_axis; first_daf = daf, second_daf = daf, first_axis = "cell"),
+    "description" => daf -> Core.invokelatest(description, daf),
     "has_axis" => daf -> Core.invokelatest(has_axis, daf, "cell"),
     "has_vector" => daf -> Core.invokelatest(has_vector, daf, "cell", "age"),
     "vectors_set" => daf -> Core.invokelatest(vectors_set, daf, "cell"),
@@ -189,18 +317,89 @@ const READS = Pair{String, Function}[
     ),
 ]
 
-# The cases the workload covers. Each write is made on each writable storage, and each read on a memory repository, on
-# a chain of files repositories, and on that chain opened to be written to. To cover a new case (e.g. one a user's
-# compile report shows), add a line to `WRITES` or `READS`.
+# The chain that a pipeline step reads from, of the same repositories as the `daf` (a `WriteChain`).
+function read_chain(daf::DafWriter)::DafReader
+    return Core.invokelatest(complete_daf, Core.invokelatest(complete_path, daf); name = "read")
+end
+
+# A new files repository next to the repositories of the `daf` (a `WriteChain`), as a pipeline step creates its output.
+function new_files(daf::DafWriter, name::AbstractString)::DafWriter
+    path = joinpath(dirname(Core.invokelatest(complete_path, daf)), name)
+    return Core.invokelatest(FilesDaf, path, "w"; name)
+end
+
+# The calls of a pipeline step, by name, between the chain it reads from and the chain it writes to.
+const STEPS = Pair{String, Function}[
+    "complete_chain" => daf -> Core.invokelatest(
+        complete_chain!;
+        base_daf = read_chain(daf),
+        new_daf = new_files(daf, "chained"),
+        name = "chained",
+    ),
+    "complete_chain.read_only" => daf -> Core.invokelatest(
+        complete_chain!;
+        base_daf = Core.invokelatest(read_only, read_chain(daf); name = "base"),
+        new_daf = new_files(daf, "chained_read_only"),
+        name = "chained_read_only",
+    ),
+    "read_only" => daf -> Core.invokelatest(
+        read_only,
+        Core.invokelatest(read_only, read_chain(daf); name = "first");
+        name = "second",
+    ),
+    "copy_axis" => daf -> Core.invokelatest(
+        copy_axis!;
+        source = read_chain(daf),
+        destination = daf,
+        axis = "cell",
+        rename = "copied_cell",
+        overwrite = true,
+    ),
+    "copy_axis.write_chain" => daf -> Core.invokelatest(
+        copy_axis!;
+        source = daf,
+        destination = daf,
+        axis = "gene",
+        rename = "copied_gene",
+        overwrite = true,
+    ),
+    "copy_vector" => daf -> Core.invokelatest(
+        copy_vector!;
+        source = read_chain(daf),
+        destination = daf,
+        axis = "cell",
+        reaxis = "copied_cell",
+        name = "age",
+        overwrite = true,
+    ),
+    "is_same_axis.read_write" => daf -> Core.invokelatest(
+        is_same_axis;
+        first_daf = read_chain(daf),
+        second_daf = daf,
+        first_axis = "cell",
+    ),
+    "is_same_axis.write_read" => daf -> Core.invokelatest(
+        is_same_axis;
+        first_daf = daf,
+        second_daf = read_chain(daf),
+        first_axis = "cell",
+        second_axis = "cell",
+    ),
+]
+
+# The cases the workload covers. Each write is made on each writable storage, and each read on each storage. Each step
+# call is made on the chain of files repositories opened to be written to. To cover a new case (e.g. one a user's
+# compile report shows), add a line to `WRITES`, `READS` or `STEPS`.
 const COMPILE_CASES = vcat(
     CompileCase[
         CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files", "write_chain") for
         (name, call) in WRITES
     ],
     CompileCase[
-        CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files_chain", "write_chain") for
-        (name, call) in READS
+        CompileCase("$(name).$(storage)", storage, call) for
+        storage in ("memory", "files", "files_chain", "write_chain") for (name, call) in READS
     ],
+    CompileCase[CompileCase("$(name).write_chain", "write_chain", call) for (name, call) in STEPS],
 )
 
 # Run every compile case, each on its storage variant of the data, in a temporary directory. This runs when the package
