@@ -286,7 +286,10 @@ function viewer(
             end
             push!(reversed_view_scalars, (key, query))
         elseif key isa VectorKey
-            if "*" in key && !(query in ("=", nothing))
+            has_wildcard = (@barrier begin
+                "*" in key
+            end)::Bool
+            if has_wildcard && !(query in ("=", nothing))
                 key_axis, key_name = key
                 error(chomp("""
                             invalid wildcard vector query: $(query)
@@ -299,7 +302,10 @@ function viewer(
             end
             push!(reversed_view_vectors, (key, query))
         elseif key isa MatrixKey
-            if "*" in key && !(query in ("=", nothing))
+            has_wildcard = (@barrier begin
+                "*" in key
+            end)::Bool
+            if has_wildcard && !(query in ("=", nothing))
                 key_rows_axis, key_columns_axis, key_name = key
                 error(chomp("""
                             invalid wildcard matrix query: $(query)
@@ -313,7 +319,10 @@ function viewer(
             end
             push!(reversed_view_matrices, (key, query))
         elseif key isa TensorKey
-            if "*" in key
+            has_wildcard = (@barrier begin
+                "*" in key
+            end)::Bool
+            if has_wildcard
                 main_axis_name, rows_axis_name, columns_axis_name, matrix_name = key
                 error(chomp("""
                             unsupported tensor wildcard
@@ -1373,9 +1382,9 @@ function prepare_query(
         return maybe_query
     else
         @assert maybe_query isa AbstractString
-        query_string = strip(maybe_query)
+        query_string = String(strip(maybe_query))
         if query_string == "="
-            query_string = strip(name)
+            query_string = String(strip(name))
         end
         return parse_query(query_string, operand_only)
     end
