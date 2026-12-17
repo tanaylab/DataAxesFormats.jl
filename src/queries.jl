@@ -1326,6 +1326,10 @@ Apply the full `query` to the `Daf` data and return the result. By default, this
 repeated identical queries will be accelerated. This may consume a large amount of memory. You can disable it by
 specifying `cache = false`, or release the cached data using [`empty_cache!`](@ref).
 
+A cached result stays valid while the data the query read is unchanged. Until then, repeating the query returns the very
+same object (`===`). This holds through a view or a read-only wrapper of the data as well. A write to any of the data
+the query read invalidates the cached result, so the next query computes a new object. Emptying the cache does the same.
+
 As a shorthand syntax you can also invoke this using `getindex`, that is, using the `[]` operator (e.g.,
 `daf["@ cell"]` is equivalent to `get_query(daf, "@ cell"; cache = false)`). Finally, you can use `|>` to
 invoke the query, which is especially useful when constructing it from the operations `Axis("cell") |> get_query(daf)`
