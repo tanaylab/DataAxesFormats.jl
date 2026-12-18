@@ -111,6 +111,25 @@ function files_storage(directory::AbstractString)::Function
     return () -> Core.invokelatest(FilesDaf, path, "r+"; name = "files")
 end
 
+# The number of rows of the packed matrix. Its column is then 8 KB of `Float32`. This is `DAF_PACKED_TARGET_CHUNK_KB`,
+# the least size which is stored chunked. So the matrix is read as a lazy array.
+const N_PACKED_ROWS = 2048
+
+# Write the data into a files repository in the `directory`, with packed (chunked and compressed) properties, and return
+# how to open it to be written to. The base data is too small to be chunked. So this adds a `values` matrix per `row`
+# per `column`, which is large enough.
+function packed_storage(directory::AbstractString)::Function
+    path = joinpath(directory, "packed")
+    memory = Core.invokelatest(MemoryDaf; name = "memory")
+    write_base_data(memory)
+    Core.invokelatest(add_axis!, memory, "row", String["R$(index)" for index in 1:N_PACKED_ROWS])
+    Core.invokelatest(add_axis!, memory, "column", ["C"])
+    Core.invokelatest(set_matrix!, memory, "row", "column", "values", ones(Float32, N_PACKED_ROWS, 1))
+    files = Core.invokelatest(FilesDaf, path, "w"; name = "packed")
+    Core.invokelatest(copy_all!; destination = files, source = memory, relayout = false, packed = true)
+    return () -> Core.invokelatest(FilesDaf, path, "r+"; name = "packed")
+end
+
 # Write the data into a chain of two files repositories in the `directory` (the data, then a repository above it, as
 # metacells repositories are chained), and return how to open it read-only, as a user opens a repository.
 function files_chain_storage(directory::AbstractString)::Function
@@ -134,6 +153,7 @@ end
 const STORAGES = Dict{String, Function}(
     "memory" => memory_storage,
     "files" => files_storage,
+    "packed" => packed_storage,
     "files_chain" => files_chain_storage,
     "write_chain" => write_chain_storage,
 )
@@ -321,6 +341,14 @@ const READS = Pair{String, Function}[
     ),
 ]
 
+# Read a lazy matrix of the `daf`, then clear its cached queries, as a pipeline step does between rounds. This checks
+# the lazy arrays that the cache registered.
+function get_matrix_then_empty_cache(daf::DafReader)::Nothing
+    Core.invokelatest(get_matrix, daf, "row", "column", "values")
+    Core.invokelatest(empty_cache!, daf; clear = QueryData)
+    return nothing
+end
+
 # The chain that a pipeline step reads from, of the same repositories as the `daf` (a `WriteChain`).
 function read_chain(daf::DafWriter)::DafReader
     return Core.invokelatest(complete_daf, Core.invokelatest(complete_path, daf); name = "read")
@@ -391,9 +419,9 @@ const STEPS = Pair{String, Function}[
     ),
 ]
 
-# The cases the workload covers. Each write is made on each writable storage, and each read on each storage. Each step
-# call is made on the chain of files repositories opened to be written to. To cover a new case (e.g. one a user's
-# compile report shows), add a line to `WRITES`, `READS` or `STEPS`.
+# The cases the workload covers. Each write is made on each writable storage, and each read on each storage except the
+# packed one. Each step call is made on the chain of files repositories opened to be written to. To cover a new case
+# (e.g. one a user's compile report shows), add a line to `WRITES`, `READS` or `STEPS`.
 const COMPILE_CASES = vcat(
     CompileCase[
         CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files", "write_chain") for
@@ -404,6 +432,7 @@ const COMPILE_CASES = vcat(
         storage in ("memory", "files", "files_chain", "write_chain") for (name, call) in READS
     ],
     CompileCase[CompileCase("$(name).write_chain", "write_chain", call) for (name, call) in STEPS],
+    CompileCase[CompileCase("get_matrix_then_empty_cache.packed", "packed", get_matrix_then_empty_cache)],
 )
 
 # Run every compile case, each on its storage variant of the data, in a temporary directory. This runs when the package

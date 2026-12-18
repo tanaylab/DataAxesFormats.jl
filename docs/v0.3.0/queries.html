@@ -10863,7 +10863,7 @@ query |&gt; get_query(
 <div>
 <pre>
 <code class="language-julia hljs">struct LookupScalar &lt;: Query
-    property_name::Maybe{AbstractString}
+    property_name::Maybe{String}
 end
 </code>
 </pre>
@@ -10891,7 +10891,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct Axis &lt;: Query
-    axis_name::Maybe{AbstractString}
+    axis_name::Maybe{String}
 end
 </code>
 </pre>
@@ -10927,7 +10927,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct AsAxis &lt;: QueryOperation
-    axis_name::Maybe{AbstractString}
+    axis_name::Maybe{String}
 end
 </code>
 </pre>
@@ -10955,7 +10955,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct LookupVector &lt;: QueryOperation
-    property_name::Maybe{AbstractString}
+    property_name::Maybe{String}
 end
 </code>
 </pre>
@@ -10983,7 +10983,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct LookupMatrix &lt;: QueryOperation
-    property_name::Maybe{AbstractString}
+    property_name::Maybe{String}
 end
 </code>
 </pre>
@@ -11019,7 +11019,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct SquareColumnIs &lt;: QueryOperation
-    comparison_value::AbstractString
+    comparison_value::String
 end
 </code>
 </pre>
@@ -11065,7 +11065,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct SquareRowIs &lt;: QueryOperation
-    comparison_value::AbstractString
+    comparison_value::String
 end
 </code>
 </pre>
@@ -11195,7 +11195,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct BeginMask &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11227,7 +11227,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct BeginNegatedMask &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11293,7 +11293,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct AndMask &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11321,7 +11321,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct AndNegatedMask &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11349,7 +11349,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct OrMask &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11377,7 +11377,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct OrNegatedMask &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11405,7 +11405,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct XorMask &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11433,7 +11433,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct XorNegatedMask &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11717,7 +11717,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct CountBy &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11745,7 +11745,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct GroupBy &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11777,7 +11777,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct GroupColumnsBy &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>
@@ -11809,7 +11809,7 @@ end
 <div>
 <pre>
 <code class="language-julia hljs">struct GroupRowsBy &lt;: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 </code>
 </pre>

@@ -1050,24 +1050,31 @@ function chunk_n_bytes(chunk::Array)::Int
 end
 
 # A process-wide pool of decoded chunks, shared by every `ChunkedArray` that reads the same kind of storage. It is keyed
-# by the source id of the array and the linear index of the chunk. It holds at most `budget_kb()` kilobytes of chunks.
+# by the source id of the array and the linear index of the chunk. It holds at most `chunk_pool_budget_kb(is_http)`
+# kilobytes of chunks.
 struct ChunkPool
     chunks::LRUCache.LRU{Tuple{Int, Int}, Array}
-    budget_kb::Function
+    is_http::Bool
 end
 
-function ChunkPool(budget_kb::Function)::ChunkPool  # ONLY SEEMS UNTESTED
+function ChunkPool(is_http::Bool)::ChunkPool  # ONLY SEEMS UNTESTED
     return ChunkPool(
-        LRUCache.LRU{Tuple{Int, Int}, Array}(; maxsize = budget_kb() * 1024, by = chunk_n_bytes),
-        budget_kb,
+        LRUCache.LRU{Tuple{Int, Int}, Array}(; maxsize = chunk_pool_budget_kb(is_http) * 1024, by = chunk_n_bytes),
+        is_http,
     )
 end
 
+# The most kilobytes of chunks a pool holds: [`DAF_PACKED_HTTP_CACHE_KB`](@ref) for the HTTP pool, and
+# [`DAF_PACKED_LOCAL_CACHE_KB`](@ref) for the local one. They are read on each use, so a change takes effect at once.
+function chunk_pool_budget_kb(is_http::Bool)::Int
+    return is_http ? DAF_PACKED_HTTP_CACHE_KB : DAF_PACKED_LOCAL_CACHE_KB
+end
+
 # The chunks of packed properties read from local storage.
-const LOCAL_CHUNK_POOL = ChunkPool(() -> DAF_PACKED_LOCAL_CACHE_KB)
+const LOCAL_CHUNK_POOL = ChunkPool(false)
 
 # The chunks of properties read over HTTP.
-const HTTP_CHUNK_POOL = ChunkPool(() -> DAF_PACKED_HTTP_CACHE_KB)
+const HTTP_CHUNK_POOL = ChunkPool(true)
 
 const NEXT_CHUNK_SOURCE_ID = Threads.Atomic{Int}(0)
 
@@ -1640,7 +1647,7 @@ function pool_chunk!(
     chunk_coords::CartesianIndex{N},
 )::Nothing where {T, N}
     chunks = array.pool.chunks
-    maxsize = array.pool.budget_kb() * 1024
+    maxsize = chunk_pool_budget_kb(array.pool.is_http) * 1024
     if chunks.maxsize != maxsize
         resize!(chunks; maxsize)
     end

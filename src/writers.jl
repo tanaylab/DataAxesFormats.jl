@@ -455,7 +455,7 @@ function locked_set_vector!(
 
     update_before_set_vector(daf, axis, name)
     if Base.eltype(vector) <: AbstractString && !(vector isa Vector{String})
-        vector = Vector{String}(vector)
+        vector = Formats.strings_vector(vector)
     end
     Formats.format_set_vector!(daf, axis, name, vector; is_packed = resolve_packed(daf; packed))
     # Formats.assert_valid_cache(daf)

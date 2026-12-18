@@ -1481,10 +1481,10 @@ function add_final_value!(
 end
 
 mutable struct VectorState
-    entries_axis_name::Maybe{AbstractString}
+    entries_axis_name::Maybe{String}
     vector_entries::Maybe{AbstractVector{<:AbstractString}}
-    property_name::Maybe{AbstractString}
-    property_axis_name::Maybe{AbstractString}
+    property_name::Maybe{String}
+    property_axis_name::Maybe{String}
     is_complete_property_axis::Bool
     vector_values::Maybe{StorageVector}
     pending_final_values::Maybe{PendingFinalValues{Vector{UInt8}}}
@@ -1567,8 +1567,8 @@ end
 mutable struct MatrixState
     rows_state::Maybe{VectorState}
     columns_state::Maybe{VectorState}
-    property_name::Maybe{AbstractString}
-    property_axis_name::Maybe{AbstractString}
+    property_name::Maybe{String}
+    property_axis_name::Maybe{String}
     matrix_values::Maybe{AbstractMatrix}
     pending_final_values::Maybe{PendingFinalValues{Matrix{UInt8}}}
 end
@@ -2164,14 +2164,14 @@ end
 
 """
     struct Axis <: Query
-        axis_name::Maybe{AbstractString}
+        axis_name::Maybe{String}
     end
 
 A query operator for specifying an axis. This is used extensively in [`VECTOR_QUERY`](@ref) and [`MATRIX_QUERY`](@ref).
 In addition, this is also used to ask for the names of axes (see [`NAMES_QUERY`](@ref)).
 """
 struct Axis <: Query
-    axis_name::Maybe{AbstractString}
+    axis_name::Maybe{String}
 end
 
 function Axis()::Axis
@@ -2189,14 +2189,14 @@ end
 
 """
     struct AsAxis <: QueryOperation
-        axis_name::Maybe{AbstractString}
+        axis_name::Maybe{String}
     end
 
 A query operator for specifying that the values of a property we looked up are the names of entries in some axis. This
 is used extensively in [`VECTOR_AS_AXIS`](@ref).
 """
 struct AsAxis <: QueryOperation
-    axis_name::Maybe{AbstractString}
+    axis_name::Maybe{String}
 end
 
 function AsAxis()::AsAxis
@@ -2254,13 +2254,13 @@ end
 
 """
     struct LookupScalar <: Query
-        property_name::Maybe{AbstractString}
+        property_name::Maybe{String}
     end
 
 Lookup the value of a scalar property (see [`SCALAR_QUERY`](@ref)).
 """
 struct LookupScalar <: Query
-    property_name::Maybe{AbstractString}
+    property_name::Maybe{String}
 end
 
 function LookupScalar()::LookupScalar
@@ -2314,13 +2314,13 @@ end
 
 """
     struct LookupVector <: QueryOperation
-        property_name::Maybe{AbstractString}
+        property_name::Maybe{String}
     end
 
 Lookup the value of a vector property (see [`VECTOR_QUERY`](@ref)).
 """
 struct LookupVector <: QueryOperation
-    property_name::Maybe{AbstractString}
+    property_name::Maybe{String}
 end
 
 function LookupVector()::LookupVector
@@ -2338,14 +2338,14 @@ end
 
 """
     struct LookupMatrix <: QueryOperation
-        property_name::Maybe{AbstractString}
+        property_name::Maybe{String}
     end
 
 Lookup the value of a matrix property, even if we immediately slice just a vector (row or column) or even a single
 scalar entry out of the matrix (see [`SCALAR_QUERY`](@ref), [`VECTOR_LOOKUP`](@ref) and [`MATRIX_QUERY`](@ref)).
 """
 struct LookupMatrix <: QueryOperation
-    property_name::Maybe{AbstractString}
+    property_name::Maybe{String}
 end
 
 function LookupMatrix()::LookupMatrix
@@ -2396,14 +2396,14 @@ end
 
 """
     struct BeginMask <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Start specifying a mask to apply to an axis of the result. Must be accompanied by an [`EndMask`](@ref) (see
 [`VECTOR_MASK`](@ref)).
 """
 struct BeginMask <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, begin_mask::BeginMask)::Nothing
@@ -2412,14 +2412,14 @@ end
 
 """
     struct BeginNegatedMask <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Start specifying a mask to apply to an axis of the result, negating the first mask. Must be accompanied by an
 [`EndMask`](@ref) (see [`VECTOR_MASK`](@ref)).
 """
 struct BeginNegatedMask <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, begin_negated_mask::BeginNegatedMask)::Nothing
@@ -2618,7 +2618,7 @@ end
 
 """
     struct SquareColumnIs <: QueryOperation
-        comparison_value::AbstractString
+        comparison_value::String
     end
 
 Whenever extracting a vector from a square matrix, specify the axis entry that identifies the column to extract. This is
@@ -2632,7 +2632,7 @@ used in any phrase that looks up a vector out of a matrix (see [`VECTOR_QUERY`](
     of the base block).
 """
 struct SquareColumnIs <: QueryOperation
-    comparison_value::AbstractString
+    comparison_value::String
 end
 
 function Base.show(io::IO, columns_is::SquareColumnIs)::Nothing
@@ -2642,7 +2642,7 @@ end
 
 """
     struct SquareRowIs <: QueryOperation
-        comparison_value::AbstractString
+        comparison_value::String
     end
 
 Whenever extracting a vector from a square matrix, specify the axis entry that identifies the row to extract. This is
@@ -2656,7 +2656,7 @@ used in any phrase that looks up a vector out of a matrix (see [`VECTOR_QUERY`](
     block is in the neighborhood of).
 """
 struct SquareRowIs <: QueryOperation
-    comparison_value::AbstractString
+    comparison_value::String
 end
 
 function Base.show(io::IO, square_row_is::SquareRowIs)::Nothing
@@ -2666,13 +2666,13 @@ end
 
 """
     struct AndMask <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Combine a mask with another, using the bitwise AND operator (see [`VECTOR_MASK`](@ref)).
 """
 struct AndMask <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, and_mask::AndMask)::Nothing
@@ -2690,13 +2690,13 @@ end
 
 """
     struct AndNegatedMask <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Combine a mask with another, using the bitwise AND-NOT operator (see [`VECTOR_MASK`](@ref)).
 """
 struct AndNegatedMask <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, and_negated_mask::AndNegatedMask)::Nothing
@@ -2714,13 +2714,13 @@ end
 
 """
     struct OrMask <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Combine a mask with another, using the bitwise OR operator (see [`VECTOR_MASK`](@ref)).
 """
 struct OrMask <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, or_mask::OrMask)::Nothing
@@ -2738,13 +2738,13 @@ end
 
 """
     struct OrNegatedMask <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Combine a mask with another, using the bitwise OR-NOT operator (see [`VECTOR_MASK`](@ref)).
 """
 struct OrNegatedMask <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, or_negated_mask::OrNegatedMask)::Nothing
@@ -2762,13 +2762,13 @@ end
 
 """
     struct XorMask <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Combine a mask with another, using the bitwise XOR operator (see [`VECTOR_MASK`](@ref)).
 """
 struct XorMask <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, xor_mask::XorMask)::Nothing
@@ -2786,13 +2786,13 @@ end
 
 """
     struct XorNegatedMask <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Combine a mask with another, using the bitwise XOR-NOT operator (see [`VECTOR_MASK`](@ref)).
 """
 struct XorNegatedMask <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, xor_negated_mask::XorNegatedMask)::Nothing
@@ -2812,14 +2812,14 @@ const MaskOperation = Union{AndMask, AndNegatedMask, OrMask, OrNegatedMask, XorM
 
 """
     struct GroupBy <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Specify value per vector entry to group vector values by, must be followed by a [`ReductionOperation`](@ref) to reduce
 each group of values to a single value (see [`VECTOR_GROUP`](@ref)).
 """
 struct GroupBy <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, group_by::GroupBy)::Nothing
@@ -2829,14 +2829,14 @@ end
 
 """
     struct GroupColumnsBy <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Specify value per matrix column to group the columns by, must be followed by a [`ReduceToColumn`](@ref) to reduce each
 group of columns to a single column (see [`MATRIX_GROUP`](@ref)).
 """
 struct GroupColumnsBy <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, group_columns_by::GroupColumnsBy)::Nothing
@@ -2846,14 +2846,14 @@ end
 
 """
     struct GroupRowsBy <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Specify value per matrix row to group the rows by, must be followed by a [`ReduceToRow`](@ref) to reduce each group of
 rows to a single row (see [`MATRIX_GROUP`](@ref)).
 """
 struct GroupRowsBy <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, group_rows_by::GroupRowsBy)::Nothing
@@ -2899,14 +2899,14 @@ end
 
 """
     struct CountBy <: QueryOperation
-        property_name::AbstractString
+        property_name::String
     end
 
 Specify a second property for each vector entry, to compute a matrix of counts of the entries with each combination of
 values (see [`MATRIX_COUNT`](@ref).
 """
 struct CountBy <: QueryOperation
-    property_name::AbstractString
+    property_name::String
 end
 
 function Base.show(io::IO, count_by::CountBy)::Nothing
@@ -3562,13 +3562,12 @@ function fill_lookup_vector_values(
 )::Nothing
     add_final_values!(vector_state, if_not)
 
-    named_matrix_values, is_flipped = get_lookup_matrix(
-        query_state,
-        vector_state.property_axis_name,
-        columns_axis_name,
-        lookup_matrix.property_name,
-        if_missing,
-    )
+    rows_axis_name = vector_state.property_axis_name
+    @assert rows_axis_name !== nothing
+    property_name = lookup_matrix.property_name
+    @assert property_name !== nothing
+    named_matrix_values, is_flipped =
+        get_lookup_matrix(query_state, rows_axis_name, columns_axis_name, property_name, if_missing)
     # Looking up a column of the flipped matrix is looking up a row of the stored one.
     is_column = is_column != is_flipped
 
@@ -3727,7 +3726,9 @@ function add_final_values!(vector_state::VectorState, if_not::IfNot)::Nothing
         vector_state.is_complete_property_axis = false
     else
         if pending_final_values === nothing
-            pending_final_values = PendingFinalValues(length(vector_state.vector_values))
+            vector_values = vector_state.vector_values
+            @assert vector_values !== nothing
+            pending_final_values = PendingFinalValues(vector_length(vector_values))
             vector_state.pending_final_values = pending_final_values
         end
         add_final_value!(pending_final_values, mask, if_not.final_value)
@@ -4231,8 +4232,12 @@ function reduce_grouped_vector(
     end
 
     @assert query_state.daf !== nothing
-    vector_values = base_state.vector_values
-    @assert vector_values !== nothing
+    stored_vector_values = base_state.vector_values
+    @assert stored_vector_values !== nothing
+    # Each group reads a view of the values, so a lazy vector is read once here, rather than once per group.
+    vector_values = (@barrier begin
+        plain_array(stored_vector_values)
+    end)::AbstractVector
 
     unique_group_values = group_values(query_state, group_state)
 
@@ -4293,8 +4298,12 @@ function reduce_matrix_to_column(
     vector_state.property_axis_name = nothing
 
     if query_state.what_for == :compute
-        if eltype(matrix_state.matrix_values) <: AbstractString &&
-           !supports_strings(reduce_to_column.reduction_operation)
+        matrix_values = matrix_state.matrix_values
+        @assert matrix_values !== nothing
+        has_values = (@barrier begin
+            length(matrix_values) > 0
+        end)::Bool
+        if eltype(matrix_values) <: AbstractString && !supports_strings(reduce_to_column.reduction_operation)
             error_at_state(
                 query_state,
                 """
@@ -4302,9 +4311,7 @@ function reduce_matrix_to_column(
                 for the reduction operation: $(typeof(reduce_to_column.reduction_operation))
                 """,
             )
-        elseif length(matrix_state.matrix_values) > 0
-            matrix_values = matrix_state.matrix_values
-            @assert matrix_values !== nothing
+        elseif has_values
             vector_state.vector_values = compute_reduction(reduce_to_column.reduction_operation, matrix_values, Columns)
         elseif length(vector_state.vector_values) == 0
             result_type =
@@ -5491,13 +5498,12 @@ function fill_lookup_matrix_values(
 )::Nothing
     add_final_values!(query_state, matrix_state, if_not)
 
-    named_matrix_values, is_flipped = get_lookup_matrix(
-        query_state,
-        matrix_state.property_axis_name,
-        columns_axis_name,
-        lookup_matrix.property_name,
-        if_missing,
-    )
+    rows_axis_name = matrix_state.property_axis_name
+    @assert rows_axis_name !== nothing
+    property_name = lookup_matrix.property_name
+    @assert property_name !== nothing
+    named_matrix_values, is_flipped =
+        get_lookup_matrix(query_state, rows_axis_name, columns_axis_name, property_name, if_missing)
     # Looking up a column of the flipped matrix is looking up a row of the stored one.
     is_column = is_column != is_flipped
 
@@ -5648,13 +5654,13 @@ function as_booleans(vector::Union{AbstractVector{Bool}, BitVector})::Union{Abst
 end
 
 function as_booleans(vector::AbstractVector{<:AbstractString})::Union{AbstractVector{Bool}, BitVector}
-    return .!isempty.(vector)
+    return .!isempty.(plain_array(vector))
 end
 
 function as_booleans(vector::AbstractVector{<:Real})::Union{AbstractVector{Bool}, BitVector}
     # Not `vector .!= 0`: in Julia 1.12, broadcasting into a `BitVector` over `OneTo{UInt64}` axes with fewer than 64
     # entries indexes out of bounds (e.g. a read-only sparse vector with `UInt64` indices).
-    return map(!iszero, vector)
+    return map(!iszero, plain_array(vector))
 end
 
 function as_booleans(matrix::Union{AbstractMatrix{Bool}, BitMatrix})::Union{AbstractMatrix{Bool}, BitMatrix}  # NOT COMPILED
@@ -5662,7 +5668,7 @@ function as_booleans(matrix::Union{AbstractMatrix{Bool}, BitMatrix})::Union{Abst
 end
 
 function as_booleans(matrix::AbstractMatrix{<:AbstractString})::Union{AbstractMatrix{Bool}, BitMatrix}
-    return .!isempty.(matrix)
+    return .!isempty.(plain_array(matrix))
 end
 
 function as_booleans(matrix::AbstractMatrix{<:Real})::Union{AbstractMatrix{Bool}, BitMatrix}  # NOT COMPILED

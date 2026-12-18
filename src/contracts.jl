@@ -439,7 +439,7 @@ mutable struct Tracker
     expectation::ContractExpectation
     type::Maybe{Type{<:StorageScalarBase}}
     accessed::Bool
-    main_axis::Maybe{AbstractString}
+    main_axis::Maybe{String}
 end
 
 """

@@ -384,7 +384,7 @@ function axis_vector(
         end
 
         result = Formats.get_axis_vector_through_cache(daf, axis)
-        @debug (
+        @debug (  # NOJET
             "axis_vector daf: $(brief(daf)) axis: $(axis) default: $(brief(default)) " *
             "$(result_prefix)result: $(brief(result))"
         ) _group = :daf_gets
