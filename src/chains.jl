@@ -814,7 +814,7 @@ Base.@nospecializeinfer function Formats.format_set_vector!(
     @assert Formats.has_data_write_lock(chain)
     ensure_axes_in_leaf!(chain, axis)
     # The leaf's method writes the vector, so it specializes on its type.
-    Formats.format_set_vector!(chain.daf, axis, name, vector; is_packed)  # NOFLOSS
+    Core.invokelatest(Formats.format_set_vector!, chain.daf, axis, name, vector; is_packed)::Nothing  # NOFLOSS
     return nothing
 end
 
@@ -1007,7 +1007,15 @@ Base.@nospecializeinfer function Formats.format_set_matrix!(
     @assert Formats.has_data_write_lock(chain)
     ensure_axes_in_leaf!(chain, rows_axis, columns_axis)
     # The leaf's method writes the matrix, so it specializes on its type.
-    Formats.format_set_matrix!(chain.daf, rows_axis, columns_axis, name, matrix; is_packed)  # NOFLOSS
+    Core.invokelatest(  # NOFLOSS
+        Formats.format_set_matrix!,
+        chain.daf,
+        rows_axis,
+        columns_axis,
+        name,
+        matrix;
+        is_packed,
+    )::Nothing
     return nothing
 end
 
@@ -1092,7 +1100,15 @@ Base.@nospecializeinfer function Formats.format_relayout_matrix!(
     @assert Formats.has_data_write_lock(chain)
     ensure_axes_in_leaf!(chain, rows_axis, columns_axis)
     # The leaf's method writes the relayout of the matrix, so it specializes on its type.
-    return Formats.format_relayout_matrix!(chain.daf, rows_axis, columns_axis, name, matrix; is_packed)  # NOFLOSS
+    return Core.invokelatest(  # NOFLOSS
+        Formats.format_relayout_matrix!,
+        chain.daf,
+        rows_axis,
+        columns_axis,
+        name,
+        matrix;
+        is_packed,
+    )::StorageMatrix
 end
 
 function Formats.format_delete_matrix!(

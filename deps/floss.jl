@@ -1282,21 +1282,55 @@ end
 # callee's method counts if it takes as many arguments as the call passes, and its parameter there takes every type of
 # the argument, and isn't `@nospecialize`. Plain constructors (see `is_plain_constructor`) don't count. Not seen: an
 # argument passed as a keyword, splatted, broadcast, captured by a closure, or copied to a local variable.
-function specialized_passed_arguments(modules::Set{Module}, paths::Set{String})::Vector{Tuple{String, Int, String}}
+#
+# The second list is the barriers among these calls which are called once per call of the method, but not through
+# `Core.invokelatest`. A `NOFLOSS` doesn't skip them. A call counts as once per call unless it is in a loop, in a
+# closure, or in a method which calls itself, directly or through one other function of the package. Reading a field
+# (`getproperty`) isn't a barrier.
+function specialized_passed_arguments(
+    modules::Set{Module},
+    paths::Set{String},
+)::Tuple{Vector{Tuple{String, Int, String}}, Vector{Tuple{String, Int, String}}}
     found = Set{Tuple{String, Int, String}}()
+    plain_barriers = Set{Tuple{String, Int, String}}()
     package_methods_per_callee = IdDict{Any, Vector{Method}}()
-    foreach_package_method(modules, paths) do method, path
-        if method.nospecialize != 0 && !startswith(String(method.name), "@")
-            collect_specialized_passed_arguments!(found, package_methods_per_callee, method, path, paths)
+    # The body of a method with keyword arguments is named `#...`, as a closure is, but it runs once per call.
+    keyword_body_types = Base.IdSet{Any}()
+    foreach_package_method(modules, paths) do method, _
+        signature = Base.unwrap_unionall(method.sig)
+        if signature isa DataType &&
+           signature.parameters[1] <: Function &&
+           signature.parameters[1] !== typeof(Core.kwcall) &&
+           !isempty(Base.kwarg_decl(method))
+            body_function = Base.bodyfunction(method)
+            if body_function !== nothing
+                push!(keyword_body_types, typeof(body_function))
+            end
         end
         return nothing
     end
-    return sort!(collect(found))
+    foreach_package_method(modules, paths) do method, path
+        if method.nospecialize != 0 && !startswith(String(method.name), "@")
+            collect_specialized_passed_arguments!(
+                found,
+                plain_barriers,
+                package_methods_per_callee,
+                keyword_body_types,
+                method,
+                path,
+                paths,
+            )
+        end
+        return nothing
+    end
+    return (sort!(collect(found)), sort!(collect(plain_barriers)))
 end
 
 function collect_specialized_passed_arguments!(
     found::Set{Tuple{String, Int, String}},
+    plain_barriers::Set{Tuple{String, Int, String}},
     package_methods_per_callee::IdDict{Any, Vector{Method}},
+    keyword_body_types::Base.IdSet{Any},
     method::Method,
     path::String,
     paths::Set{String},
@@ -1343,10 +1377,98 @@ function collect_specialized_passed_arguments!(
                 line_number = statement_line(code, method, position, method.line)
                 problem = "@nospecialize argument is specialized by $(nameof(callee)): $(argument_names[argument.id])"
                 push!(found, (path, line_number, problem))
+                if callee !== getproperty &&
+                   !is_through_invokelatest(code, statement, callee_position) &&
+                   is_once_per_call(method, code, position, paths, package_methods_per_callee, keyword_body_types)
+                    problem = "Barrier is a plain call, not through Core.invokelatest: $(nameof(callee))"
+                    push!(plain_barriers, (path, line_number, problem))
+                end
             end
         end
     end
     return nothing
+end
+
+# Whether a call `statement` calls the callee at the `callee_position` (from `call_parts`) through `invokelatest`.
+function is_through_invokelatest(code::Core.CodeInfo, statement::Expr, callee_position::Integer)::Bool
+    return any(1:(callee_position - 1)) do position
+        return resolved_callee(code, statement.args[position]) in (Core.invokelatest, Base.invokelatest)
+    end
+end
+
+# Whether the statement at a `position` of a `method`'s `code` runs once per call of the method: it isn't in a loop or
+# in a closure, and the method doesn't call itself, directly or through one other function of the package. A method
+# whose function type is one of the `keyword_body_types` is the body of a method with keyword arguments, not a closure.
+function is_once_per_call(
+    method::Method,
+    code::Core.CodeInfo,
+    position::Integer,
+    paths::Set{String},
+    package_methods_per_callee::IdDict{Any, Vector{Method}},
+    keyword_body_types::Base.IdSet{Any},
+)::Bool
+    is_closure =
+        startswith(String(method.name), "#") && !(Base.unwrap_unionall(method.sig).parameters[1] in keyword_body_types)
+    if is_closure || is_in_loop(code, position)
+        return false
+    end
+    for callee in called_functions(code)
+        if is_function_of(callee, method)
+            return false
+        end
+        package_methods = get!(package_methods_per_callee, callee) do
+            return package_methods_of(callee, paths)
+        end
+        for callee_method in package_methods
+            if any(called_function -> is_function_of(called_function, method), called_functions(callee_method))
+                return false
+            end
+        end
+    end
+    return true
+end
+
+# Whether the statement at a `position` of the `code` is in a loop: a later statement jumps back to it, or before it.
+function is_in_loop(code::Core.CodeInfo, position::Integer)::Bool
+    for later_position in (position + 1):length(code.code)
+        later_statement = code.code[later_position]
+        target = if later_statement isa Core.GotoNode
+            later_statement.label
+        elseif later_statement isa Core.GotoIfNot
+            later_statement.dest
+        else
+            nothing
+        end
+        if target !== nothing && target <= position
+            return true
+        end
+    end
+    return false
+end
+
+# The functions and data types (constructors) which the `code` (or a `method`'s code) calls.
+function called_functions(code::Core.CodeInfo)::Vector{Any}
+    callees = Any[]
+    for statement in code.code
+        statement = unassigned_expression(statement)
+        if statement isa Expr && statement.head == :call && !is_call_of(statement, :_apply_iterate)
+            callee_position, _, _ = call_parts(code, statement)
+            callee = resolved_callee(code, statement.args[callee_position])
+            if is_checked_callee(callee)
+                push!(callees, callee)
+            end
+        end
+    end
+    return callees
+end
+
+function called_functions(method::Method)::Vector{Any}
+    return called_functions(Base.uncompressed_ir(method))
+end
+
+# Whether a `callee` is the function of a `method`. A method defined in another module than its function's still is.
+function is_function_of(callee::Any, method::Method)::Bool
+    return callee isa Function && Base.unwrap_unionall(method.sig).parameters[1] === typeof(callee)
 end
 
 # The type of a parameter of a method's `signature`: the upper bound of a type variable, or the parameter with the
@@ -2043,8 +2165,8 @@ end
 # `handles_count` does, is the method for these types, and isn't reported.
 Base.@nospecializeinfer function passed_on(@nospecialize(values::AbstractVector))::Int
     handles_count(values)
-    first_value(values)  # PASSED values
-    return values_count(values)  # PASSED values
+    first_value(values)  # PASSED values PLAIN first_value
+    return values_count(values)  # PASSED values PLAIN values_count
 end
 
 function first_value(values::AbstractVector{T})::T where {T}
@@ -2058,13 +2180,79 @@ end
 # A `@nospecialize` argument passed on as is to a method which specializes on it. A method which doesn't specialize on
 # it, a plain constructor, a function of another package, and a value computed from the argument aren't reported.
 Base.@nospecializeinfer function passes_handle(@nospecialize(handle::Handle), count::Int)::Int
-    specialized_handle(handle)  # PASSED handle
-    keyword_handle(handle; scale = count)  # PASSED handle
+    specialized_handle(handle)  # PASSED handle PLAIN specialized_handle
+    keyword_handle(handle; scale = count)  # PASSED handle PLAIN keyword_handle
     unspecialized_handle(handle)
     HandleHolder(handle)
     identity(handle)
     specialized_handle(identity(handle))
     return count
+end
+
+# A barrier called once per call goes through `Core.invokelatest`. A barrier called in a loop, or by a method which
+# calls itself, directly or through one other function, is a plain call.
+Base.@nospecializeinfer function passes_through_invokelatest(@nospecialize(handle::Handle))::Int
+    return Core.invokelatest(specialized_handle, handle)::Int  # PASSED handle
+end
+
+Base.@nospecializeinfer function passes_in_loop(@nospecialize(handle::Handle), count::Int)::Int
+    total = 0
+    for _ in 1:count
+        total += specialized_handle(handle)  # PASSED handle
+    end
+    return total
+end
+
+Base.@nospecializeinfer function passes_recursively(@nospecialize(handle::Handle), depth::Int)::Int
+    specialized_handle(handle)  # PASSED handle
+    return depth > 0 ? passes_recursively(handle, depth - 1) : depth
+end
+
+Base.@nospecializeinfer function visits_handle(@nospecialize(handle::Handle), depth::Int)::Int
+    specialized_handle(handle)  # PASSED handle
+    return visits_deeper(handle, depth)
+end
+
+Base.@nospecializeinfer function visits_deeper(@nospecialize(handle::Handle), depth::Int)::Int
+    return depth > 0 ? visits_handle(handle, depth - 1) : depth
+end
+
+# A method of a function of another module, which calls itself.
+module Visits
+function visit_handle end
+end
+
+Base.@nospecializeinfer function Visits.visit_handle(@nospecialize(handle::Handle), depth::Int)::Int
+    specialized_handle(handle)  # PASSED handle
+    return depth > 0 ? Visits.visit_handle(handle, depth - 1) : depth
+end
+
+# Reading a field through the package's own `getproperty` specializes on purpose, and isn't a barrier.
+abstract type Fielded end
+
+struct FieldedValue <: Fielded
+    value::Int
+end
+
+function Base.getproperty(fielded::Fielded, name::Symbol)::Any
+    return getfield(fielded, name)
+end
+
+Base.@nospecializeinfer function reads_field(@nospecialize(fielded::Fielded))::Int
+    return fielded.value  # PASSED fielded
+end
+
+# The body of a method with keyword arguments runs once per call. A closure may run any number of times.
+Base.@nospecializeinfer function passes_with_keyword(@nospecialize(handle::Handle); count::Int = 1)::Int
+    specialized_handle(handle)  # PASSED handle PLAIN specialized_handle
+    return count
+end
+
+function passes_in_closure(handles::Vector{Handle})::Vector{Int}
+    visit = Base.@nospecializeinfer function (@nospecialize(handle::Handle),)
+        return specialized_handle(handle)::Int  # PASSED handle
+    end
+    return map(visit, handles)
 end
 
 # A concrete type with a marked parameter has a single type to compile for.
@@ -2262,18 +2450,27 @@ function self_test()::Nothing
     end
 
     expected_passed = Tuple{Int, String}[]
+    expected_plain = Tuple{Int, String}[]
     for (line_number, line_text) in enumerate(readlines(path))
-        passed_match = match(r"# PASSED (\S+)$", line_text)
+        passed_match = match(r"# PASSED (\S+)(?: PLAIN (\S+))?$", line_text)
         if passed_match !== nothing
             push!(expected_passed, (line_number, passed_match.captures[1]))
+            if passed_match.captures[2] !== nothing
+                push!(expected_plain, (line_number, passed_match.captures[2]))
+            end
         end
     end
+    passed_arguments, plain_barriers = specialized_passed_arguments(Set{Module}([FlossFixtures]), Set{String}([path]))
     found_passed = Tuple{Int, String}[
-        (line_number, String(last(split(problem)))) for
-        (_, line_number, problem) in specialized_passed_arguments(Set{Module}([FlossFixtures]), Set{String}([path]))
+        (line_number, String(last(split(problem)))) for (_, line_number, problem) in passed_arguments
     ]
-    if found_passed != expected_passed || length(expected_passed) != 4
+    if found_passed != expected_passed || length(expected_passed) != 12
         error("floss self-test failed: passed-on arguments: $(found_passed) expected: $(expected_passed)")
+    end
+    found_plain =
+        Tuple{Int, String}[(line_number, String(last(split(problem)))) for (_, line_number, problem) in plain_barriers]
+    if found_plain != expected_plain || length(expected_plain) != 5
+        error("floss self-test failed: plain barriers: $(found_plain) expected: $(expected_plain)")
     end
 
     found_untyped = mktemp() do module_path, io
@@ -2627,7 +2824,13 @@ function floss(root_module::Module)::Nothing
         push!(problems_per_path[path], (line_number, problem))
     end
     # A `@nospecialize` argument stays unspecialized in the package's methods it's passed to (`JULIA_RULES.md` item 20).
-    for (path, line_number, problem) in specialized_passed_arguments(modules, source_paths)
+    # A barrier called once per call goes through `Core.invokelatest`, even when its call has a `NOFLOSS`.
+    passed_arguments, plain_barriers = specialized_passed_arguments(modules, source_paths)
+    for (path, line_number, problem) in passed_arguments
+        push!(problems_per_path[path], (line_number, problem))
+    end
+    unskipped_problems = Set{Tuple{String, Int, String}}(plain_barriers)
+    for (path, line_number, problem) in plain_barriers
         push!(problems_per_path[path], (line_number, problem))
     end
     # The precompile workload calls the lab packages' functions through `Core.invokelatest` (`WORKLOAD_RULES.md`).
@@ -2656,7 +2859,7 @@ function floss(root_module::Module)::Nothing
         end
         unused_no_floss_lines = copy(no_floss_lines)
         for (line_number, problem) in sort!(problems_per_path[path])
-            if line_number in no_floss_lines
+            if line_number in no_floss_lines && !((path, line_number, problem) in unskipped_problems)
                 delete!(unused_no_floss_lines, line_number)
                 skipped += 1
             else
