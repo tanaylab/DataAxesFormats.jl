@@ -90,8 +90,8 @@ to use for these values.
     When reconstructing the original property, specify this value using [`IfNot`](@ref) (e.g.,
     `/ cell : type => color ?? magenta`).
 """
-@logged :daf_ops function reconstruct_axis!(
-    daf::DafWriter;
+@logged :daf_ops Base.@nospecializeinfer function reconstruct_axis!(
+    @nospecialize(daf::DafWriter);
     existing_axis::AbstractString,
     implicit_axis::AbstractString,
     rename_axis::Maybe{AbstractString} = nothing,
@@ -192,8 +192,8 @@ to use for these values.
     return value_of_empties_of_properties
 end
 
-function collect_property_data(
-    daf::DafReader,
+Base.@nospecializeinfer function collect_property_data(
+    @nospecialize(daf::DafReader),
     existing_axis::AbstractString,
     implicit_axis::AbstractString,
     property::AbstractString,
@@ -243,9 +243,9 @@ function collect_property_data(
 end
 
 # The value of the implicit `property` for each of the `unique_values`, as a vector of `T`.
-function vector_value_of_implicit_property(
+Base.@nospecializeinfer function vector_value_of_implicit_property(
     ::Type{T},
-    daf::DafReader,
+    @nospecialize(daf::DafReader),
     property::AbstractString,
     property_values_of_implicits::AbstractDict,
     unique_values::AbstractVector,
@@ -257,8 +257,8 @@ function vector_value_of_implicit_property(
     ]
 end
 
-function value_of_implicit_property(
-    daf::DafReader,
+Base.@nospecializeinfer function value_of_implicit_property(
+    @nospecialize(daf::DafReader),
     property::AbstractString,
     property_values_of_implicits::Dict{AbstractString, <:StorageScalar},
     unique_value::AbstractString,
@@ -434,8 +434,8 @@ An entry of `base_axis` with no `from_axis` reference is skipped, since there is
 `to_axis` reference is therefore not examined at all. An entry of `from_axis` which no entry of `base_axis` refers to
 is given an empty value.
 """
-@logged :daf_ops function connect_axes!(
-    daf::DafWriter;
+@logged :daf_ops Base.@nospecializeinfer function connect_axes!(
+    @nospecialize(daf::DafWriter);
     base_axis::AbstractString,
     from_axis::AbstractString,
     from_property::Maybe{AbstractString} = nothing,

@@ -343,7 +343,19 @@ All the functions for this type are provided based on the functions required for
 """
 abstract type DafWriter <: FormatWriter end
 
-function Base.show(io::IO, format_reader::FormatReader)::Nothing
+# A function is compiled once for all the storage formats of an abstract `Daf` type. A concrete storage format has only
+# itself to compile for.
+function TanayLabUtilities.Types.is_unspecialized_type(type::Type{<:FormatReader})::Bool
+    return isabstracttype(type)
+end
+
+# The `Internal` of a `format`. Code which isn't specialized on the type of the `format` would infer its `.internal` as
+# `Any`, and dispatch every use of it at run time.
+Base.@nospecializeinfer function get_internal(@nospecialize(format::FormatReader))::Internal
+    return format.internal
+end
+
+Base.@nospecializeinfer function Base.show(io::IO, @nospecialize(format_reader::FormatReader))::Nothing
     print(io, brief(format_reader))
     return nothing
 end
@@ -431,7 +443,8 @@ marker (e.g. in memory) returns `true`.
 
 This trusts that we have a write lock on the data set.
 """
-function format_raise_version!(::FormatWriter)::Bool
+Base.@nospecializeinfer function format_raise_version!(::FormatWriter)::Bool
+    @nospecialize
     return true
 end
 
@@ -573,12 +586,13 @@ This trusts we have a write lock on the data set, that the `axis` exists in `for
 exists for the `axis`, and that `filled` is the same buffer that was returned by
 [`format_get_empty_dense_vector!`](@ref).
 """
-function format_filled_empty_dense_vector!(
+Base.@nospecializeinfer function format_filled_empty_dense_vector!(
     ::FormatWriter,
     ::AbstractString,
     ::AbstractString,
     ::AbstractVector{<:StorageReal},
 )::Nothing
+    @nospecialize
     return nothing
 end
 
@@ -617,12 +631,13 @@ function format_get_empty_sparse_vector! end
 Allow the `format` to perform finalization once the empty sparse vector has been `filled` (e.g. flushing metadata,
 patching chunk checksums). The default does nothing.
 """
-function format_filled_empty_sparse_vector!(  # NOT COMPILED
+Base.@nospecializeinfer function format_filled_empty_sparse_vector!(  # NOT COMPILED
     ::FormatWriter,
     ::AbstractString,
     ::AbstractString,
     ::SparseVector{<:StorageReal, <:StorageInteger},
 )::Nothing
+    @nospecialize
     return nothing
 end
 
@@ -655,7 +670,11 @@ append-only format undoes the writes of the property instead.
 
 This trusts we have a write lock on the data set, and that the `axis` exists in `format`.
 """
-function format_delete_failed_vector!(format::FormatWriter, axis::AbstractString, name::AbstractString)::Nothing
+Base.@nospecializeinfer function format_delete_failed_vector!(
+    @nospecialize(format::FormatWriter),
+    axis::AbstractString,
+    name::AbstractString,
+)::Nothing
     if format_has_vector(format, axis, name)
         format_delete_vector!(format, axis, name; for_set = false)
     end
@@ -780,13 +799,14 @@ This trusts we have a write lock on the data set, that the `rows_axis` and `colu
 `name` matrix property exists for them, and that `filled` is the same buffer that was returned by
 [`format_get_empty_dense_matrix!`](@ref).
 """
-function format_filled_empty_dense_matrix!(
+Base.@nospecializeinfer function format_filled_empty_dense_matrix!(
     ::FormatWriter,
     ::AbstractString,
     ::AbstractString,
     ::AbstractString,
     ::AbstractMatrix{<:StorageReal},
 )::Nothing
+    @nospecialize
     return nothing
 end
 
@@ -835,7 +855,7 @@ function format_get_empty_sparse_matrix! end
 Allow the `format` to perform finalization once the `colptr`, `rowval` and `nzval` of the empty sparse matrix have been
 filled (e.g. flushing metadata, patching chunk checksums). The default does nothing.
 """
-function format_filled_empty_sparse_matrix!(  # NOT COMPILED
+Base.@nospecializeinfer function format_filled_empty_sparse_matrix!(  # NOT COMPILED
     ::FormatWriter,
     ::AbstractString,
     ::AbstractString,
@@ -844,13 +864,14 @@ function format_filled_empty_sparse_matrix!(  # NOT COMPILED
     ::AbstractVector{<:StorageInteger},
     ::AbstractVector{<:StorageReal},
 )::Nothing
+    @nospecialize
     return nothing
 end
 
 # The sparse matrix of the filled `colptr`, `rowval` and `nzval` of an empty sparse matrix property, whose rows are the
 # entries of the `rows_axis`.
-function filled_sparse_matrix(
-    format::FormatReader,
+Base.@nospecializeinfer function filled_sparse_matrix(
+    @nospecialize(format::FormatReader),
     rows_axis::AbstractString,
     colptr::AbstractVector{<:StorageInteger},
     rowval::AbstractVector{<:StorageInteger},
@@ -912,8 +933,8 @@ append-only format undoes the writes of the property instead.
 
 This trusts we have a write lock on the data set, and that the `rows_axis` and `columns_axis` exist in `format`.
 """
-function format_delete_failed_matrix!(
-    format::FormatWriter,
+Base.@nospecializeinfer function format_delete_failed_matrix!(
+    @nospecialize(format::FormatWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -977,8 +998,8 @@ Allow a `format` to amit additional description header lines.
 
 This trusts that we have a read lock on the data set.
 """
-function format_description_header(
-    format::FormatReader,
+Base.@nospecializeinfer function format_description_header(
+    @nospecialize(format::FormatReader),
     indent::AbstractString,
     lines::Vector{String};
     deep::Bool,  # NOLINT
@@ -1001,7 +1022,7 @@ nested in this one, if any.
 
 This trusts that we have a read lock on the data set.
 """
-function format_description_footer(
+Base.@nospecializeinfer function format_description_footer(
     ::FormatReader,
     ::AbstractString,
     ::AbstractVector{<:AbstractString};
@@ -1009,12 +1030,18 @@ function format_description_footer(
     deep::Bool,  # NOLINT
     tensors::Bool,  # NOLINT
 )::Nothing
+    @nospecialize
     return nothing
 end
 
-function put_in_cache!(format::FormatReader, cache_key::CacheKey, data::CacheData, cache_group::CacheGroup)::Nothing
+Base.@nospecializeinfer function put_in_cache!(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    @nospecialize(data::CacheData),
+    cache_group::CacheGroup,
+)::Nothing
     @assert has_data_read_lock(format)
-    @assert has_write_lock(format.internal.cache_lock)
+    @assert has_write_lock(get_internal(format).cache_lock)
     if data isa AbstractArray
         data = read_only_array(data)
     end
@@ -1022,25 +1049,38 @@ function put_in_cache!(format::FormatReader, cache_key::CacheKey, data::CacheDat
         "put_in_cache! daf: $(brief(format)) cache_key: $(cache_key) data: $(brief(data)) " *
         "cache_group: $(cache_group)"
     )
-    format.internal.cache[cache_key] = CacheEntry(cache_group, data)
+    get_internal(format).cache[cache_key] = CacheEntry(cache_group, data)
     return nothing
 end
 
-function set_in_cache!(format::FormatReader, cache_key::CacheKey, data::CacheData, cache_group::CacheGroup)::Nothing
-    return with_cache_write_lock(format, "for set_in_cache!:", cache_key) do
+Base.@nospecializeinfer function set_in_cache!(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    @nospecialize(data::CacheData),
+    cache_group::CacheGroup,
+)::Nothing
+    begin_cache_write_lock(format, "for set_in_cache!:", cache_key)
+    try
         return put_in_cache!(format, cache_key, data, cache_group)
+    finally
+        end_cache_write_lock(format, "for set_in_cache!:", cache_key)
     end
 end
 
-function format_has_cached_matrix(
-    format::FormatReader,
+Base.@nospecializeinfer function format_has_cached_matrix(
+    @nospecialize(format::FormatReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
 )::Bool
-    return format_has_matrix(format, rows_axis, columns_axis, name) ||
-           with_cache_read_lock(format, "for has_cached_matrix:", rows_axis, columns_axis, name) do
-        return haskey(format.internal.cache, matrix_cache_key(rows_axis, columns_axis, name))
+    if format_has_matrix(format, rows_axis, columns_axis, name)
+        return true
+    end
+    begin_cache_read_lock(format, "for has_cached_matrix:", rows_axis, columns_axis, name)
+    try
+        return haskey(get_internal(format).cache, matrix_cache_key(rows_axis, columns_axis, name))
+    finally
+        end_cache_read_lock(format, "for has_cached_matrix:", rows_axis, columns_axis, name)
     end
 end
 
@@ -1059,8 +1099,8 @@ A wrapper holding no data of its own answers with the format the matrix comes fr
 cached beside it. Otherwise the wrapper caches something and then, asking what it wraps whether it has it, answers no -
 and each wrapper of the same data derives it again rather than sharing the one copy.
 """
-function format_matrix_cache_format(
-    format::FormatReader,
+Base.@nospecializeinfer function format_matrix_cache_format(
+    @nospecialize(format::FormatReader),
     ::AbstractString,
     ::AbstractString,
     ::AbstractString,
@@ -1068,12 +1108,20 @@ function format_matrix_cache_format(
     return format
 end
 
-function get_through_cache(getter::Function, format::FormatReader, cache_key::CacheKey, ::Type{T})::T where {T}
+Base.@nospecializeinfer function get_through_cache(
+    @nospecialize(getter::Function),
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    ::Type{T},
+)::T where {T}
     @assert has_data_read_lock(format)
     cached = nothing
     while cached === nothing
-        cache_entry = with_cache_read_lock(format, "for get_from_cache:", cache_key) do
-            return get(format.internal.cache, cache_key, nothing)
+        begin_cache_read_lock(format, "for get_from_cache:", cache_key)
+        cache_entry = try
+            get(get_internal(format).cache, cache_key, nothing)
+        finally
+            end_cache_read_lock(format, "for get_from_cache:", cache_key)
         end
         cached = result_from_cache(cache_entry)
         # If another computation became pending meanwhile, this returns `nothing`, and the loop waits for it.
@@ -1084,9 +1132,9 @@ function get_through_cache(getter::Function, format::FormatReader, cache_key::Ca
     return cached::T
 end
 
-function get_slow_through_cache(
+Base.@nospecializeinfer function get_slow_through_cache(
     getter::Function,
-    format::FormatReader,
+    @nospecialize(format::FormatReader),
     cache_key::CacheKey,
     ::Type{T},
     cache_group::CacheGroup,
@@ -1106,31 +1154,39 @@ end
 # The cached result, or `nothing` if it needs to be computed. A query result is valid only while the versions of its
 # dependencies are the same as when it was computed. The versions are checked without the cache lock, since they may
 # come from other dafs (e.g., the bases of a chain). A stale entry is deleted unless another task replaced it meanwhile.
-function valid_result_from_cache(format::FormatReader, cache_key::CacheKey)::Any
-    cache_entry, dependency_versions = with_cache_read_lock(format, "for get_from_cache:", cache_key) do
-        return (
-            get(format.internal.cache, cache_key, nothing),
-            get(format.internal.dependency_versions_of_cache_keys, cache_key, nothing),
+Base.@nospecializeinfer function valid_result_from_cache(@nospecialize(format::FormatReader), cache_key::CacheKey)::Any
+    begin_cache_read_lock(format, "for get_from_cache:", cache_key)
+    cache_entry, dependency_versions = try
+        (
+            get(get_internal(format).cache, cache_key, nothing),
+            get(get_internal(format).dependency_versions_of_cache_keys, cache_key, nothing),
         )
+    finally
+        end_cache_read_lock(format, "for get_from_cache:", cache_key)
     end
     result = result_from_cache(cache_entry)
     if result !== nothing && dependency_versions !== nothing && !are_current_versions(format, dependency_versions)
-        with_cache_write_lock(format, "for stale:", cache_key) do
-            if get(format.internal.cache, cache_key, nothing) === cache_entry
+        begin_cache_write_lock(format, "for stale:", cache_key)
+        try
+            if get(get_internal(format).cache, cache_key, nothing) === cache_entry
                 increment_version_counter!(format, cache_key)
-                delete!(format.internal.cache, cache_key)
-                delete!(format.internal.dependency_versions_of_cache_keys, cache_key)
+                delete!(get_internal(format).cache, cache_key)
+                delete!(get_internal(format).dependency_versions_of_cache_keys, cache_key)
             end
-            return nothing
+        finally
+            end_cache_write_lock(format, "for stale:", cache_key)
         end
         result = nothing
     end
     return result
 end
 
-function are_current_versions(format::FormatReader, dependency_versions::AbstractDict{CacheKey, UInt32})::Bool
+Base.@nospecializeinfer function are_current_versions(
+    @nospecialize(format::FormatReader),
+    dependency_versions::AbstractDict{CacheKey, UInt32},
+)::Bool
     for (dependency_key, dependency_version) in dependency_versions
-        if format_get_version_counter(format, dependency_key) != dependency_version
+        if format_get_version_counter(format, dependency_key)::UInt32 != dependency_version
             return false
         end
     end
@@ -1168,9 +1224,15 @@ function wait_for_pending_result(pending_result::PendingResult)::Nothing
     return nothing
 end
 
-function write_through_cache(getter::Function, format::FormatReader, cache_key::CacheKey, ::Type{T})::Maybe{T} where {T}
-    return with_cache_write_lock(format, "for get_through_cache:", cache_key) do  # NOJET
-        cache_entry = get(format.internal.cache, cache_key, nothing)
+Base.@nospecializeinfer function write_through_cache(
+    @nospecialize(getter::Function),
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    ::Type{T},
+)::Maybe{T} where {T}
+    begin_cache_write_lock(format, "for get_through_cache:", cache_key)
+    try
+        cache_entry = get(get_internal(format).cache, cache_key, nothing)
         if cache_entry !== nothing
             if cache_entry.data isa PendingResult  # UNTESTED
                 return nothing  # UNTESTED
@@ -1178,39 +1240,46 @@ function write_through_cache(getter::Function, format::FormatReader, cache_key::
                 return cache_entry.data::T  # UNTESTED
             end
         else
-            result, cache_group = getter()
+            result, cache_group = getter()::Tuple{T, Maybe{CacheGroup}}
             if cache_group !== nothing
                 put_in_cache!(format, cache_key, result, cache_group)
             end
             return result::T
         end
-    end::Maybe{T}
+    finally
+        end_cache_write_lock(format, "for get_through_cache:", cache_key)
+    end
 end
 
-function write_slow_through_cache(
-    getter::Function,
-    format::FormatReader,
+Base.@nospecializeinfer function write_slow_through_cache(
+    @nospecialize(getter::Function),
+    @nospecialize(format::FormatReader),
     cache_key::CacheKey,
     ::Type{T},
     cache_group::CacheGroup,
 )::Maybe{T} where {T}
-    cached = with_cache_write_lock(format, "for get_through_cache:", cache_key) do
-        existing_entry = get(format.internal.cache, cache_key, nothing)
+    begin_cache_write_lock(format, "for get_through_cache:", cache_key)
+    cached = try
+        existing_entry = get(get_internal(format).cache, cache_key, nothing)
         if existing_entry !== nothing
             if existing_entry.data isa PendingResult  # UNTESTED
-                return nothing  # UNTESTED
+                nothing  # UNTESTED
             else
-                return existing_entry.data::T  # UNTESTED
+                existing_entry.data::T  # UNTESTED
             end
         else
             pending_entry = CacheEntry(cache_group, PendingResult())
-            format.internal.cache[cache_key] = pending_entry
-            lock(format.internal.pending_condition) do
-                format.internal.pending_count[1] += 1
-                return nothing
+            get_internal(format).cache[cache_key] = pending_entry
+            lock(get_internal(format).pending_condition)
+            try
+                get_internal(format).pending_count[1] += 1
+            finally
+                unlock(get_internal(format).pending_condition)
             end
-            return pending_entry
+            pending_entry
         end
+    finally
+        end_cache_write_lock(format, "for get_through_cache:", cache_key)
     end
     if cached isa CacheEntry
         return fill_pending_cache_entry!(getter, format, cache_key, cached)::T
@@ -1220,46 +1289,57 @@ end
 
 # Compute the data of the pending `cache_entry` of the `cache_key` using the `getter`, store it in the entry, and return
 # it. If the `getter` fails, the entry is deleted. Either way, any tasks waiting for the entry are released.
-function fill_pending_cache_entry!(
-    getter::Function,
-    format::FormatReader,
+Base.@nospecializeinfer function fill_pending_cache_entry!(
+    @nospecialize(getter::Function),
+    @nospecialize(format::FormatReader),
     cache_key::CacheKey,
     cache_entry::CacheEntry,
 )::Any
     pending_result = cache_entry.data
     @assert pending_result isa PendingResult
     try
-        result, dependency_keys = getter()
+        result, dependency_keys = getter()::Tuple{Any, Set{CacheKey}}
         # The versions may come from other dafs (e.g., the bases of a chain), so they are collected before taking the
         # cache lock.
-        dependency_versions = Dict{CacheKey, UInt32}(
-            dependency_key => format_get_version_counter(format, dependency_key) for dependency_key in dependency_keys
-        )
-        with_cache_write_lock(format, "for slow:", cache_key) do
+        dependency_versions = Dict{CacheKey, UInt32}()
+        for dependency_key in dependency_keys
+            dependency_versions[dependency_key] = format_get_version_counter(format, dependency_key)
+        end
+        begin_cache_write_lock(format, "for slow:", cache_key)
+        try
             for dependency_key in keys(dependency_versions)
                 put_cached_dependency_key!(format, cache_key, dependency_key)
             end
-            format.internal.dependency_versions_of_cache_keys[cache_key] = dependency_versions
+            get_internal(format).dependency_versions_of_cache_keys[cache_key] = dependency_versions
             cache_entry.data = result
-            lock(format.internal.pending_condition) do
-                format.internal.pending_count[1] -= 1
-                if format.internal.pending_count[1] == 0
-                    notify(format.internal.pending_condition)
+            lock(get_internal(format).pending_condition)
+            try
+                get_internal(format).pending_count[1] -= 1
+                if get_internal(format).pending_count[1] == 0
+                    notify(get_internal(format).pending_condition)
                 end
+            finally
+                unlock(get_internal(format).pending_condition)
             end
-            return nothing
+        finally
+            end_cache_write_lock(format, "for slow:", cache_key)
         end
         return result
     catch
-        with_cache_write_lock(format, "for slow error:", cache_key) do
-            delete!(format.internal.cache, cache_key)
-            lock(format.internal.pending_condition) do
-                format.internal.pending_count[1] -= 1
-                if format.internal.pending_count[1] == 0
-                    notify(format.internal.pending_condition)
+        begin_cache_write_lock(format, "for slow error:", cache_key)
+        try
+            delete!(get_internal(format).cache, cache_key)
+            lock(get_internal(format).pending_condition)
+            try
+                get_internal(format).pending_count[1] -= 1
+                if get_internal(format).pending_count[1] == 0
+                    notify(get_internal(format).pending_condition)
                 end
+            finally
+                unlock(get_internal(format).pending_condition)
             end
-            return nothing
+        finally
+            end_cache_write_lock(format, "for slow error:", cache_key)
         end
         rethrow()
     finally
@@ -1268,26 +1348,29 @@ function fill_pending_cache_entry!(
     end
 end
 
-function get_scalars_set_through_cache(format::FormatReader)::Set{String}
+Base.@nospecializeinfer function get_scalars_set_through_cache(@nospecialize(format::FormatReader))::Set{String}
     return get_through_cache(format, scalars_set_cache_key(), Set{String}) do
         return (format_scalars_set(format)::Set{String}, MemoryData)
     end
 end
 
-function get_axes_set_through_cache(format::FormatReader)::Set{String}
+Base.@nospecializeinfer function get_axes_set_through_cache(@nospecialize(format::FormatReader))::Set{String}
     return get_through_cache(format, axes_set_cache_key(), Set{String}) do
         return (format_axes_set(format)::Set{String}, MemoryData)
     end
 end
 
-function get_vectors_set_through_cache(format::FormatReader, axis::AbstractString)::Set{String}
+Base.@nospecializeinfer function get_vectors_set_through_cache(
+    @nospecialize(format::FormatReader),
+    axis::AbstractString,
+)::Set{String}
     return get_through_cache(format, vectors_set_cache_key(axis), Set{String}) do
         return (format_vectors_set(format, axis)::Set{String}, MemoryData)
     end
 end
 
-function get_matrices_set_through_cache(
-    format::FormatReader,
+Base.@nospecializeinfer function get_matrices_set_through_cache(
+    @nospecialize(format::FormatReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
 )::Set{String}
@@ -1297,8 +1380,8 @@ function get_matrices_set_through_cache(
 end
 
 # The names of the matrices stored in either layout.
-function get_relayout_matrices_set_through_cache(
-    format::FormatReader,
+Base.@nospecializeinfer function get_relayout_matrices_set_through_cache(
+    @nospecialize(format::FormatReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
 )::Set{String}
@@ -1309,13 +1392,19 @@ function get_relayout_matrices_set_through_cache(
     end
 end
 
-function get_scalar_through_cache(format::FormatReader, name::AbstractString)::StorageScalar
+Base.@nospecializeinfer function get_scalar_through_cache(
+    @nospecialize(format::FormatReader),
+    name::AbstractString,
+)::StorageScalar
     return get_through_cache(format, scalar_cache_key(name), StorageScalar) do
         return format_get_scalar(format, name)
     end
 end
 
-function get_axis_vector_through_cache(format::FormatReader, axis::AbstractString)::AbstractVector{<:AbstractString}
+Base.@nospecializeinfer function get_axis_vector_through_cache(
+    @nospecialize(format::FormatReader),
+    axis::AbstractString,
+)::AbstractVector{<:AbstractString}
     return get_through_cache(format, axis_vector_cache_key(axis), AbstractVector{<:AbstractString}) do
         vector, cache_group = format_axis_vector(format, axis)
         strings = strings_vector(vector)
@@ -1391,8 +1480,8 @@ function smallest_unsigned_type(max_value::Integer)::Type{<:Unsigned}
     return UInt64
 end
 
-function get_axis_dict_through_cache(
-    format::FormatReader,
+Base.@nospecializeinfer function get_axis_dict_through_cache(
+    @nospecialize(format::FormatReader),
     axis::AbstractString,
 )::AbstractDict{<:AbstractString, <:Integer}
     return get_through_cache(format, axis_dict_cache_key(axis), AbstractDict{<:AbstractString, <:Integer}) do
@@ -1402,8 +1491,8 @@ function get_axis_dict_through_cache(
 end
 
 # Cache the `entries` of an `axis` and their `dict`, which `names_dict` built from them.
-function cache_axis!(
-    format::FormatReader,
+Base.@nospecializeinfer function cache_axis!(
+    @nospecialize(format::FormatReader),
     axis::AbstractString,
     entries::AbstractVector{String},
     dict::AbstractDict{<:AbstractString, <:Integer},
@@ -1414,14 +1503,24 @@ function cache_axis!(
 end
 
 # The cached dictionary of the `axis`, or `nothing` if it isn't cached. This never builds it.
-function cached_axis_dict(format::FormatReader, axis::AbstractString)::Maybe{AbstractDict{<:AbstractString, <:Integer}}
-    cache_entry = with_cache_read_lock(format, "for cached_axis_dict:", axis) do
-        return get(format.internal.cache, axis_dict_cache_key(axis), nothing)
+Base.@nospecializeinfer function cached_axis_dict(
+    @nospecialize(format::FormatReader),
+    axis::AbstractString,
+)::Maybe{AbstractDict{<:AbstractString, <:Integer}}
+    begin_cache_read_lock(format, "for cached_axis_dict:", axis)
+    cache_entry = try
+        get(get_internal(format).cache, axis_dict_cache_key(axis), nothing)
+    finally
+        end_cache_read_lock(format, "for cached_axis_dict:", axis)
     end
     return result_from_cache(cache_entry)::Maybe{AbstractDict{<:AbstractString, <:Integer}}
 end
 
-function get_vector_through_cache(format::FormatReader, axis::AbstractString, name::AbstractString)::NamedArray
+Base.@nospecializeinfer function get_vector_through_cache(
+    @nospecialize(format::FormatReader),
+    axis::AbstractString,
+    name::AbstractString,
+)::NamedArray
     cache_key = vector_cache_key(axis, name)
     return get_through_cache(format, cache_key, NamedArray) do
         vector, cache_group = format_get_vector(format, axis, name)
@@ -1430,8 +1529,8 @@ function get_vector_through_cache(format::FormatReader, axis::AbstractString, na
     end
 end
 
-function get_matrix_through_cache(
-    format::FormatReader,
+Base.@nospecializeinfer function get_matrix_through_cache(
+    @nospecialize(format::FormatReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1444,8 +1543,8 @@ function get_matrix_through_cache(
     end
 end
 
-function get_relayout_matrix_through_cache(
-    format::FormatReader,
+Base.@nospecializeinfer function get_relayout_matrix_through_cache(
+    @nospecialize(format::FormatReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1461,10 +1560,10 @@ function get_relayout_matrix_through_cache(
     end
 end
 
-function cache_scalar!(
-    format::FormatReader,
+Base.@nospecializeinfer function cache_scalar!(
+    @nospecialize(format::FormatReader),
     name::AbstractString,
-    value::StorageScalar,
+    @nospecialize(value::StorageScalar),
     cache_group::Maybe{CacheGroup},
 )::Nothing
     if cache_group !== nothing
@@ -1473,11 +1572,11 @@ function cache_scalar!(
     return nothing
 end
 
-function cache_vector!(
-    format::FormatReader,
+Base.@nospecializeinfer function cache_vector!(
+    @nospecialize(format::FormatReader),
     axis::AbstractString,
     name::AbstractString,
-    vector::NamedVector,
+    @nospecialize(vector::NamedVector),
     cache_group::Maybe{CacheGroup},
 )::Nothing
     if cache_group !== nothing
@@ -1486,12 +1585,12 @@ function cache_vector!(
     return nothing
 end
 
-function cache_matrix!(
-    format::FormatReader,
+Base.@nospecializeinfer function cache_matrix!(
+    @nospecialize(format::FormatReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::NamedMatrix,
+    @nospecialize(matrix::NamedMatrix),
     cache_group::Maybe{CacheGroup},
 )::Nothing
     if cache_group !== nothing
@@ -1500,7 +1599,11 @@ function cache_matrix!(
     return nothing
 end
 
-function as_named_vector(format::FormatReader, axis::AbstractString, vector::NamedVector)::NamedArray
+Base.@nospecializeinfer function as_named_vector(
+    @nospecialize(format::FormatReader),
+    axis::AbstractString,
+    vector::NamedVector,
+)::NamedArray
     @assert Int(length(vector)) == format_axis_length(format, axis)
     if dimnames(vector) != axis
         vector = NamedArray(vector.array, vector.dicts, (axis,))
@@ -1508,7 +1611,11 @@ function as_named_vector(format::FormatReader, axis::AbstractString, vector::Nam
     return vector
 end
 
-function as_named_vector(format::FormatReader, axis::AbstractString, vector::AbstractVector)::NamedArray
+Base.@nospecializeinfer function as_named_vector(
+    @nospecialize(format::FormatReader),
+    axis::AbstractString,
+    vector::AbstractVector,
+)::NamedArray
     return named_vector(vector, get_axis_dict_through_cache(format, axis), axis)
 end
 
@@ -1523,8 +1630,8 @@ function named_vector(
     return NamedArray(vector, (axis_dict,), (axis,))
 end
 
-function as_named_matrix(
-    ::FormatReader,
+Base.@nospecializeinfer function as_named_matrix(
+    @nospecialize(format::FormatReader),  # NOLINT
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     matrix::NamedMatrix,
@@ -1535,8 +1642,8 @@ function as_named_matrix(
     return matrix
 end
 
-function as_named_matrix(
-    format::FormatReader,
+Base.@nospecializeinfer function as_named_matrix(
+    @nospecialize(format::FormatReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     matrix::AbstractMatrix,
@@ -1569,11 +1676,15 @@ function assembled_sparse_vector(size::Integer, nzind::AbstractVector, nzval::Ab
     return SparseVector(size, nzind, nzval)
 end
 
-function put_cached_dependency_key!(format::FormatReader, cache_key::CacheKey, dependency_key::CacheKey)::Nothing
+Base.@nospecializeinfer function put_cached_dependency_key!(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    dependency_key::CacheKey,
+)::Nothing
     @assert has_data_read_lock(format)
-    @assert has_write_lock(format.internal.cache_lock)
+    @assert has_write_lock(get_internal(format).cache_lock)
     @assert dependency_key != cache_key
-    keys_set = get!(format.internal.dependents_of_cache_keys, dependency_key) do
+    keys_set = get!(get_internal(format).dependents_of_cache_keys, dependency_key) do
         return Set{CacheKey}()
     end
     size_before = length(keys_set)
@@ -1591,7 +1702,7 @@ end
 # Whether a storage array read from a format is lazy: it reads its data from storage on demand. A lazy array must be
 # told when its property is modified, so it won't mix old cached data with the new storage. Each lazy array type adds
 # methods to this, to `invalidate_lazy_array!` and to `purge_lazy_array!`.
-function is_lazy_array(::AbstractArray)::Bool
+Base.@nospecializeinfer function is_lazy_array(@nospecialize(array::AbstractArray))::Bool  # NOLINT
     return false
 end
 
@@ -1603,24 +1714,29 @@ function purge_lazy_array! end
 
 # Remember a lazy storage array read for a cache key, so `invalidate_cached!` of that key invalidates it, even after
 # `empty_cache!` dropped it from the cache. Must be called under the cache write lock.
-function register_lazy_array!(format::FormatReader, cache_key::CacheKey, array::AbstractArray)::Nothing
-    @assert has_write_lock(format.internal.cache_lock)
+Base.@nospecializeinfer function register_lazy_array!(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    @nospecialize(array::AbstractArray),
+)::Nothing
+    @assert has_write_lock(get_internal(format).cache_lock)
     if is_lazy_array(array)
-        weak_references = get!(Vector{WeakRef}, format.internal.lazy_arrays_of_cache_keys, cache_key)
+        weak_references = get!(Vector{WeakRef}, get_internal(format).lazy_arrays_of_cache_keys, cache_key)
         filter!(weak_reference -> weak_reference.value !== nothing, weak_references)
         push!(weak_references, WeakRef(array))
     end
     return nothing
 end
 
-function invalidate_cached!(format::FormatReader, cache_key::CacheKey)::Nothing
+Base.@nospecializeinfer function invalidate_cached!(@nospecialize(format::FormatReader), cache_key::CacheKey)::Nothing
     @debug "invalidate_cached! daf: $(brief(format)) cache_key: $(cache_key)"
     @debug "- delete cache_key: $(cache_key)"
-    with_cache_write_lock(format, "for invalidate key:", cache_key) do
+    begin_cache_write_lock(format, "for invalidate key:", cache_key)
+    try
         increment_version_counter!(format, cache_key)
-        delete!(format.internal.cache, cache_key)
+        delete!(get_internal(format).cache, cache_key)
 
-        weak_references = pop!(format.internal.lazy_arrays_of_cache_keys, cache_key, nothing)
+        weak_references = pop!(get_internal(format).lazy_arrays_of_cache_keys, cache_key, nothing)
         if weak_references !== nothing
             for weak_reference in weak_references
                 lazy_array = weak_reference.value
@@ -1630,16 +1746,18 @@ function invalidate_cached!(format::FormatReader, cache_key::CacheKey)::Nothing
             end
         end
 
-        dependents_keys = pop!(format.internal.dependents_of_cache_keys, cache_key, nothing)
+        dependents_keys = pop!(get_internal(format).dependents_of_cache_keys, cache_key, nothing)
         if dependents_keys !== nothing
             for dependent_key in dependents_keys
                 @debug "- delete dependent_key: $(dependent_key)"
                 increment_version_counter!(format, dependent_key)
-                delete!(format.internal.cache, dependent_key)
-                delete!(format.internal.dependency_versions_of_cache_keys, dependent_key)
+                delete!(get_internal(format).cache, dependent_key)
+                delete!(get_internal(format).dependency_versions_of_cache_keys, dependent_key)
             end
         end
-        return delete!(format.internal.dependency_versions_of_cache_keys, cache_key)
+        delete!(get_internal(format).dependency_versions_of_cache_keys, cache_key)
+    finally
+        end_cache_write_lock(format, "for invalidate key:", cache_key)
     end
 
     return nothing
@@ -1660,42 +1778,72 @@ function parse_mode(mode::AbstractString)::Tuple{Bool, Bool, Bool}
 end
 
 # The description of locking the `part` ("data" or "cache") of the `format` for `what`, computed only when it is needed.
-function lazy_lock_what(format::FormatReader, part::AbstractString, what::Tuple)::Function
+# The closure captures the name rather than the `format`, so it has the same type for all storage formats.
+Base.@nospecializeinfer function lazy_lock_what(
+    @nospecialize(format::FormatReader),
+    part::AbstractString,
+    what::Tuple,
+)::Function
+    name = format.name
     if isempty(what)
-        return () -> "$(format.name) $(part)"
+        return () -> "$(name) $(part)"
     else
-        return () -> join([format.name, "$(part) for", what...], " ")
+        return () -> join([name, "$(part) for", what...], " ")
     end
 end
 
-function begin_data_read_lock(format::FormatReader, what::Any...)::Nothing
+Base.@nospecializeinfer function begin_data_read_lock(@nospecialize(format::FormatReader), what::Any...)::Nothing
     is_outermost = !has_data_read_lock(format)
-    lock_read(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+    lock_read(get_internal(format).data_lock; what = lazy_lock_what(format, "data", what))
     if is_outermost
         try
             require_finished_reorder(format)
         catch
-            unlock_read(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+            unlock_read(get_internal(format).data_lock; what = lazy_lock_what(format, "data", what))
             rethrow()
         end
     end
     return nothing
 end
 
-function end_data_read_lock(format::FormatReader, what::Any...)::Nothing
-    unlock_read(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+Base.@nospecializeinfer function end_data_read_lock(@nospecialize(format::FormatReader), what::Any...)::Nothing
+    unlock_read(get_internal(format).data_lock; what = lazy_lock_what(format, "data", what))
     return nothing
 end
 
-function with_cache_read_lock(action::Function, format::FormatReader, what::Any...)::Any
-    return lock_read(action, format.internal.cache_lock; what = lazy_lock_what(format, "cache", what))
+Base.@nospecializeinfer function begin_cache_read_lock(@nospecialize(format::FormatReader), what::Any...)::Nothing
+    lock_read(get_internal(format).cache_lock; what = lazy_lock_what(format, "cache", what))
+    return nothing
 end
 
-function with_cache_write_lock(action::Function, format::FormatReader, what::Any...)::Any
-    return lock_write(action, format.internal.cache_lock; what = lazy_lock_what(format, "cache", what))
+Base.@nospecializeinfer function end_cache_read_lock(@nospecialize(format::FormatReader), what::Any...)::Nothing
+    unlock_read(get_internal(format).cache_lock; what = lazy_lock_what(format, "cache", what))
+    return nothing
 end
 
-function with_data_read_lock(action::Function, format::FormatReader, what::Any...)::Any
+Base.@nospecializeinfer function with_cache_write_lock(
+    action::Function,
+    @nospecialize(format::FormatReader),
+    what::Any...,
+)::Any
+    return lock_write(action, get_internal(format).cache_lock; what = lazy_lock_what(format, "cache", what))
+end
+
+Base.@nospecializeinfer function begin_cache_write_lock(@nospecialize(format::FormatReader), what::Any...)::Nothing
+    lock_write(get_internal(format).cache_lock; what = lazy_lock_what(format, "cache", what))
+    return nothing
+end
+
+Base.@nospecializeinfer function end_cache_write_lock(@nospecialize(format::FormatReader), what::Any...)::Nothing
+    unlock_write(get_internal(format).cache_lock; what = lazy_lock_what(format, "cache", what))
+    return nothing
+end
+
+Base.@nospecializeinfer function with_data_read_lock(
+    action::Function,
+    @nospecialize(format::FormatReader),
+    what::Any...,
+)::Any
     begin_data_read_lock(format, what...)
     try
         return action()
@@ -1704,18 +1852,22 @@ function with_data_read_lock(action::Function, format::FormatReader, what::Any..
     end
 end
 
-function has_data_read_lock(format::FormatReader; read_only::Bool = false)::Bool
-    return has_read_lock(format.internal.data_lock; read_only)
+Base.@nospecializeinfer function has_data_read_lock(@nospecialize(format::FormatReader); read_only::Bool = false)::Bool
+    return has_read_lock(get_internal(format).data_lock; read_only)
 end
 
-function begin_data_write_lock(format::FormatReader, what::Any...; for_reset::Bool = false)::Nothing
+Base.@nospecializeinfer function begin_data_write_lock(
+    @nospecialize(format::FormatReader),
+    what::Any...;
+    for_reset::Bool = false,
+)::Nothing
     is_outermost = !has_data_read_lock(format)
-    lock_write(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+    lock_write(get_internal(format).data_lock; what = lazy_lock_what(format, "data", what))
     if is_outermost && !for_reset
         try
             require_finished_reorder(format)
         catch
-            unlock_write(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+            unlock_write(get_internal(format).data_lock; what = lazy_lock_what(format, "data", what))
             rethrow()
         end
     end
@@ -1724,8 +1876,8 @@ end
 
 # Raise an error if the `format` holds the data of a reorder that didn't finish. The first lock of each data set asks
 # the storage for the marker of such a reorder. Later locks only test the flag, unless it is set, so a reset is noticed.
-function require_finished_reorder(format::FormatReader)::Nothing
-    internal = format.internal
+Base.@nospecializeinfer function require_finished_reorder(@nospecialize(format::FormatReader))::Nothing
+    internal = get_internal(format)
     if !internal.is_reorder_checked[1] || internal.is_reorder_unfinished[1]
         internal.is_reorder_unfinished[1] = format_has_reorder_lock(format)
         internal.is_reorder_checked[1] = true
@@ -1748,7 +1900,8 @@ returns `false`, for formats that can't be reordered. Wrappers lock the data the
 
 This trusts we have a read lock on the data set.
 """
-function format_has_reorder_lock(::FormatReader)::Bool
+Base.@nospecializeinfer function format_has_reorder_lock(::FormatReader)::Bool
+    @nospecialize
     return false
 end
 
@@ -1760,12 +1913,16 @@ needed when calling one of the `get_empty_...!` functions (e.g.,
 [`get_empty_dense_vector!`](@ref DataAxesFormats.Writers.get_empty_dense_vector!)) directly, as these return holding the
 lock.
 """
-function end_data_write_lock(format::FormatReader, what::Any...)::Nothing
-    unlock_write(format.internal.data_lock; what = lazy_lock_what(format, "data", what))
+Base.@nospecializeinfer function end_data_write_lock(@nospecialize(format::FormatReader), what::Any...)::Nothing
+    unlock_write(get_internal(format).data_lock; what = lazy_lock_what(format, "data", what))
     return nothing
 end
 
-function with_data_write_lock(action::Function, format::FormatReader, what::Any...)::Any
+Base.@nospecializeinfer function with_data_write_lock(
+    action::Function,
+    @nospecialize(format::FormatReader),
+    what::Any...,
+)::Any
     begin_data_write_lock(format, what...)
     try
         return action()
@@ -1774,23 +1931,33 @@ function with_data_write_lock(action::Function, format::FormatReader, what::Any.
     end
 end
 
-function has_data_write_lock(format::FormatReader)::Bool
-    return has_write_lock(format.internal.data_lock)
+Base.@nospecializeinfer function has_data_write_lock(@nospecialize(format::FormatReader))::Bool
+    return has_write_lock(get_internal(format).data_lock)
 end
 
 # The version counter of a cache key: how many times it was invalidated. Every write invalidates every key it affects,
 # whether it is cached or not. The counter only ever increases, and `empty_cache!` never resets it. So a value computed
 # from the data of some keys is valid as long as their counters are unchanged.
-function format_get_version_counter(format::FormatReader, cache_key::CacheKey)::UInt32
-    return with_cache_read_lock(format, "for version counter of:", cache_key) do
-        return get(format.internal.version_counters, cache_key, UInt32(0))
+Base.@nospecializeinfer function format_get_version_counter(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+)::UInt32
+    begin_cache_read_lock(format, "for version counter of:", cache_key)
+    try
+        return get(get_internal(format).version_counters, cache_key, UInt32(0))
+    finally
+        end_cache_read_lock(format, "for version counter of:", cache_key)
     end
 end
 
 # Increment the version counter of a cache key. Must be called under the cache write lock.
-function increment_version_counter!(format::FormatReader, cache_key::CacheKey)::Nothing
-    @assert has_write_lock(format.internal.cache_lock)
-    format.internal.version_counters[cache_key] = get(format.internal.version_counters, cache_key, UInt32(0)) + 1
+Base.@nospecializeinfer function increment_version_counter!(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+)::Nothing
+    @assert has_write_lock(get_internal(format).cache_lock)
+    get_internal(format).version_counters[cache_key] =
+        get(get_internal(format).version_counters, cache_key, UInt32(0)) + 1
     return nothing
 end
 
@@ -1801,7 +1968,10 @@ Invalidate all cached data that depends on the content of `axis`: the axis entri
 on the axis, and every matrix where `axis` is one of the two axes. This increments the version counter of each of
 these. Must be called inside a write lock.
 """
-function invalidate_axis_data!(writer::FormatWriter, axis::AbstractString)::Nothing
+Base.@nospecializeinfer function invalidate_axis_data!(
+    @nospecialize(writer::FormatWriter),
+    axis::AbstractString,
+)::Nothing
     @assert has_data_write_lock(writer)
 
     invalidate_cached!(writer, axis_vector_cache_key(axis))
@@ -1858,48 +2028,56 @@ specific [`CacheGroup`](@ref) (e.g., for clearing only `QueryData`), or `keep`, 
     dangling. Currently this affects [`HttpDaf`](@ref DataAxesFormats.HttpFormat.HttpDaf); drop all such references
     before calling `empty_cache!` on one of these backends.
 """
-function empty_cache!(daf::DafReader; clear::Maybe{CacheGroup} = nothing, keep::Maybe{CacheGroup} = nothing)::Nothing
+Base.@nospecializeinfer function empty_cache!(
+    @nospecialize(daf::DafReader);
+    clear::Maybe{CacheGroup} = nothing,
+    keep::Maybe{CacheGroup} = nothing,
+)::Nothing
     @assert clear === nothing || keep === nothing
-    lock(daf.internal.pending_condition) do
-        while daf.internal.pending_count[1] > 0
-            wait(daf.internal.pending_condition)  # FLAKY TESTED
+    lock(get_internal(daf).pending_condition)
+    try
+        while get_internal(daf).pending_count[1] > 0
+            wait(get_internal(daf).pending_condition)  # FLAKY TESTED
         end
+    finally
+        unlock(get_internal(daf).pending_condition)
     end
-    with_cache_write_lock(daf, "empty_cache!") do
+    begin_cache_write_lock(daf, "empty_cache!")
+    try
         @debug "empty_cache! daf: $(brief(daf)) clear: $(clear) keep: $(keep)"
         if clear === nothing && keep === nothing
-            empty!(daf.internal.cache)
-            empty!(daf.internal.dependents_of_cache_keys)
-            empty!(daf.internal.dependency_versions_of_cache_keys)
+            empty!(get_internal(daf).cache)
+            empty!(get_internal(daf).dependents_of_cache_keys)
+            empty!(get_internal(daf).dependency_versions_of_cache_keys)
         else
-            filter!(daf.internal.cache) do key_value
+            filter!(get_internal(daf).cache) do key_value
                 cache_group = key_value[2].cache_group
                 return cache_group == keep || (cache_group != clear && clear !== nothing)
             end
 
-            if isempty(daf.internal.cache)
-                empty!(daf.internal.dependents_of_cache_keys)  # UNTESTED
-                empty!(daf.internal.dependency_versions_of_cache_keys)  # UNTESTED
+            if isempty(get_internal(daf).cache)
+                empty!(get_internal(daf).dependents_of_cache_keys)  # UNTESTED
+                empty!(get_internal(daf).dependency_versions_of_cache_keys)  # UNTESTED
             else
-                for (_, dependents_keys) in daf.internal.dependents_of_cache_keys
+                for (_, dependents_keys) in get_internal(daf).dependents_of_cache_keys
                     filter!(dependents_keys) do dependent_key
-                        return haskey(daf.internal.cache, dependent_key)
+                        return haskey(get_internal(daf).cache, dependent_key)
                     end
                 end
-                filter!(daf.internal.dependents_of_cache_keys) do entry
+                filter!(get_internal(daf).dependents_of_cache_keys) do entry
                     dependents_keys = entry[2]
                     return !isempty(dependents_keys)
                 end
-                filter!(daf.internal.dependency_versions_of_cache_keys) do entry
-                    return haskey(daf.internal.cache, entry[1])
+                filter!(get_internal(daf).dependency_versions_of_cache_keys) do entry
+                    return haskey(get_internal(daf).cache, entry[1])
                 end
             end
         end
 
         # The lazy arrays stay registered, so a later modification still invalidates them.
-        for (cache_key, weak_references) in daf.internal.lazy_arrays_of_cache_keys
+        for (cache_key, weak_references) in get_internal(daf).lazy_arrays_of_cache_keys
             filter!(weak_reference -> weak_reference.value !== nothing, weak_references)
-            if !haskey(daf.internal.cache, cache_key)
+            if !haskey(get_internal(daf).cache, cache_key)
                 for weak_reference in weak_references
                     lazy_array = weak_reference.value
                     if lazy_array !== nothing
@@ -1908,16 +2086,18 @@ function empty_cache!(daf::DafReader; clear::Maybe{CacheGroup} = nothing, keep::
                 end
             end
         end
-        filter!(daf.internal.lazy_arrays_of_cache_keys) do entry
+        filter!(get_internal(daf).lazy_arrays_of_cache_keys) do entry
             weak_references = entry[2]
             return !isempty(weak_references)
         end
+    finally
+        end_cache_write_lock(daf, "empty_cache!")
     end
     return nothing
 end
 
-function assert_valid_cache(format::FormatReader)::Nothing  # NOT COMPILED
-    for cache_key in keys(format.internal.cache)
+Base.@nospecializeinfer function assert_valid_cache(@nospecialize(format::FormatReader))::Nothing  # NOT COMPILED
+    for cache_key in keys(get_internal(format).cache)
         type, key, _ = cache_key
         if type == CachedAxis
             println("$(cache_key) => has_axis?")

@@ -79,10 +79,16 @@ println(get_scalar(cells, "version"))
 2.0
 ```
 """
-function set_scalar!(daf::DafWriter, name::AbstractString, value::StorageScalar; overwrite::Bool = false)::Nothing
+Base.@nospecializeinfer function set_scalar!(
+    @nospecialize(daf::DafWriter),
+    name::AbstractString,
+    value::StorageScalar;
+    overwrite::Bool = false,
+)::Nothing
     @assert value isa AbstractString || isbits(value)
     require_unreserved_scalar(daf, name)
-    return Formats.with_data_write_lock(daf, "set_scalar! of:", name) do
+    Formats.begin_data_write_lock(daf, "set_scalar! of:", name)
+    try
         # Formats.assert_valid_cache(daf)
         @debug "set_scalar! daf: $(brief(daf)) name: $(name) value: $(brief(value)) overwrite: $(overwrite)" _group =
             :daf_sets
@@ -100,6 +106,8 @@ function set_scalar!(daf::DafWriter, name::AbstractString, value::StorageScalar;
 
         # Formats.assert_valid_cache(daf)
         return nothing
+    finally
+        Formats.end_data_write_lock(daf, "set_scalar! of:", name)
     end
 end
 
@@ -126,9 +134,15 @@ true
 false
 ```
 """
-function delete_scalar!(daf::DafWriter, name::AbstractString; must_exist::Bool = true, _for_set = false)::Nothing
+Base.@nospecializeinfer function delete_scalar!(
+    @nospecialize(daf::DafWriter),
+    name::AbstractString;
+    must_exist::Bool = true,
+    _for_set = false,
+)::Nothing
     require_unreserved_scalar(daf, name)
-    return Formats.with_data_write_lock(daf, "delete_scalar! of:", name) do
+    Formats.begin_data_write_lock(daf, "delete_scalar! of:", name)
+    try
         # Formats.assert_valid_cache(daf)
         @debug "delete_scalar! daf: $(brief(daf)) name: $(name) must exist: $(must_exist)" _group = :daf_sets
 
@@ -144,10 +158,12 @@ function delete_scalar!(daf::DafWriter, name::AbstractString; must_exist::Bool =
 
         # Formats.assert_valid_cache(daf)
         return nothing
+    finally
+        Formats.end_data_write_lock(daf, "delete_scalar! of:", name)
     end
 end
 
-function require_no_scalar(daf::DafReader, name::AbstractString)::Nothing
+Base.@nospecializeinfer function require_no_scalar(@nospecialize(daf::DafReader), name::AbstractString)::Nothing
     if Formats.format_has_scalar(daf, name)
         error("existing scalar: $(name)\nin the daf data: $(daf.name)")
     end
@@ -158,8 +174,12 @@ end
 # delete it if the `record` is `nothing`. A repository whose version can be raised to this code's version holds it in
 # `_base_daf_links`. An append-only repository of an earlier version keeps its version, and holds it in the legacy
 # scalar, as that version expects.
-function write_base_daf_links!(daf::DafWriter, record::Maybe{AbstractString})::Nothing
-    return Formats.with_data_write_lock(daf, "write_base_daf_links!") do
+Base.@nospecializeinfer function write_base_daf_links!(
+    @nospecialize(daf::DafWriter),
+    record::Maybe{AbstractString},
+)::Nothing
+    Formats.begin_data_write_lock(daf, "write_base_daf_links!")
+    try
         is_current_version = Formats.format_raise_version!(daf)
         for name in (Formats.BASE_DAF_LINKS_SCALAR, Formats.LEGACY_BASE_DAF_LINKS_SCALAR)
             if Formats.format_has_scalar(daf, name)
@@ -175,6 +195,8 @@ function write_base_daf_links!(daf::DafWriter, record::Maybe{AbstractString})::N
             Formats.cache_scalar!(daf, name, record, cache_group)
         end
         return nothing
+    finally
+        Formats.end_data_write_lock(daf, "write_base_daf_links!")
     end
 end
 
@@ -246,8 +268,8 @@ false
 true
 ```
 """
-function add_axis!(
-    daf::DafWriter,
+Base.@nospecializeinfer function add_axis!(
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     entries::AbstractVector{<:AbstractString};
     overwrite::Bool = false,
@@ -259,7 +281,8 @@ function add_axis!(
     entries_array = canonical_array(entries)
     entries = Formats.strings_vector(issparse(entries_array) ? Vector(entries_array) : entries_array)
 
-    return Formats.with_data_write_lock(daf, "add_axis! of:", axis) do
+    Formats.begin_data_write_lock(daf, "add_axis! of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         @debug "add_axis! daf: $(brief(daf)) axis: $(axis) entries: $(brief(entries))" _group = :daf_sets
 
@@ -276,6 +299,8 @@ function add_axis!(
 
         # Formats.assert_valid_cache(daf)
         return nothing
+    finally
+        Formats.end_data_write_lock(daf, "add_axis! of:", axis)
     end
 end
 
@@ -302,8 +327,13 @@ true
 false
 ```
 """
-function delete_axis!(daf::DafWriter, axis::AbstractString; must_exist::Bool = true)::Nothing
-    return Formats.with_data_write_lock(daf, "delete_axis! of:", axis) do
+Base.@nospecializeinfer function delete_axis!(
+    @nospecialize(daf::DafWriter),
+    axis::AbstractString;
+    must_exist::Bool = true,
+)::Nothing
+    Formats.begin_data_write_lock(daf, "delete_axis! of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         @debug "delete_axis! daf: $(brief(daf)) axis: $(axis) must exist: $(must_exist)" _group = :daf_sets
 
@@ -342,10 +372,16 @@ function delete_axis!(daf::DafWriter, axis::AbstractString; must_exist::Bool = t
         Formats.format_delete_axis!(daf, axis)
         # Formats.assert_valid_cache(daf)
         return nothing
+    finally
+        Formats.end_data_write_lock(daf, "delete_axis! of:", axis)
     end
 end
 
-function require_no_axis(daf::DafReader, axis::AbstractString; for_change::Bool = false)::Nothing
+Base.@nospecializeinfer function require_no_axis(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString;
+    for_change::Bool = false,
+)::Nothing
     if Formats.format_has_axis(daf, axis; for_change)
         error("existing axis: $(axis)\nin the daf data: $(daf.name)")
     end
@@ -392,8 +428,8 @@ true
 true
 ```
 """
-function set_vector!(
-    daf::DafWriter,
+Base.@nospecializeinfer function set_vector!(
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     name::AbstractString,
     vector::Union{StorageScalar, StorageVector};
@@ -402,14 +438,17 @@ function set_vector!(
     packed::Maybe{Bool} = nothing,
 )::Nothing
     @assert Base.eltype(vector) <: AbstractString || isbitstype(Base.eltype(vector))
-    return Formats.with_data_write_lock(daf, "set_vector! of:", name, "of:", axis) do
+    Formats.begin_data_write_lock(daf, "set_vector! of:", name, "of:", axis)
+    try
         return locked_set_vector!(daf, axis, name, vector, eltype; overwrite, packed)
+    finally
+        Formats.end_data_write_lock(daf, "set_vector! of:", name, "of:", axis)
     end
 end
 
 # Set the vector of `set_vector!`, while holding the data write lock of the `daf`.
-function locked_set_vector!(
-    daf::DafWriter,
+Base.@nospecializeinfer function locked_set_vector!(
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     name::AbstractString,
     vector::Union{StorageScalar, StorageVector},
@@ -487,9 +526,9 @@ default), this also verifies the `name` vector does not exist for the `axis`.
 If `packed` is non-`nothing`, it overrides the per-daf `packed` default for this single write. Otherwise the per-daf
 default applies. The flag has no observable effect on backends that do not support packed encoding.
 """
-function empty_dense_vector!(
+Base.@nospecializeinfer function empty_dense_vector!(
     fill::Function,
-    daf::DafWriter,
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     name::AbstractString,
     eltype::Type{<:StorageReal};
@@ -529,8 +568,8 @@ This returns holding the write lock of `daf`. The caller fills the vector and pa
 [`filled_empty_dense_vector!`](@ref). If filling fails, the caller calls [`delete_failed_vector!`](@ref) instead.
 Either way, the caller then releases the lock using [`end_data_write_lock`](@ref).
 """
-function get_empty_dense_vector!(
-    daf::DafWriter,
+Base.@nospecializeinfer function get_empty_dense_vector!(
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     name::AbstractString,
     eltype::Type{T};
@@ -576,8 +615,8 @@ This is normally invoked automatically by [`empty_dense_vector!`](@ref). Use it 
 `get_empty_dense_vector!` / `filled_empty_dense_vector!` pair from code that cannot pass a Julia callback (for example,
 a Python wrapper).
 """
-function filled_empty_dense_vector!(
-    daf::DafWriter,
+Base.@nospecializeinfer function filled_empty_dense_vector!(
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     name::AbstractString,
     filled::AbstractVector{<:StorageReal},
@@ -632,9 +671,9 @@ default applies. The flag has no observable effect on backends that do not suppo
 This first verifies the `axis` exists in `daf` and that the property name isn't `name`. If not `overwrite` (the
 default), this also verifies the `name` vector does not exist for the `axis`.
 """
-function empty_sparse_vector!(
+Base.@nospecializeinfer function empty_sparse_vector!(
     fill::Function,
-    daf::DafWriter,
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     name::AbstractString,
     eltype::Type{<:StorageReal},
@@ -683,8 +722,8 @@ This returns holding the write lock of `daf`. The caller fills the vectors and p
 [`filled_empty_sparse_vector!`](@ref). If filling fails, the caller calls [`delete_failed_vector!`](@ref) instead.
 Either way, the caller then releases the lock using [`end_data_write_lock`](@ref).
 """
-function get_empty_sparse_vector!(
-    daf::DafWriter,
+Base.@nospecializeinfer function get_empty_sparse_vector!(
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     name::AbstractString,
     eltype::Type{T},
@@ -741,8 +780,8 @@ This is normally invoked automatically by [`empty_sparse_vector!`](@ref). Use it
 `get_empty_sparse_vector!` / `filled_empty_sparse_vector!` pair from code that cannot pass a Julia callback (for
 example, a Python wrapper).
 """
-function filled_empty_sparse_vector!(
-    daf::DafWriter,
+Base.@nospecializeinfer function filled_empty_sparse_vector!(
+    @nospecialize(daf::DafWriter),
     axis::AbstractString,
     name::AbstractString,
     nzind::AbstractVector{<:StorageInteger},
@@ -756,7 +795,11 @@ function filled_empty_sparse_vector!(
     return nothing
 end
 
-function update_before_set_vector(daf::DafWriter, axis::AbstractString, name::AbstractString)::Nothing
+Base.@nospecializeinfer function update_before_set_vector(
+    @nospecialize(daf::DafWriter),
+    axis::AbstractString,
+    name::AbstractString,
+)::Nothing
     Formats.invalidate_cached!(daf, Formats.vector_cache_key(axis, name))
     if Formats.format_has_vector(daf, axis, name)
         Formats.format_delete_vector!(daf, axis, name; for_set = true)
@@ -791,8 +834,14 @@ true
 false
 ```
 """
-function delete_vector!(daf::DafWriter, axis::AbstractString, name::AbstractString; must_exist::Bool = true)::Nothing
-    return Formats.with_data_write_lock(daf, "delete_vector! of:", name, "of:", axis) do
+Base.@nospecializeinfer function delete_vector!(
+    @nospecialize(daf::DafWriter),
+    axis::AbstractString,
+    name::AbstractString;
+    must_exist::Bool = true,
+)::Nothing
+    Formats.begin_data_write_lock(daf, "delete_vector! of:", name, "of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         @debug "delete_vector! $daf: $(brief(daf)) axis: $(axis) name: $(name) must exist: $(must_exist)" _group =
             :daf_sets
@@ -812,6 +861,8 @@ function delete_vector!(daf::DafWriter, axis::AbstractString, name::AbstractStri
 
         # Formats.assert_valid_cache(daf)
         return nothing
+    finally
+        Formats.end_data_write_lock(daf, "delete_vector! of:", name, "of:", axis)
     end
 end
 
@@ -822,14 +873,22 @@ Delete the `name` vector property of the `axis` of `daf` after filling it failed
 write lock that [`get_empty_dense_vector!`](@ref) or [`get_empty_sparse_vector!`](@ref) returned with. If the property
 overwrote an old one, the old one is lost too.
 """
-function delete_failed_vector!(daf::DafWriter, axis::AbstractString, name::AbstractString)::Nothing
+Base.@nospecializeinfer function delete_failed_vector!(
+    @nospecialize(daf::DafWriter),
+    axis::AbstractString,
+    name::AbstractString,
+)::Nothing
     Formats.invalidate_cached!(daf, Formats.vector_cache_key(axis, name))
     Formats.invalidate_cached!(daf, Formats.vectors_set_cache_key(axis))
     Formats.format_delete_failed_vector!(daf, axis, name)
     return nothing
 end
 
-function require_no_vector(daf::DafReader, axis::AbstractString, name::AbstractString)::Nothing
+Base.@nospecializeinfer function require_no_vector(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+    name::AbstractString,
+)::Nothing
     if Formats.format_has_vector(daf, axis, name)
         error("existing vector: $(name)\nfor the axis: $(axis)\nin the daf data: $(daf.name)")
     end
@@ -902,8 +961,8 @@ true
 true
 ```
 """
-function set_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function set_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -913,16 +972,19 @@ function set_matrix!(
     relayout::Bool = true,
     packed::Maybe{Bool} = nothing,
 )::Nothing
-    Formats.with_data_write_lock(daf, "set_matrix! of:", name, "of:", rows_axis, "and:", columns_axis) do
-        return locked_set_matrix!(daf, rows_axis, columns_axis, name, matrix, eltype; overwrite, relayout, packed)
+    Formats.begin_data_write_lock(daf, "set_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
+    try
+        locked_set_matrix!(daf, rows_axis, columns_axis, name, matrix, eltype; overwrite, relayout, packed)
+    finally
+        Formats.end_data_write_lock(daf, "set_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
     end
 
     return nothing
 end
 
 # Set the matrix of `set_matrix!`, while holding the data write lock of the `daf`.
-function locked_set_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function locked_set_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -988,8 +1050,8 @@ end
 
 # Set a lazy `matrix` (which reads its data on demand) by copying its columns into an empty matrix, so that it is never
 # read as a whole.
-function set_lazy_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function set_lazy_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1058,9 +1120,9 @@ appropriate size. If not `overwrite` (the default), this also verifies the `name
 If `packed` is non-`nothing`, it overrides the per-daf `packed` default for this single write. Otherwise the per-daf
 default applies. The flag has no observable effect on backends that do not support packed encoding.
 """
-function empty_dense_matrix!(
+Base.@nospecializeinfer function empty_dense_matrix!(
     fill::Function,
-    daf::DafWriter,
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1106,8 +1168,8 @@ This returns holding the write lock of `daf`. The caller fills the matrix and pa
 way, the caller then releases the lock using [`end_data_write_lock`](@ref). Give `filled_empty_dense_matrix!` or
 `delete_failed_matrix!` the same `relayout` as this.
 """
-function get_empty_dense_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function get_empty_dense_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1165,8 +1227,8 @@ This is normally invoked automatically by [`empty_dense_matrix!`](@ref). Use it 
 `get_empty_dense_matrix!` / `filled_empty_dense_matrix!` pair from code that cannot pass a Julia callback (for example,
 a Python wrapper).
 """
-function filled_empty_dense_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function filled_empty_dense_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1244,9 +1306,9 @@ twice, or leaving one unwritten, is an error.
 This first verifies the `rows_axis` and `columns_axis` exist in `daf`. If not `overwrite` (the default), this also
 verifies the `name` matrix does not exist for the `rows_axis` and `columns_axis`.
 """
-function empty_sparse_matrix!(
+Base.@nospecializeinfer function empty_sparse_matrix!(
     fill::Function,
-    daf::DafWriter,
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1317,8 +1379,8 @@ This returns holding the write lock of `daf`. The caller fills the vectors and p
 Either way, the caller then releases the lock using [`end_data_write_lock`](@ref). Give `filled_empty_sparse_matrix!` or
 `delete_failed_matrix!` the same `relayout` as this.
 """
-function get_empty_sparse_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function get_empty_sparse_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1352,8 +1414,8 @@ end
 # Take the write lock and return the parts of an empty sparse matrix for the caller to fill. If `is_streaming`, the
 # caller writes each element of `rowval` and `nzval` once, by `copyto!` of ranges, so a packed format may encode them as
 # they arrive.
-function begin_empty_sparse_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function begin_empty_sparse_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1426,8 +1488,8 @@ This is normally invoked automatically by [`empty_sparse_matrix!`](@ref). Use it
 `get_empty_sparse_matrix!` / `filled_empty_sparse_matrix!` pair from code that cannot pass a Julia callback (for
 example, a Python wrapper).
 """
-function filled_empty_sparse_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function filled_empty_sparse_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1488,15 +1550,16 @@ flipped representation mirrors the source's encoding (so a packed source produce
     would need to explicitly store a separate incoming_weights matrix where each cell's column holds the incoming
     weights).
 """
-function relayout_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function relayout_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString;
     overwrite::Bool = false,
     packed::Maybe{Bool} = nothing,
 )::Nothing
-    Formats.with_data_write_lock(daf, "relayout_matrix! of:", name, "of:", rows_axis, "and:", columns_axis) do
+    Formats.begin_data_write_lock(daf, "relayout_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
+    try
         # Formats.assert_valid_cache(daf)
         @debug (
             "relayout_matrix! daf: $(brief(daf)) rows_axis: $(rows_axis) columns_axis: $(columns_axis) name: $(name) " *
@@ -1527,6 +1590,8 @@ function relayout_matrix!(
 
         @debug "relayout_matrix! }" _group = :daf_sets
         # Formats.assert_valid_cache(daf)
+    finally
+        Formats.end_data_write_lock(daf, "relayout_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
     end
     return nothing
 end
@@ -1536,8 +1601,8 @@ end
 # buffer need not be readable once it is full (a streamed packed matrix is a write-only sink into the file, and is spent
 # by then). If `packed` is `nothing`, the flipped copy mirrors the encoding of the matrix it is of. Square data is only
 # ever stored in one layout, so there is nothing to do when the axes are the same.
-function relayout_stored_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function relayout_stored_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1563,8 +1628,8 @@ function relayout_stored_matrix!(
     return nothing
 end
 
-function update_before_set_matrix(
-    daf::DafWriter,
+Base.@nospecializeinfer function update_before_set_matrix(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1629,8 +1694,8 @@ false
 false
 ```
 """
-function delete_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function delete_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString;
@@ -1638,7 +1703,8 @@ function delete_matrix!(
     relayout::Bool = true,
 )::Nothing
     relayout = relayout && rows_axis != columns_axis
-    Formats.with_data_write_lock(daf, "delete_matrix! of:", name, "of:", rows_axis, "and:", columns_axis) do
+    Formats.begin_data_write_lock(daf, "delete_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
+    try
         # Formats.assert_valid_cache(daf)
         @debug (
             "delete_matrix! daf: $(brief(daf)) rows_axis: $(rows_axis) columns_axis: $(columns_axis) name: $(name) " *
@@ -1657,6 +1723,8 @@ function delete_matrix!(
             update_caches_and_delete_matrix(daf, columns_axis, rows_axis, name)
         end
         # Formats.assert_valid_cache(daf)
+    finally
+        Formats.end_data_write_lock(daf, "delete_matrix! of:", name, "of:", rows_axis, "and:", columns_axis)
     end
     return nothing
 end
@@ -1675,8 +1743,8 @@ Delete the `name` matrix property of the `rows_axis` and `columns_axis` of `daf`
 [`get_empty_dense_matrix!`](@ref) or [`get_empty_sparse_matrix!`](@ref) returned with. If the property overwrote an old
 one, the old one is lost too.
 """
-function delete_failed_matrix!(
-    daf::DafWriter,
+Base.@nospecializeinfer function delete_failed_matrix!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString;
@@ -1689,8 +1757,8 @@ function delete_failed_matrix!(
     return nothing
 end
 
-function delete_failed_matrix_layout!(
-    daf::DafWriter,
+Base.@nospecializeinfer function delete_failed_matrix_layout!(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1702,8 +1770,8 @@ function delete_failed_matrix_layout!(
     return nothing
 end
 
-function update_caches_and_delete_matrix(
-    daf::DafWriter,
+Base.@nospecializeinfer function update_caches_and_delete_matrix(
+    @nospecialize(daf::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1719,8 +1787,8 @@ function update_caches_and_delete_matrix(
     return nothing
 end
 
-function require_no_matrix(
-    daf::DafReader,
+Base.@nospecializeinfer function require_no_matrix(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString;
@@ -1742,7 +1810,11 @@ function require_no_matrix(
     return nothing
 end
 
-function require_not_reserved(daf::DafReader, axis::AbstractString, name::AbstractString)::Nothing
+Base.@nospecializeinfer function require_not_reserved(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+    name::AbstractString,
+)::Nothing
     if name == "name" || name == "index"
         error(chomp("""
             setting the reserved vector: $(name)

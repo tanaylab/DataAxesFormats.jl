@@ -142,10 +142,10 @@ then such properties will be processed according to it. Using `CollectAxis` for 
 
 By default, concatenation will fail rather than `overwrite` existing properties in the target.
 """
-@logged :daf_ops function concatenate!(;
-    destination::DafWriter,
+@logged :daf_ops Base.@nospecializeinfer function concatenate!(;
+    @nospecialize(destination::DafWriter),
     axis::Union{AbstractString, AbstractVector{<:AbstractString}},
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     names::Maybe{AbstractVector{<:AbstractString}} = nothing,
     dataset_axis::Maybe{AbstractString} = "dataset",
     dataset_property::Bool = true,
@@ -324,10 +324,10 @@ By default, concatenation will fail rather than `overwrite` existing properties 
     end
 end
 
-function concatenate_axis(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis(;
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     axes::AbstractVector{<:AbstractString},
     other_axes_set::AbstractSet{<:AbstractString},
     names::AbstractVector{<:AbstractString},
@@ -429,10 +429,10 @@ function concatenate_axis(;
     return nothing
 end
 
-function concatenate_axis_entry_names(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_entry_names(;
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     names::AbstractVector{<:AbstractString},
     prefix::Bool,
     sizes::AbstractVector{<:Integer},
@@ -464,8 +464,8 @@ function concatenate_axis_entry_names(;
     return nothing
 end
 
-function concatenate_axis_dataset_property(
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_dataset_property(
+    @nospecialize(destination::DafWriter),
     axis::AbstractString;
     names::AbstractVector{<:AbstractString},
     dataset_axis::AbstractString,
@@ -493,11 +493,11 @@ function concatenate_axis_dataset_property(
     return nothing
 end
 
-function concatenate_axis_vector(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_vector(;
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
     vector_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     names::AbstractVector{<:AbstractString},
     prefix::Bool,
     empty_value::Maybe{StorageScalar},
@@ -567,11 +567,11 @@ function concatenate_axis_vector(;
     return nothing
 end
 
-function concatenate_axis_string_vectors(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_string_vectors(;
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
     vector_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     names::AbstractVector{<:AbstractString},
     prefix::Bool,
     empty_value::Maybe{StorageScalar},
@@ -618,8 +618,8 @@ function concatenate_axis_string_vectors(;
     return nothing
 end
 
-function concatenate_axis_sparse_vectors(
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_sparse_vectors(
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
     vector_property::AbstractString;
     eltype::Type,
@@ -651,11 +651,11 @@ function concatenate_axis_sparse_vectors(
     return nothing
 end
 
-function concatenate_axis_dense_vectors(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_dense_vectors(;
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
     vector_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     eltype::Type,
     empty_value::Maybe{StorageReal},
     offsets::AbstractVector{<:Integer},
@@ -689,12 +689,12 @@ function concatenate_axis_dense_vectors(;
     return nothing
 end
 
-function concatenate_axis_matrix(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_matrix(;
+    @nospecialize(destination::DafWriter),
     other_axis::AbstractString,
     axis::AbstractString,
     matrix_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     empty_value::Maybe{StorageScalar},
     sparse_if_saves_storage_fraction::AbstractFloat,
     offsets::AbstractVector{<:Integer},
@@ -772,12 +772,12 @@ function concatenate_axis_matrix(;
 end
 
 # Concatenate string matrices into a dense matrix. A source without the matrix gives its columns the `empty_value`.
-function concatenate_axis_string_matrices(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_string_matrices(;
+    @nospecialize(destination::DafWriter),
     other_axis::AbstractString,
     axis::AbstractString,
     matrix_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     empty_value::Maybe{StorageScalar},
     offsets::AbstractVector{<:Integer},
     sizes::AbstractVector{<:Integer},
@@ -809,8 +809,8 @@ function concatenate_axis_string_matrices(;
     return nothing
 end
 
-function concatenate_axis_sparse_matrices(
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_sparse_matrices(
+    @nospecialize(destination::DafWriter),
     other_axis::AbstractString,
     axis::AbstractString,
     matrix_property::AbstractString;
@@ -840,12 +840,12 @@ function concatenate_axis_sparse_matrices(
     return nothing
 end
 
-function concatenate_axis_dense_matrices(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_axis_dense_matrices(;
+    @nospecialize(destination::DafWriter),
     other_axis::AbstractString,
     axis::AbstractString,
     matrix_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     eltype::Type,
     empty_value::Maybe{StorageReal},
     offsets::AbstractVector{<:Integer},
@@ -887,9 +887,9 @@ function concatenate_axis_dense_matrices(;
     return nothing
 end
 
-function concatenate_merge(;
-    destination::DafWriter,
-    sources::AbstractVector{<:DafReader},
+Base.@nospecializeinfer function concatenate_merge(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     dataset_axis::Maybe{AbstractString},
     other_axes_set::AbstractSet{<:AbstractString},
     empty::Maybe{EmptyData},
@@ -988,10 +988,10 @@ function concatenate_merge(;
     return nothing
 end
 
-function concatenate_merge_scalar(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_merge_scalar(;
+    @nospecialize(destination::DafWriter),
     scalar_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     dataset_axis::Maybe{AbstractString},
     empty_value::Maybe{StorageScalar},
     merge_action::MergeAction,
@@ -1038,11 +1038,11 @@ function converted_values(::Type{T}, values::AbstractVector)::Vector{T} where {T
     return T[T(value) for value in values]
 end
 
-function concatenate_merge_vector(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_merge_vector(;
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
     vector_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     dataset_axis::Maybe{AbstractString},
     empty_value::Maybe{StorageScalar},
     merge_action::MergeAction,
@@ -1124,8 +1124,8 @@ function concatenate_merge_vector(;
     end
 end
 
-function concatenate_merge_sparse_vector(
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_merge_sparse_vector(
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
     dataset_axis::AbstractString,
     vector_property::AbstractString;
@@ -1166,12 +1166,12 @@ function concatenate_merge_sparse_vector(
     return nothing
 end
 
-function concatenate_merge_dense_vector(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_merge_dense_vector(;
+    @nospecialize(destination::DafWriter),
     axis::AbstractString,
     dataset_axis::AbstractString,
     vector_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     eltype::Type,
     empty_value::Maybe{StorageScalar},
     vectors::AbstractVector{<:Maybe{<:NamedVector}},
@@ -1208,12 +1208,12 @@ function concatenate_merge_dense_vector(;
     return nothing
 end
 
-function concatenate_merge_matrix(;
-    destination::DafWriter,
+Base.@nospecializeinfer function concatenate_merge_matrix(;
+    @nospecialize(destination::DafWriter),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     matrix_property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     merge_action::MergeAction,
     overwrite::Bool,
 )::Nothing
@@ -1241,12 +1241,12 @@ function concatenate_merge_matrix(;
     end
 end
 
-function require_empty_value_for_vector(;
+Base.@nospecializeinfer function require_empty_value_for_vector(;
     empty_value::Maybe{StorageScalar},
     vector_property::AbstractString,
     axis::AbstractString,
-    source::DafReader,
-    destination::DafWriter,
+    @nospecialize(source::DafReader),
+    @nospecialize(destination::DafWriter),
 )::StorageScalar
     if empty_value === nothing
         error(chomp("""
@@ -1259,13 +1259,13 @@ function require_empty_value_for_vector(;
     return empty_value
 end
 
-function require_empty_value_for_matrix(;
+Base.@nospecializeinfer function require_empty_value_for_matrix(;
     empty_value::Maybe{StorageScalar},
     matrix_property::AbstractString,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
-    source::DafReader,
-    destination::DafWriter,
+    @nospecialize(source::DafReader),
+    @nospecialize(destination::DafWriter),
 )::StorageScalar
     if empty_value === nothing
         error(chomp("""
@@ -1333,10 +1333,10 @@ const UNSIGNED_TYPES = (UInt8, UInt16, UInt32, UInt64)
 
 # The exact common type of the `values` of the property in the `sources`, and of its `empty_value`. The `property` lines
 # describe the property, for the error raised if there is no such type.
-function merged_dtype(;
-    destination::DafWriter,
+Base.@nospecializeinfer function merged_dtype(;
+    @nospecialize(destination::DafWriter),
     property::AbstractString,
-    sources::AbstractVector{<:DafReader},
+    @nospecialize(sources::AbstractVector{<:DafReader}),
     values::AbstractVector,
     empty_value::Maybe{StorageScalar},
 )::Type

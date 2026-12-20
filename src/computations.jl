@@ -23,14 +23,18 @@ using TanayLabUtilities
 import ..Contracts.contract_documentation
 import TanayLabUtilities.Documentation.DefaultValue
 import TanayLabUtilities.Documentation.FunctionMetadata
-import TanayLabUtilities.Documentation.argument_name
 import TanayLabUtilities.Documentation.collect_defaults
 import TanayLabUtilities.Documentation.function_metadata
 import TanayLabUtilities.Documentation.get_metadata
 import Base.Docs
 import TanayLabUtilities.Documentation.set_metadata_of_function
-import TanayLabUtilities.Logger.pass_args
+import TanayLabUtilities.Logger.argument_name
+import TanayLabUtilities.Logger.nospecialize_parameter
+import TanayLabUtilities.Logger.nospecializeinfer_definition
+import TanayLabUtilities.Logger.pass_args_tuple
+import TanayLabUtilities.Logger.pass_kwargs_tuple
 import TanayLabUtilities.Logger.split_wrapped_definition
+import TanayLabUtilities.Logger.unspecialized_definition
 import TanayLabUtilities.Logger.wrapped_definition
 
 function kwargs_overwrite(kwargs)::Bool
@@ -43,7 +47,12 @@ function kwargs_overwrite(kwargs)::Bool
     return false
 end
 
-function args_daf(computation::AbstractString, contract::Contract, args, kwargs)::Tuple{Maybe{AbstractString}, Any}
+Base.@nospecializeinfer function args_daf(
+    computation::AbstractString,
+    contract::Contract,
+    @nospecialize(args::Tuple),
+    kwargs::AbstractVector{<:Pair{Symbol}},
+)::Tuple{Maybe{AbstractString}, Any}
     if contract.name === nothing
         return (computation * ".daf", args[1])
     else
@@ -57,7 +66,12 @@ function args_daf(computation::AbstractString, contract::Contract, args, kwargs)
     end
 end
 
-function patch_args(contract::Contract, daf::Maybe{DafReader}, args, kwargs)::Tuple{Any, Any}
+Base.@nospecializeinfer function patch_args(
+    contract::Contract,
+    @nospecialize(daf::Maybe{DafReader}),
+    @nospecialize(args::Tuple),
+    kwargs::AbstractVector{<:Pair{Symbol}},
+)::Tuple{Tuple, AbstractVector{<:Pair{Symbol}}}
     if daf === nothing
         return args, kwargs
     elseif contract.name === nothing
@@ -70,7 +84,12 @@ end
 
 # Call the computation. Unless it was given the global random generator, it must leave it as it found it. Otherwise its
 # results would depend on what ran before it, and it would change the results of what runs after it.
-function call_computation(name::AbstractString, inner_function, args, kwargs)::Any
+Base.@nospecializeinfer function call_computation(
+    name::AbstractString,
+    @nospecialize(inner_function::Function),
+    @nospecialize(args::Tuple),
+    kwargs::AbstractVector{<:Pair{Symbol}},
+)::Any
     rng_state = global_rng_state()
     result = inner_function(args...; kwargs...)
     @assert global_rng_state() == rng_state || is_given_global_rng(args, kwargs) (
@@ -79,26 +98,32 @@ function call_computation(name::AbstractString, inner_function, args, kwargs)::A
     return result
 end
 
-function is_given_global_rng(args, kwargs)::Bool
+Base.@nospecializeinfer function is_given_global_rng(
+    @nospecialize(args::Tuple),
+    kwargs::AbstractVector{<:Pair{Symbol}},
+)::Bool
     return any(is_global_rng, args) || any(is_global_rng(value) for (_, value) in kwargs)
 end
 
 # Call the `inner_function` of a computation with the `args` and `kwargs`. Verify the `Daf` data of each of its
-# `contracts` before and after the call. Each `Daf` data is given to the inner function wrapped by its contract.
-function computation_call(
+# `contracts` before and after the call. Each `Daf` data is given to the inner function wrapped by its contract. This is
+# compiled once for all the computations and all their argument types.
+Base.@nospecializeinfer function computation_call(
     contracts::Tuple{Vararg{Contract}},
     name::AbstractString,
-    inner_function::Function,
-    args...;
-    kwargs...,
+    @nospecialize(inner_function::Function),
+    @nospecialize(args::Tuple),
+    @nospecialize(named_args::NamedTuple),
 )::Any
     @assert count(contract -> contract.name === nothing, contracts) <= 1 (
         "at most one of the contracts can be an unnamed parameter"
     )
+    kwargs = Pair{Symbol, Any}[key => value for (key, value) in pairs(named_args)]
     overwrite = kwargs_overwrite(kwargs)
-    contract_dafs = map(contracts) do contract
+    contract_dafs = Vector{Any}(undef, length(contracts))
+    for (index, contract) in enumerate(contracts)
         (daf_name, daf) = args_daf(name, contract, args, kwargs)
-        return contractor(name, contract, daf; name = daf_name, overwrite)
+        contract_dafs[index] = contractor(name, contract, daf; name = daf_name, overwrite)
     end
     contract_args, contract_kwargs = args, kwargs
     for (contract, contract_daf) in zip(contracts, contract_dafs)
@@ -196,15 +221,15 @@ function computation_definition(function_module::Module, contract_expressions::A
         Expr(:tuple, (:($metadata.contracts[$index]) for index in eachindex(contracts))...),
         full_name,
         inner_definition[:name],
-        pass_args(get(outer_definition, :args, []); is_named = false)...,
-        pass_args(get(outer_definition, :kwargs, []); is_named = true)...,
+        pass_args_tuple(get(outer_definition, :args, [])),
+        pass_kwargs_tuple(get(outer_definition, :kwargs, [])),
     )
 
     return esc(
         wrapped_definition(
             prefix_statements,
             unspecialized_compute_definition(inner_definition, contracts),
-            ExprTools.combinedef(outer_definition),
+            unspecialized_definition(outer_definition),
         ),
     )
 end
@@ -231,21 +256,7 @@ function unspecialized_compute_definition(inner_definition::Dict{Symbol, Any}, c
     if !isempty(kwargs)
         compute_definition[:kwargs] = kwargs
     end
-    body = compute_definition[:body]
-    if !(body isa Expr && body.head == :block)
-        compute_definition[:body] = Expr(:block, body)  # E.g., the call which `@logged` makes the body.
-    end
-    return Expr(
-        :macrocall,
-        GlobalRef(Base, Symbol("@nospecializeinfer")),
-        nothing,
-        ExprTools.combinedef(compute_definition),
-    )
-end
-
-# A parameter of a function definition, which the function isn't specialized on.
-function nospecialize_parameter(parameter::Any)::Expr
-    return Expr(:macrocall, GlobalRef(Base, Symbol("@nospecialize")), nothing, parameter)
+    return nospecializeinfer_definition(compute_definition)
 end
 
 struct ContractDocumentation <: DocStringExtensions.Abbreviation

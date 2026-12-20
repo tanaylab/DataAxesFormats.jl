@@ -36,8 +36,10 @@ using TanayLabUtilities
 
 import ..Chains.stored_repository_path
 import ..Formats.as_named_vector
-import ..Formats.with_data_read_lock
-import ..Formats.with_data_write_lock
+import ..Formats.begin_data_read_lock
+import ..Formats.begin_data_write_lock
+import ..Formats.end_data_read_lock
+import ..Formats.end_data_write_lock
 import ..Readers.stored_base_daf_links
 import ..Writers.relocated_base_daf_links
 import ..Writers.write_base_daf_links!
@@ -71,9 +73,9 @@ The scalar is fetched using the `name` and the `default`. If `rename` is specifi
 name. If `type` is specified, the data is converted to this type. If the scalar already exists in the target, if
 `overwrite`, it will be replaced; otherwise, if not `insist`, skip the copy; otherwise, fail.
 """
-@logged :daf_ops function copy_scalar!(;
-    destination::DafWriter,
-    source::DafReader,
+@logged :daf_ops Base.@nospecializeinfer function copy_scalar!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     name::AbstractString,
     rename::Maybe{AbstractString} = nothing,
     type::Maybe{Type{<:StorageScalarBase}} = nothing,
@@ -123,9 +125,9 @@ The axis is fetched using the `name` and the `default`. If `rename` is specified
 If the axis already exists in the target, if `overwrite`, it will be replaced (erasing all data for that axis);
 otherwise, if not `insist`, skip the copy; otherwise, fail.
 """
-@logged :daf_ops function copy_axis!(;
-    destination::DafWriter,
-    source::DafReader,
+@logged :daf_ops Base.@nospecializeinfer function copy_axis!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     axis::AbstractString,
     rename::Maybe{AbstractString} = nothing,
     default::Union{Nothing, UndefInitializer} = undef,
@@ -186,9 +188,9 @@ source axis contains entries that do not exist in the target, they are discarded
 If `packed` is non-`nothing`, it decides whether the copy is packed. Otherwise the copy keeps the packing of the
 source's vector. A vector filled from the `default` gets the per-daf `packed` default of the `destination`.
 """
-@logged :daf_ops @documented function copy_vector!(;
-    destination::DafWriter,
-    source::DafReader,
+@logged :daf_ops @documented Base.@nospecializeinfer function copy_vector!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     axis::AbstractString,
     name::AbstractString,
     reaxis::Maybe{AbstractString} = nothing,
@@ -207,9 +209,11 @@ source's vector. A vector filled from the `default` gets the per-daf `packed` de
     packed::Maybe{Bool} = nothing,
     relation::Maybe{AxisRelation} = nothing,
 )::Nothing
-    with_data_write_lock(destination, "copy_vector! of:", name) do
-        with_data_read_lock(source, "copy_vector! of:", name) do
-            return locked_copy_vector!(;
+    begin_data_write_lock(destination, "copy_vector! of:", name)
+    try
+        begin_data_read_lock(source, "copy_vector! of:", name)
+        try
+            locked_copy_vector!(;
                 destination,
                 source,
                 axis,
@@ -227,16 +231,20 @@ source's vector. A vector filled from the `default` gets the per-daf `packed` de
                 explicit_packed = packed,
                 relation,
             )
+        finally
+            end_data_read_lock(source, "copy_vector! of:", name)
         end
+    finally
+        end_data_write_lock(destination, "copy_vector! of:", name)
     end
     return nothing
 end
 
 # Copy the vector of `copy_vector!`, while holding the data write lock of the `destination` and the data read lock of
 # the `source`.
-function locked_copy_vector!(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function locked_copy_vector!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     axis::AbstractString,
     name::AbstractString,
     reaxis::Maybe{AbstractString},
@@ -403,9 +411,9 @@ the source's matrix in that layout, or in the flipped layout if only that one is
     the destination. However, currently we create a temporary dense matrix for this; this is inefficient and should be
     replaced by a more efficient method.
 """
-@logged :daf_ops @documented function copy_matrix!(;
-    destination::DafWriter,
-    source::DafReader,
+@logged :daf_ops @documented Base.@nospecializeinfer function copy_matrix!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -428,9 +436,11 @@ the source's matrix in that layout, or in the flipped layout if only that one is
     rows_relation::Maybe{AxisRelation} = nothing,
     columns_relation::Maybe{AxisRelation} = nothing,
 )::Nothing
-    with_data_write_lock(destination, "copy_matrix! of:", name) do
-        with_data_read_lock(source, "copy_matrix! of:", name) do
-            return locked_copy_matrix!(;
+    begin_data_write_lock(destination, "copy_matrix! of:", name)
+    try
+        begin_data_read_lock(source, "copy_matrix! of:", name)
+        try
+            locked_copy_matrix!(;
                 destination,
                 source,
                 rows_axis,
@@ -452,16 +462,20 @@ the source's matrix in that layout, or in the flipped layout if only that one is
                 rows_relation,
                 columns_relation,
             )
+        finally
+            end_data_read_lock(source, "copy_matrix! of:", name)
         end
+    finally
+        end_data_write_lock(destination, "copy_matrix! of:", name)
     end
     return nothing
 end
 
 # Copy the matrix of `copy_matrix!`, while holding the data write lock of the `destination` and the data read lock of
 # the `source`.
-function locked_copy_matrix!(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function locked_copy_matrix!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -532,7 +546,7 @@ function locked_copy_matrix!(;
     end
 
     if relayout && has_matrix(source, columns_axis, rows_axis, name; relayout = false)
-        copy_matrix!(;  # NOJET
+        copy_matrix!(;
             destination,
             source,
             rows_axis = columns_axis,
@@ -805,9 +819,9 @@ which exist in the destination but do not exist in the source. If a tensor matri
 `overwrite`, it will be replaced; otherwise, if not `insist`, skip the copy; otherwise, fail. The `packed` is passed to
 each [`copy_matrix!`](@ref).
 """
-@logged :daf_ops @documented function copy_tensor!(;
-    destination::DafWriter,
-    source::DafReader,
+@logged :daf_ops @documented Base.@nospecializeinfer function copy_tensor!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     main_axis::AbstractString,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
@@ -830,9 +844,11 @@ each [`copy_matrix!`](@ref).
     rows_relation::Maybe{AxisRelation} = nothing,
     columns_relation::Maybe{AxisRelation} = nothing,
 )::Nothing
-    with_data_write_lock(destination, "copy_tensor! of:", name) do
-        with_data_read_lock(source, "copy_tensor! of:", name) do
-            return locked_copy_tensor!(;
+    begin_data_write_lock(destination, "copy_tensor! of:", name)
+    try
+        begin_data_read_lock(source, "copy_tensor! of:", name)
+        try
+            locked_copy_tensor!(;
                 destination,
                 source,
                 main_axis,
@@ -854,16 +870,20 @@ each [`copy_matrix!`](@ref).
                 rows_relation,
                 columns_relation,
             )
+        finally
+            end_data_read_lock(source, "copy_tensor! of:", name)
         end
+    finally
+        end_data_write_lock(destination, "copy_tensor! of:", name)
     end
     return nothing
 end
 
 # Copy the tensor of `copy_tensor!`, while holding the data write lock of the `destination` and the data read lock of
 # the `source`.
-function locked_copy_tensor!(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function locked_copy_tensor!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     main_axis::AbstractString,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
@@ -994,9 +1014,9 @@ it gives a repository holding all its data.
 If `packed` is non-`nothing`, it decides whether every copied vector and matrix is packed. Otherwise each copy keeps the
 packing of its source property (see [`copy_vector!`](@ref) and [`copy_matrix!`](@ref)).
 """
-@logged :daf_ops function copy_all!(;
-    destination::DafWriter,
-    source::DafReader,
+@logged :daf_ops Base.@nospecializeinfer function copy_all!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     empty::Maybe{EmptyData} = nothing,
     types::Maybe{DataTypes} = nothing,
     overwrite::Bool = false,
@@ -1004,19 +1024,25 @@ packing of its source property (see [`copy_vector!`](@ref) and [`copy_matrix!`](
     relayout::Bool = true,
     packed::Maybe{Bool} = nothing,
 )::Nothing
-    with_data_write_lock(destination, "copy_all!") do
-        with_data_read_lock(source, "copy_all!") do
-            return locked_copy_all!(; destination, source, empty, types, overwrite, insist, relayout, packed)
+    begin_data_write_lock(destination, "copy_all!")
+    try
+        begin_data_read_lock(source, "copy_all!")
+        try
+            locked_copy_all!(; destination, source, empty, types, overwrite, insist, relayout, packed)
+        finally
+            end_data_read_lock(source, "copy_all!")
         end
+    finally
+        end_data_write_lock(destination, "copy_all!")
     end
     return nothing
 end
 
 # Copy the data of `copy_all!`, while holding the data write lock of the `destination` and the data read lock of the
 # `source`.
-function locked_copy_all!(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function locked_copy_all!(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
     overwrite::Bool,
@@ -1071,7 +1097,7 @@ function locked_copy_all!(;
 end
 
 function expand_tensors(;
-    dafs::AbstractVector{DafReader},
+    dafs::Vector{DafReader},
     data::Maybe{AbstractDict},
     tensor_keys::AbstractVector{TensorKey},
     what_for::AbstractString,
@@ -1146,9 +1172,9 @@ function destination_indices(relation::AxisRelation, n_entries::Integer)::Union{
     return relation.destination_index_per_source_entry::Vector{Int}
 end
 
-function verify_axes(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function verify_axes(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     what_for::Maybe{AbstractString},
 )::Dict{String, AxisRelation}
     axis_relations = Dict{String, AxisRelation}()
@@ -1165,10 +1191,10 @@ function verify_axes(;
     return axis_relations
 end
 
-function verify_axis(;
-    destination::DafWriter,
+Base.@nospecializeinfer function verify_axis(;
+    @nospecialize(destination::DafWriter),
     destination_axis::AbstractString,
-    source::DafReader,
+    @nospecialize(source::DafReader),
     source_axis::AbstractString,
     allow_missing::Bool,
     what_for::Maybe{AbstractString},
@@ -1246,7 +1272,10 @@ end
 
 # A stored `source` repository resting on bases is copied as a repository resting on the same bases. Its record of them
 # is carried into the `destination`, rewritten for the `destination`'s directory.
-function copy_base_daf_links(; destination::DafWriter, source::DafReader)::Nothing
+Base.@nospecializeinfer function copy_base_daf_links(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
+)::Nothing
     record = stored_base_daf_links(source)
     if record === nothing
         return nothing
@@ -1270,9 +1299,9 @@ function copy_base_daf_links(; destination::DafWriter, source::DafReader)::Nothi
     return nothing
 end
 
-function copy_scalars(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function copy_scalars(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     types::Maybe{DataTypes},
     overwrite::Bool,
     insist::Bool,
@@ -1286,7 +1315,12 @@ function copy_scalars(;
     end
 end
 
-function copy_axes(; destination::DafWriter, source::DafReader, overwrite::Bool = false, insist::Bool = true)::Nothing
+Base.@nospecializeinfer function copy_axes(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
+    overwrite::Bool = false,
+    insist::Bool = true,
+)::Nothing
     for axis in axes_set(source)
         if !has_axis(destination, axis)
             copy_axis!(; source, destination, axis, overwrite, insist)
@@ -1294,9 +1328,9 @@ function copy_axes(; destination::DafWriter, source::DafReader, overwrite::Bool 
     end
 end
 
-function copy_vectors(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function copy_vectors(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     axis_relations::Dict{String, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
@@ -1332,9 +1366,9 @@ function copy_vectors(;
     end
 end
 
-function copy_matrices(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function copy_matrices(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     axis_relations::Dict{String, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
@@ -1369,9 +1403,9 @@ function copy_matrices(;
     end
 end
 
-function ensure_tensors(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function ensure_tensors(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     axis_relations::Dict{String, AxisRelation},
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
@@ -1406,9 +1440,9 @@ function ensure_tensors(;
     end
 end
 
-function copy_single_matrix(;
-    destination::DafWriter,
-    source::DafReader,
+Base.@nospecializeinfer function copy_single_matrix(;
+    @nospecialize(destination::DafWriter),
+    @nospecialize(source::DafReader),
     empty::Maybe{EmptyData},
     types::Maybe{DataTypes},
     overwrite::Bool,

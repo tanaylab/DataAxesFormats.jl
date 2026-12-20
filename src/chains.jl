@@ -84,7 +84,10 @@ entries must be identical. This isn't typically created manually; instead call [
     While this verifies the axes are consistent at the time of creating the chain, it's no defense against modifying the
     chained data after the fact, creating inconsistent axes. *Don't do that*.
 """
-function chain_reader(dafs::AbstractVector{<:DafReader}; name::Maybe{AbstractString} = nothing)::DafReadOnly
+Base.@nospecializeinfer function chain_reader(
+    @nospecialize(dafs::AbstractVector{<:DafReader});
+    name::Maybe{AbstractString} = nothing,
+)::DafReadOnly
     if isempty(dafs)
         error("empty chain$(name_suffix(name))")
     end
@@ -118,7 +121,10 @@ writer's `packed` default.
     Deletions are only allowed for data that exists only in the final writer. That is, it is impossible to delete from a
     chain something that exists in any of the readers; it is only possible to override it.
 """
-function chain_writer(dafs::AbstractVector{<:DafReader}; name::Maybe{AbstractString} = nothing)::DafWriter
+Base.@nospecializeinfer function chain_writer(
+    @nospecialize(dafs::AbstractVector{<:DafReader});
+    name::Maybe{AbstractString} = nothing,
+)::DafWriter
     if isempty(dafs)
         error("empty chain$(name_suffix(name))")
     end
@@ -150,7 +156,7 @@ function chain_writer(dafs::AbstractVector{<:DafReader}; name::Maybe{AbstractStr
         Internal(; is_frozen = false, packed_default = dafs[end].internal.packed_default),
         internal_dafs,
     )
-    chain = WriteChain(; name, internal = reader.internal, dafs = reader.dafs, daf = dafs[end])
+    chain = WriteChain(; name, internal = Formats.get_internal(reader), dafs = reader.dafs, daf = dafs[end])
     @debug "Daf: $(brief(chain)) chain: $(join(AbstractString[daf.name for daf in dafs], ";"))"
     return chain
 end
@@ -212,9 +218,9 @@ This records the bases in the `new_daf` (see [`set_base_daf_links!`](@ref)), so 
 calling [`complete_daf`](@ref DataAxesFormats.CompleteDaf.complete_daf) in the future. The `absolute` flag is passed
 to it.
 """
-function complete_chain!(;
-    base_daf::Union{DafReader, BaseDaf, AbstractVector{<:Union{BaseDaf, DafReader}}},
-    new_daf::DafWriter,
+Base.@nospecializeinfer function complete_chain!(;
+    @nospecialize(base_daf::Union{DafReader, BaseDaf, AbstractVector{<:Union{BaseDaf, DafReader}}}),
+    @nospecialize(new_daf::DafWriter),
     name::Maybe{AbstractString} = nothing,
     absolute::Bool = false,
 )::DafWriter
@@ -231,7 +237,7 @@ The immediate bases recorded in a stored `daf` repository, which [`complete_daf`
 DataAxesFormats.CompleteDaf.complete_daf) chains it on top of, or `nothing` if it has none. The bases are not opened.
 Only a stored repository has bases: a chain or a view has none of its own.
 """
-function get_base_daf_links(daf::DafReader)::Maybe{Vector{RecordedBase}}
+Base.@nospecializeinfer function get_base_daf_links(@nospecialize(daf::DafReader))::Maybe{Vector{RecordedBase}}
     record = stored_base_daf_links(daf)
     if record === nothing
         return nothing
@@ -258,9 +264,9 @@ By default, the recorded paths are relative to the directory of the `daf`, for t
 repositories is stored under a common root. This allows this root to be renamed or moved somewhere else and still allow
 `complete_daf` to work. If `absolute` is set, then the recorded paths are absolute.
 """
-function set_base_daf_links!(
-    daf::DafWriter,
-    base_daf::Union{Nothing, DafReader, BaseDaf, AbstractVector{<:Union{BaseDaf, DafReader}}};
+Base.@nospecializeinfer function set_base_daf_links!(
+    @nospecialize(daf::DafWriter),
+    @nospecialize(base_daf::Union{Nothing, DafReader, BaseDaf, AbstractVector{<:Union{BaseDaf, DafReader}}});
     absolute::Bool = false,
 )::Nothing
     if base_daf === nothing
@@ -274,9 +280,9 @@ end
 
 # Record the immediate bases of a stored `daf` repository, after verifying they form a valid chain with it, and return
 # them, each with the reader it is reached through.
-function recorded_immediate_bases!(
-    daf::DafWriter,
-    base_daf::Union{DafReader, BaseDaf, AbstractVector{<:Union{BaseDaf, DafReader}}};
+Base.@nospecializeinfer function recorded_immediate_bases!(
+    @nospecialize(daf::DafWriter),
+    @nospecialize(base_daf::Union{DafReader, BaseDaf, AbstractVector{<:Union{BaseDaf, DafReader}}});
     absolute::Bool,
 )::Vector{Pair{RecordedBase, DafReader}}
     path = stored_repository_path(daf)
@@ -289,7 +295,7 @@ function recorded_immediate_bases!(
 end
 
 # The path of a stored repository, which is the only kind that has bases of its own.
-function stored_repository_path(daf::DafReader)::AbstractString
+Base.@nospecializeinfer function stored_repository_path(@nospecialize(daf::DafReader))::AbstractString
     path = daf isa Union{AnyChain, DafView} ? nothing : complete_path(daf)
     if path === nothing
         error(chomp("""
@@ -311,16 +317,16 @@ function immediate_bases(
     )
 end
 
-function immediate_bases(
-    base_daf::Union{DafReader, BaseDaf},
+Base.@nospecializeinfer function immediate_bases(
+    @nospecialize(base_daf::Union{DafReader, BaseDaf}),
     new_directory::AbstractString;
     absolute::Bool,
 )::Vector{Pair{RecordedBase, DafReader}}
     return [immediate_base(base_daf, new_directory; absolute)]
 end
 
-function immediate_base(
-    base_daf::DafReader,
+Base.@nospecializeinfer function immediate_base(
+    @nospecialize(base_daf::DafReader),
     new_directory::AbstractString;
     absolute::Bool,
 )::Pair{RecordedBase, DafReader}
@@ -335,7 +341,9 @@ end
 
 # The same base twice is the same data twice, so it is kept once, at its earliest position: a chain resolves later-wins,
 # and a base must not override what rests on it.
-function unique_bases(bases::AbstractVector{<:Pair{RecordedBase, <:DafReader}})::Vector{Pair{RecordedBase, DafReader}}
+Base.@nospecializeinfer function unique_bases(
+    @nospecialize(bases::AbstractVector{<:Pair{RecordedBase, <:DafReader}}),
+)::Vector{Pair{RecordedBase, DafReader}}
     kept = Pair{RecordedBase, DafReader}[]
     for base in bases
         if !any(kept_base.first == base.first for kept_base in kept)
@@ -348,7 +356,9 @@ end
 # How the immediate bases are described in the stored record. A lone unviewed base is stored as its path rather than as
 # JSON, both because that is what almost every repository has, and because it is what someone looking at the record
 # expects to see. The JSON is written piece by piece, so that each piece has a concrete type.
-function base_specification(bases::AbstractVector{Pair{RecordedBase, DafReader}})::AbstractString
+Base.@nospecializeinfer function base_specification(
+    @nospecialize(bases::AbstractVector{Pair{RecordedBase, DafReader}}),
+)::AbstractString
     if length(bases) == 1 && bases[1].first.axes === nothing && bases[1].first.data === nothing
         return bases[1].first.path
     end
@@ -480,7 +490,11 @@ function view_parameters(json::AbstractVector)::Vector{Pair}
     return pairs
 end
 
-function base_path(base_daf::DafReader, new_directory::AbstractString; absolute::Bool)::AbstractString
+Base.@nospecializeinfer function base_path(
+    @nospecialize(base_daf::DafReader),
+    new_directory::AbstractString;
+    absolute::Bool,
+)::AbstractString
     path = complete_path(base_daf)
     @assert path !== nothing
     if absolute
@@ -496,7 +510,10 @@ end
 # the same repository typically rest on a common ancestor, which is therefore reached through both of them. It is the
 # same data either way, so it is kept at its earliest position: a chain resolves later-wins, and an ancestor must not
 # override what is based on it.
-function flatten_dafs(dafs::AbstractVector, name::AbstractString)::Vector{DafReader}
+Base.@nospecializeinfer function flatten_dafs(
+    @nospecialize(dafs::AbstractVector),
+    name::AbstractString,
+)::Vector{DafReader}
     expanded_dafs = Vector{DafReader}()
     for daf in dafs
         if daf isa DafReadOnlyWrapper
@@ -541,7 +558,10 @@ function flatten_dafs(dafs::AbstractVector, name::AbstractString)::Vector{DafRea
     return flat_dafs
 end
 
-function reader_internal_dafs(dafs::AbstractVector, name::AbstractString)::Vector{DafReader}
+Base.@nospecializeinfer function reader_internal_dafs(
+    @nospecialize(dafs::AbstractVector),
+    name::AbstractString,
+)::Vector{DafReader}
     axes_entries = Dict{String, Tuple{String, AbstractVector{<:AbstractString}}}()
     internal_dafs = Vector{DafReader}()
     for daf in flatten_dafs(dafs, name)
@@ -784,16 +804,17 @@ function ensure_axes_in_leaf!(chain::WriteChain, axes::AbstractString...)::Nothi
     return nothing
 end
 
-function Formats.format_set_vector!(
+Base.@nospecializeinfer function Formats.format_set_vector!(
     chain::WriteChain,
     axis::AbstractString,
     name::AbstractString,
-    vector::Union{StorageScalar, StorageVector};
+    @nospecialize(vector::Union{StorageScalar, StorageVector});
     is_packed::Bool,
 )::Nothing
     @assert Formats.has_data_write_lock(chain)
     ensure_axes_in_leaf!(chain, axis)
-    Formats.format_set_vector!(chain.daf, axis, name, vector; is_packed)
+    # The leaf's method writes the vector, so it specializes on its type.
+    Formats.format_set_vector!(chain.daf, axis, name, vector; is_packed)  # NOFLOSS
     return nothing
 end
 
@@ -975,17 +996,18 @@ function Formats.format_matrix_cache_format(
     return Formats.format_matrix_cache_format(holder, rows_axis, columns_axis, name)
 end
 
-function Formats.format_set_matrix!(
+Base.@nospecializeinfer function Formats.format_set_matrix!(
     chain::WriteChain,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::Union{StorageScalarBase, StorageMatrix};
+    @nospecialize(matrix::Union{StorageScalarBase, StorageMatrix});
     is_packed::Bool,
 )::Nothing
     @assert Formats.has_data_write_lock(chain)
     ensure_axes_in_leaf!(chain, rows_axis, columns_axis)
-    Formats.format_set_matrix!(chain.daf, rows_axis, columns_axis, name, matrix; is_packed)
+    # The leaf's method writes the matrix, so it specializes on its type.
+    Formats.format_set_matrix!(chain.daf, rows_axis, columns_axis, name, matrix; is_packed)  # NOFLOSS
     return nothing
 end
 
@@ -1059,17 +1081,18 @@ function Formats.format_filled_empty_sparse_matrix!(
     return nothing
 end
 
-function Formats.format_relayout_matrix!(
+Base.@nospecializeinfer function Formats.format_relayout_matrix!(
     chain::WriteChain,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::StorageMatrix;
+    @nospecialize(matrix::StorageMatrix);
     is_packed::Bool,
 )::StorageMatrix
     @assert Formats.has_data_write_lock(chain)
     ensure_axes_in_leaf!(chain, rows_axis, columns_axis)
-    return Formats.format_relayout_matrix!(chain.daf, rows_axis, columns_axis, name, matrix; is_packed)
+    # The leaf's method writes the relayout of the matrix, so it specializes on its type.
+    return Formats.format_relayout_matrix!(chain.daf, rows_axis, columns_axis, name, matrix; is_packed)  # NOFLOSS
 end
 
 function Formats.format_delete_matrix!(
@@ -1286,21 +1309,21 @@ function Formats.cached_axis_dict(
     @assert false
 end
 
-function Formats.cache_scalar!(
+Base.@nospecializeinfer function Formats.cache_scalar!(
     chain::WriteChain,
     name::AbstractString,
-    value::StorageScalar,
+    @nospecialize(value::StorageScalar),
     cache_group::Maybe{Formats.CacheGroup},
 )::Nothing
     Formats.cache_scalar!(chain.daf, name, value, cache_group)
     return nothing
 end
 
-function Formats.cache_vector!(
+Base.@nospecializeinfer function Formats.cache_vector!(
     chain::WriteChain,
     axis::AbstractString,
     name::AbstractString,
-    vector::NamedVector,
+    @nospecialize(vector::NamedVector),
     cache_group::Maybe{Formats.CacheGroup},
 )::Nothing
     Formats.cache_vector!(chain.daf, axis, name, vector, cache_group)
@@ -1317,12 +1340,12 @@ function Formats.cache_axis!(
     return nothing
 end
 
-function Formats.cache_matrix!(
+Base.@nospecializeinfer function Formats.cache_matrix!(
     chain::WriteChain,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
-    matrix::NamedMatrix,
+    @nospecialize(matrix::NamedMatrix),
     cache_group::Maybe{Formats.CacheGroup},
 )::Nothing
     Formats.cache_matrix!(chain.daf, rows_axis, columns_axis, name, matrix, cache_group)
@@ -1347,7 +1370,7 @@ function ReadOnly.read_only(daf::ReadOnlyChain; name::Maybe{AbstractString} = no
     if name === nothing
         return daf
     else
-        return ReadOnlyChain(name, daf.internal, daf.dafs)
+        return ReadOnlyChain(name, Formats.get_internal(daf), daf.dafs)
     end
 end
 

@@ -33,7 +33,7 @@ const TYPES = ["T1", "T2"]
 # Write the genes and cells into the `daf`, with their properties. Their sizes don't matter, but their types do: each is
 # stored with the element type, dense or sparse layout, and sparse index type of a real metacells repository, since
 # Julia compiles separately for each of these.
-function write_base_data(daf::DafWriter)::Nothing
+Base.@nospecializeinfer function write_base_data(@nospecialize(daf::DafWriter))::Nothing
     Core.invokelatest(add_axis!, daf, "gene", GENES)
     Core.invokelatest(add_axis!, daf, "cell", CELLS)
     Core.invokelatest(add_axis!, daf, "type", TYPES)
@@ -163,7 +163,7 @@ const STORAGES = Dict{String, Function}(
 # first call compiles it.
 
 # Add an axis to the `daf`, then delete it.
-function add_and_delete_axis(daf::DafWriter)::Nothing
+Base.@nospecializeinfer function add_and_delete_axis(@nospecialize(daf::DafWriter))::Nothing
     Core.invokelatest(add_axis!, daf, "extra", ["X", "Y"])
     Core.invokelatest(delete_axis!, daf, "extra")
     return nothing
@@ -254,7 +254,7 @@ const WRITES = Pair{String, Function}[
 ]
 
 # A view of the whole `daf`. A read of it runs a query on the repository it views, as a user's view does.
-function whole_view(daf::DafReader)::DafReader
+Base.@nospecializeinfer function whole_view(@nospecialize(daf::DafReader))::DafReader
     return Core.invokelatest(viewer, daf; name = "view", axes = [VIEW_ALL_AXES], data = VIEW_ALL_DATA)
 end
 
@@ -343,19 +343,19 @@ const READS = Pair{String, Function}[
 
 # Read a lazy matrix of the `daf`, then clear its cached queries, as a pipeline step does between rounds. This checks
 # the lazy arrays that the cache registered.
-function get_matrix_then_empty_cache(daf::DafReader)::Nothing
+Base.@nospecializeinfer function get_matrix_then_empty_cache(@nospecialize(daf::DafReader))::Nothing
     Core.invokelatest(get_matrix, daf, "row", "column", "values")
     Core.invokelatest(empty_cache!, daf; clear = QueryData)
     return nothing
 end
 
 # The chain that a pipeline step reads from, of the same repositories as the `daf` (a `WriteChain`).
-function read_chain(daf::DafWriter)::DafReader
+Base.@nospecializeinfer function read_chain(@nospecialize(daf::DafWriter))::DafReader
     return Core.invokelatest(complete_daf, Core.invokelatest(complete_path, daf); name = "read")
 end
 
 # A new files repository next to the repositories of the `daf` (a `WriteChain`), as a pipeline step creates its output.
-function new_files(daf::DafWriter, name::AbstractString)::DafWriter
+Base.@nospecializeinfer function new_files(@nospecialize(daf::DafWriter), name::AbstractString)::DafWriter
     path = joinpath(dirname(Core.invokelatest(complete_path, daf)), name)
     return Core.invokelatest(FilesDaf, path, "w"; name)
 end

@@ -165,7 +165,7 @@ function collect_base(;
     @debug "$(indent)  View" _group = :daf_repos
     chain = chain_reader(base_dafs; name = "$(name).chain_$(index)")
     view = viewer(chain; name = "$(name).view_$(index)", axes = base.axes, data = base.data)
-    push!(view.path, String(complete_path(base_dafs[end]))::String)  # NOJET
+    push!(view.path, String(complete_path(base_dafs[end]))::String)
     return DafReader[view]
 end
 

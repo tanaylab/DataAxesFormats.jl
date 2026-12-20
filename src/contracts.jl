@@ -485,10 +485,10 @@ outputs. If [`DAF_ENFORCE_CONTRACTS`](@ref) is not set, this just returns the or
 
     If the `contract` specifies any outputs, the `daf` needs to be a `DafWriter`.
 """
-function contractor(
+Base.@nospecializeinfer function contractor(
     computation::AbstractString,
     contract::Contract,
-    daf::DafReader;
+    @nospecialize(daf::DafReader);
     name::Maybe{AbstractString} = nothing,
     overwrite::Bool = false,
 )::DafReader
@@ -501,7 +501,7 @@ function contractor(
             expand_input_tensors(data, daf)
             return ContractDaf(
                 contract_name,
-                daf.internal,
+                Formats.get_internal(daf),
                 computation,
                 contract.is_relaxed,
                 axes,
@@ -677,7 +677,10 @@ function is_compatible_axis_expectation(
     end
 end
 
-function expand_input_tensors(data::Dict{DataKey, Tracker}, daf::DafReader)::Nothing
+Base.@nospecializeinfer function expand_input_tensors(
+    data::Dict{DataKey, Tracker},
+    @nospecialize(daf::DafReader),
+)::Nothing
     tensors = Vector{Tuple{TensorKey, Tracker}}()
     for (data_key, tracker) in data
         if data_key isa TensorKey && has_axis(daf, data_key[1])
@@ -709,7 +712,8 @@ function verify_input(contract_daf::ContractDaf)::Nothing
         return verify_contract(contract_daf; is_for_output = false)
     end
 end
-function verify_input(::Maybe{DafReader})::Nothing
+Base.@nospecializeinfer function verify_input(::Maybe{DafReader})::Nothing
+    @nospecialize
     return nothing
 end
 
@@ -728,7 +732,8 @@ function verify_output(contract_daf::ContractDaf)::Nothing
         return verify_contract(contract_daf; is_for_output = true)
     end
 end
-function verify_output(::Maybe{DafReader})::Nothing
+Base.@nospecializeinfer function verify_output(::Maybe{DafReader})::Nothing
+    @nospecialize
     return nothing
 end
 
@@ -1223,7 +1228,7 @@ function Formats.format_get_scalar(
     contract_daf::ContractDaf,
     name::AbstractString,
 )::Tuple{StorageScalar, Maybe{Formats.CacheGroup}}
-    return Formats.format_get_scalar(contract_daf.daf, name)
+    return Formats.format_get_scalar(contract_daf.daf, name)::Tuple{StorageScalar, Maybe{Formats.CacheGroup}}
 end
 
 function Formats.format_scalars_set(contract_daf::ContractDaf)::Set{String}
@@ -1907,8 +1912,11 @@ end
 
 function Queries.verify_contract_query(contract_daf::ContractDaf, cache_key::CacheKey)::Nothing
     flame_timed("verify_contract_query") do
-        dependency_versions = Formats.with_cache_read_lock(contract_daf, "for verify_contract_query:", cache_key) do
-            return get(contract_daf.internal.dependency_versions_of_cache_keys, cache_key, nothing)
+        Formats.begin_cache_read_lock(contract_daf, "for verify_contract_query:", cache_key)
+        dependency_versions = try
+            get(contract_daf.internal.dependency_versions_of_cache_keys, cache_key, nothing)
+        finally
+            Formats.end_cache_read_lock(contract_daf, "for verify_contract_query:", cache_key)
         end
         if dependency_versions === nothing
             return nothing

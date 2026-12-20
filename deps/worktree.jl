@@ -6,6 +6,10 @@ COMMIT = length(ARGS) > 1 ? ARGS[2] : "HEAD"
 PACKAGE_DIRECTORY = pwd()
 WORKTREE_DIRECTORY = "$(PACKAGE_DIRECTORY).$(TAG)"
 
+# A worktree holds the whole repository. So a package in a subdirectory of its repository would get a worktree inside
+# the repository's own tree.
+repository_directory = readchomp(`git rev-parse --show-toplevel`)
+@assert realpath(repository_directory) == realpath(PACKAGE_DIRECTORY) "not a repository's root: $(PACKAGE_DIRECTORY)"
 @assert !ispath(WORKTREE_DIRECTORY) "the worktree already exists: $(WORKTREE_DIRECTORY)"
 run(`git worktree add --quiet --detach $(WORKTREE_DIRECTORY) $(COMMIT)`)
 

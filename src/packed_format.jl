@@ -490,11 +490,11 @@ end
 #
 # `daf` is `DafReader` so the helper works equally on read-only wrappers, views, and chains, which all forward
 # `.internal` to the underlying daf. Internal helper for high-level write/copy entry points.
-function resolve_packed(daf::DafReader; packed::Maybe{Bool})::Bool
+Base.@nospecializeinfer function resolve_packed(@nospecialize(daf::DafReader); packed::Maybe{Bool})::Bool
     if packed !== nothing
         return packed
     else
-        return daf.internal.packed_default
+        return Formats.get_internal(daf).packed_default
     end
 end
 
@@ -785,7 +785,7 @@ function Base.getindex(::PackedSparseComponent, ::Int)::Nothing  # NOT COMPILED
     return error("can't read the elements of a streaming packed sparse component")
 end
 
-function Base.setindex!(::PackedSparseComponent, ::Any, ::Int)::Nothing  # UNTESTED
+function Base.setindex!(::PackedSparseComponent, ::Any, ::Int)::Nothing  # NOT COMPILED
     return error("a streaming packed sparse component is written only by copyto! of ranges")
 end
 
@@ -3656,18 +3656,30 @@ end
 
 # Write a raw byte blob at the logical key, replacing any existing entry. Used by code paths that have already
 # assembled the bytes (e.g. JSON descriptors, encoded shard payloads).
-function packed_write_bytes!(daf::PackedDaf, ::AbstractString, ::AbstractVector{UInt8})::Nothing  # NOT COMPILED
+Base.@nospecializeinfer function packed_write_bytes!(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
+    ::AbstractString,
+    ::AbstractVector{UInt8},
+)::Nothing
     return error("packed_write_bytes! not implemented for $(typeof(daf))")
 end
 
 # Write a numeric vector at the logical key as raw little-endian bytes (zero-copy where possible). Used for the flat
 # (unpacked) sparse component path and for the flat dense vector path.
-function packed_write_typed_array!(daf::PackedDaf, ::AbstractString, ::AbstractVector)::Nothing  # NOT COMPILED
+Base.@nospecializeinfer function packed_write_typed_array!(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
+    ::AbstractString,
+    ::AbstractVector,
+)::Nothing
     return error("packed_write_typed_array! not implemented for $(typeof(daf))")
 end
 
 # Write strings at the logical key, one per line. Used for the flat (unpacked) string paths.
-function packed_write_lines!(daf::PackedDaf, ::AbstractString, ::AbstractArray{<:AbstractString})::Nothing  # NOT COMPILED
+Base.@nospecializeinfer function packed_write_lines!(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
+    ::AbstractString,
+    ::AbstractArray{<:AbstractString},
+)::Nothing
     return error("packed_write_lines! not implemented for $(typeof(daf))")
 end
 
@@ -3676,7 +3688,11 @@ end
 # suffix); `descriptor` is the JSON bytes that the corresponding sidecar holds (with or without a trailing newline).
 # `FilesDaf` appends one entry to `metadata.json` via byte surgery; `ZipDaf` is a no-op (the zip's central directory
 # is the index, and we strip any stale `metadata.json` entry on append; see `src/zip_files.jl`).
-function packed_register_metadata!(daf::PackedDaf, ::AbstractString, ::AbstractVector{UInt8})::Nothing  # NOT COMPILED
+Base.@nospecializeinfer function packed_register_metadata!(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
+    ::AbstractString,
+    ::AbstractVector{UInt8},
+)::Nothing
     return error("packed_register_metadata! not implemented for $(typeof(daf))")
 end
 
@@ -3685,8 +3701,8 @@ end
 # sharded-array bytes via [`packed_write_shard!`](@ref)) otherwise. `base_key` is a logical relative key like
 # `"vectors/r/n"` or `"matrices/r/c/n"` (no leading prefix); each backend's `packed_write_*` dispatch resolves it to its
 # physical address.
-function packed_format_write_sparse_component!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_write_sparse_component!(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     suffix::AbstractString,
     data::AbstractVector{T},
@@ -3702,8 +3718,8 @@ end
 
 # Write `data` as a packed shard at the logical `shard_key`. It streams into its file or reserved entry as its chunks
 # are encoded.
-function packed_write_shard!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_write_shard!(
+    @nospecialize(daf::PackedDaf),
     shard_key::AbstractString,
     data::AbstractArray{T, N},
     chunk_shape::NTuple{N, Int},
@@ -3741,8 +3757,8 @@ end
 # sharded-array bytes at `<base_key>.zip`. `base_key` is a logical relative key like `"vectors/r/n"` or
 # `"matrices/r/c/n"`; each backend's `packed_write_*` dispatch resolves it to its physical address. The encoder
 # handles both numeric eltypes (raw little-endian inner chunks) and `<: AbstractString` eltypes (`VLenUTF8V3Codec`).
-function packed_format_write_dense_array!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_write_dense_array!(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     data::AbstractArray{T, N},
     chunk_shape::NTuple{N, Int},
@@ -3757,8 +3773,8 @@ end
 
 # Write a dense string property as the flat `<base_key>.txt` line-per-element entry when `chunk_shape === nothing`, or
 # as a packed shard otherwise, plus its descriptor JSON.
-function packed_format_write_dense_string_array!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_write_dense_string_array!(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     data::AbstractArray{<:AbstractString, N},
     chunk_shape::Maybe{NTuple{N, Int}},
@@ -3776,8 +3792,8 @@ end
 
 # Write the non-empty values of a sparse string property as the flat `<base_key>.nztxt` line-per-value entry when
 # `chunk_shape === nothing`, or as the packed `<base_key>.nzval.zip` shard otherwise.
-function packed_format_write_sparse_string_nzval!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_write_sparse_string_nzval!(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     nzval::AbstractVector{<:AbstractString},
     chunk_shape::Maybe{NTuple{1, Int}},
@@ -3792,8 +3808,8 @@ end
 
 # Read the non-empty values of a sparse string property: the packed `nzval` component if the descriptor has one,
 # otherwise the flat `<base_key>.nztxt` lines.
-function packed_format_read_sparse_string_nzval(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_read_sparse_string_nzval(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     json::AbstractDict,
     n_nonempty::Integer,
@@ -3855,7 +3871,11 @@ end
 # Whether a sparse property stores its `nzval` component. In the v1.1 schema (per-component descriptors) the presence of
 # the `nzval` descriptor is authoritative. In the legacy v1.0 schema (top-level `eltype` / `indtype`) a `Bool` property
 # omits its `nzval` entry when all its values are `true`, so only the entry itself tells.
-function packed_format_has_nzval(daf::PackedDaf, base_key::AbstractString, json::AbstractDict)::Bool
+Base.@nospecializeinfer function packed_format_has_nzval(
+    @nospecialize(daf::PackedDaf),
+    base_key::AbstractString,
+    json::AbstractDict,
+)::Bool
     if haskey(json, "eltype")
         return json["eltype"] != "Bool" || packed_has_entry(daf, "$(base_key).nzval")
     else
@@ -3865,8 +3885,8 @@ end
 
 # Write a string vector property. A mostly-empty vector is stored sparse: `nzind` plus the non-empty values. Otherwise
 # it is stored dense. Each part is packed when `is_packed` and [`chunks_for`](@ref) say so.
-function packed_format_write_string_vector!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_write_string_vector!(
+    @nospecialize(daf::PackedDaf),
     axis::AbstractString,
     name::AbstractString,
     vector::AbstractVector{<:AbstractString};
@@ -3921,8 +3941,8 @@ end
 
 # Write a string matrix property. A mostly-empty matrix is stored sparse: `colptr`, `rowval` and the non-empty values.
 # Otherwise it is stored dense. Each part is packed when `is_packed` and [`chunks_for`](@ref) say so.
-function packed_format_write_string_matrix!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_write_string_matrix!(
+    @nospecialize(daf::PackedDaf),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -3998,8 +4018,8 @@ end
 # shard / flat blobs (`nzind`, optionally `nzval`). The `nzval` blob is omitted whenever `eltype == Bool` and all
 # nonzeros are `true`, as the v1.1 reader synthesizes the values in that one case. `is_packed` selects flat
 # (`chunk_shape == nothing`) versus packed (`chunk_shape !== nothing`) per-component layout via [`chunks_for`](@ref).
-function packed_format_write_sparse_numeric_vector!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_write_sparse_numeric_vector!(
+    @nospecialize(daf::PackedDaf),
     axis::AbstractString,
     name::AbstractString,
     vector::AbstractVector;
@@ -4033,8 +4053,8 @@ end
 # Reserve a writable mmap-backed `Vector{T}` of length `n_elements` for the entry at the logical key, zero-initialised.
 # `FilesDaf` creates the underlying file (filled with zeros), then mmaps it `r+`. `ZipDaf` reserves an upper-bound
 # entry in the underlying `MmapZipStore` and returns a typed view onto its bytes.
-function packed_reserve_typed_vector!(  # NOT COMPILED
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_reserve_typed_vector!(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
     ::AbstractString,
     ::Type{T},
     ::Integer,
@@ -4044,8 +4064,8 @@ end
 
 # Reserve a writable mmap-backed `Matrix{T}` of size `(nrows, ncols)` for the entry at the logical key. Same semantics
 # as [`packed_reserve_typed_vector!`](@ref).
-function packed_reserve_typed_matrix!(  # NOT COMPILED
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_reserve_typed_matrix!(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
     ::AbstractString,
     ::Type{T},
     ::Integer,
@@ -4056,7 +4076,10 @@ end
 
 # Mark a previously reserved entry as filled. `FilesDaf` closes the entry's file in the background. `ZipDaf` recomputes
 # the entry's CRC32 from the user-written bytes and patches the local + central directory headers.
-function packed_finalize_entry!(daf::PackedDaf, ::AbstractString)::Nothing  # NOT COMPILED
+Base.@nospecializeinfer function packed_finalize_entry!(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
+    ::AbstractString,
+)::Nothing
     return error("packed_finalize_entry! not implemented for $(typeof(daf))")
 end
 
@@ -4065,8 +4088,8 @@ end
 # `FilesDaf` opens the shard file as an `IOStream` and ignores it; `ZipDaf` reserves an upper-bound zip entry sized
 # from it (plus per-chunk slack and the index slab) and returns an `MmapShardRegion` over its bytes (the entry is shrunk
 # to actual size and CRC-patched at finalize).
-function packed_make_streaming_shard_writer(  # NOT COMPILED
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_make_streaming_shard_writer(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
     ::AbstractString,
     ::Type,
     ::Tuple,
@@ -4078,15 +4101,15 @@ end
 
 # Whether the format can write more than one streaming shard at once. `FilesDaf` writes each shard to its own file.
 # `ZipDaf` appends to one archive, which has at most one reserved entry at a time.
-function packed_can_stream_concurrently(daf::PackedDaf)::Bool  # NOT COMPILED
+Base.@nospecializeinfer function packed_can_stream_concurrently(@nospecialize(daf::PackedDaf))::Bool  # UNTESTED
     return error("packed_can_stream_concurrently not implemented for $(typeof(daf))")
 end
 
 # Read a numeric `Vector{T}` from the entry at the logical key. Returns `(vector, cache_group)`. The `vector` keeps its
 # memory alive. `FilesDaf` mmap-loads from a file; `ZipDaf` mmap-loads when the entry is uncompressed and aligned,
 # otherwise decodes into a fresh `Vector{UInt8}` and wraps it as a typed view.
-function packed_read_typed_vector(  # NOT COMPILED
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_read_typed_vector(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
     ::AbstractString,
     ::Type{T},
     ::Integer,
@@ -4096,8 +4119,8 @@ end
 
 # Read a `Matrix{T}` of the given `(nrows, ncols)` shape from the entry at the logical key. Same return convention as
 # [`packed_read_typed_vector`](@ref).
-function packed_read_typed_matrix(  # NOT COMPILED
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_read_typed_matrix(  # NOT COMPILED
+    @nospecialize(daf::PackedDaf),
     ::AbstractString,
     ::Type{T},
     ::Integer,
@@ -4107,29 +4130,29 @@ function packed_read_typed_matrix(  # NOT COMPILED
 end
 
 # Read the entry at the logical key as one `SubString` per line. Returns `(lines, cache_group)`.
-function packed_read_lines(  # NOT COMPILED
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_read_lines(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
     ::AbstractString,
 )::Tuple{AbstractVector{<:AbstractString}, Formats.CacheGroup}
     return error("packed_read_lines not implemented for $(typeof(daf))")
 end
 
 # Whether the entry at the logical key exists.
-function packed_has_entry(daf::PackedDaf, ::AbstractString)::Bool  # NOT COMPILED
+Base.@nospecializeinfer function packed_has_entry(@nospecialize(daf::PackedDaf), ::AbstractString)::Bool  # UNTESTED
     return error("packed_has_entry not implemented for $(typeof(daf))")
 end
 
 # The byte size of the entry at the logical key. Used by the sparse-component reader to derive `n_elements` for v1.0
 # sparse properties whose JSON descriptor predates the `n_elements` field.
-function packed_entry_size(daf::PackedDaf, ::AbstractString)::Int  # NOT COMPILED
+Base.@nospecializeinfer function packed_entry_size(@nospecialize(daf::PackedDaf), ::AbstractString)::Int  # UNTESTED
     return error("packed_entry_size not implemented for $(typeof(daf))")
 end
 
 # Open the entry at the logical key as a lazy `ChunkedArray{T, N}` of the given shape, reading the shard
 # through the ZIP central directory. `FilesDaf` mmaps the shard file and wraps it in [`buffer_byte_fetcher`](@ref)
 # closures; `ZipDaf` reads the shard bytes from the outer archive and wraps those.
-function packed_open_array(  # NOT COMPILED
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_open_array(  # NOT COMPILED
+    @nospecialize(daf::PackedDaf),
     ::AbstractString,
     ::Type{T},
     ::AbstractDict,
@@ -4140,7 +4163,10 @@ end
 
 # Read the JSON descriptor at the entry's logical key as an `AbstractDict`. `FilesDaf` parses the file; `ZipDaf` reads
 # the entry bytes and parses the resulting `String`.
-function packed_read_json(daf::PackedDaf, ::AbstractString)::AbstractDict  # NOT COMPILED
+Base.@nospecializeinfer function packed_read_json(  # UNTESTED
+    @nospecialize(daf::PackedDaf),
+    ::AbstractString,
+)::AbstractDict
     return error("packed_read_json not implemented for $(typeof(daf))")
 end
 
@@ -4148,8 +4174,8 @@ end
 # [`packed_read_typed_vector`](@ref)) or packed (decoded once via [`packed_open_array`](@ref)). Resolves the
 # component descriptor (v1.1 nested per-component dict) or synthesizes one from the v1.0 top-level `eltype` /
 # `indtype`. Returns `(vector, n_elements, cache_group)`.
-function packed_format_open_sparse_component_eager(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_open_sparse_component_eager(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     component::AbstractString,
     ::Type{T},
@@ -4222,8 +4248,8 @@ end
 
 # The [`PropertyMetadata`](@ref) of the property stored at `base_key`. A legacy v1.0 sparse property gets its nnz from
 # the size of its `indices_component` entry.
-function packed_format_property_metadata(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_property_metadata(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     indices_component::AbstractString,
 )::PropertyMetadata
@@ -4240,8 +4266,8 @@ end
 # components. Used by the lazy sparse-read path: the caller wraps the resulting sources in a
 # [`LazySparse.LazySparseMatrix`](@ref) and defers materialisation until a consumer asks for one of the
 # `SparseArrays` accessors. Returns `(source, n_elements, cache_group)`.
-function packed_format_open_sparse_component_source(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_open_sparse_component_source(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     component::AbstractString,
     ::Type{T},
@@ -4285,8 +4311,8 @@ end
 # returns an in-RAM `Vector{T}` (vector path) or a [`PackedDenseMatrix`](@ref) streaming wrapper (matrix path), and
 # fill encodes/streams to the per-property `.zip` entry plus the descriptor JSON.
 
-function packed_format_get_empty_dense_vector!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_get_empty_dense_vector!(
+    @nospecialize(daf::PackedDaf),
     axis::AbstractString,
     name::AbstractString,
     ::Type{T},
@@ -4306,8 +4332,8 @@ function packed_format_get_empty_dense_vector!(
     return (packed_reserve_typed_vector!(daf, "$(base_key).data", T, n_elements), Formats.MappedData)
 end
 
-function packed_format_filled_empty_dense_vector!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_filled_empty_dense_vector!(
+    @nospecialize(daf::PackedDaf),
     axis::AbstractString,
     name::AbstractString,
     filled::AbstractVector{T},
@@ -4326,8 +4352,8 @@ function packed_format_filled_empty_dense_vector!(
     return nothing
 end
 
-function packed_format_get_empty_sparse_vector!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_get_empty_sparse_vector!(
+    @nospecialize(daf::PackedDaf),
     axis::AbstractString,
     name::AbstractString,
     ::Type{T},
@@ -4349,8 +4375,8 @@ function packed_format_get_empty_sparse_vector!(
     return (nzind_vector, nzval_vector, Formats.MappedData)
 end
 
-function packed_format_filled_empty_sparse_vector!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_filled_empty_sparse_vector!(
+    @nospecialize(daf::PackedDaf),
     axis::AbstractString,
     name::AbstractString,
     filled::SparseVector{<:StorageReal, <:StorageInteger},
@@ -4366,8 +4392,8 @@ function packed_format_filled_empty_sparse_vector!(
     return nothing
 end
 
-function packed_format_get_empty_dense_matrix!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_get_empty_dense_matrix!(
+    @nospecialize(daf::PackedDaf),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -4388,8 +4414,8 @@ function packed_format_get_empty_dense_matrix!(
     return (matrix, Formats.MappedData)
 end
 
-function packed_format_filled_empty_dense_matrix!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_filled_empty_dense_matrix!(
+    @nospecialize(daf::PackedDaf),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -4404,8 +4430,8 @@ function packed_format_filled_empty_dense_matrix!(
     return nothing
 end
 
-function packed_format_get_empty_sparse_matrix!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_get_empty_sparse_matrix!(
+    @nospecialize(daf::PackedDaf),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -4459,8 +4485,8 @@ function packed_format_get_empty_sparse_matrix!(
     return (colptr_vector, rowval_vector, nzval_vector, Formats.MappedData)
 end
 
-function packed_format_filled_empty_sparse_matrix!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_filled_empty_sparse_matrix!(
+    @nospecialize(daf::PackedDaf),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -4487,8 +4513,8 @@ end
 # shard of the `.zip` entry of the `component`. If `is_deferred`, the shard is encoded in memory, and is written into
 # the entry when the component is flushed. If `is_optimistic`, the shard is created only when the first `false` is
 # written. A component too small to be packed is a plain vector instead, written whole when the matrix is filled.
-function packed_sparse_matrix_component(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_sparse_matrix_component(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     component::AbstractString,
     ::Type{T},
@@ -4559,8 +4585,8 @@ end
 
 # Finish writing a packed sparse matrix whose `nzval` (and maybe `rowval`) streamed. The `rowval` is flushed first, so a
 # `ZipDaf` closes its reserved entry before the `nzval` shard is written after it.
-function packed_format_filled_streaming_sparse_matrix!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_filled_streaming_sparse_matrix!(
+    @nospecialize(daf::PackedDaf),
     base_key::AbstractString,
     colptr::AbstractVector{I},
     rowval::AbstractVector{I},
@@ -4601,8 +4627,8 @@ end
 # into `n_row_tiles` row-tile slices and submits each as a separate inner chunk. Partial-edge tiles (when `nrows`
 # doesn't divide evenly into `n_chunk_rows`) are padded (see [`extract_inner_chunk`](@ref)). The whole matrix lives in a
 # single `<name>.zip` entry written incrementally as columns finalize.
-function packed_format_streaming_dense_matrix(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_streaming_dense_matrix(
+    @nospecialize(daf::PackedDaf),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -4657,8 +4683,8 @@ end
 # Write a sparse numeric matrix property as the descriptor JSON plus per-component blobs (`colptr`, `rowval`, optional
 # `nzval`). Same `nzval`-omission rule as [`packed_format_write_sparse_numeric_vector!`](@ref) for an all-`true` `Bool`
 # matrix.
-function packed_format_write_sparse_numeric_matrix!(
-    daf::PackedDaf,
+Base.@nospecializeinfer function packed_format_write_sparse_numeric_matrix!(
+    @nospecialize(daf::PackedDaf),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,

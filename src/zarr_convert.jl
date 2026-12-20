@@ -117,7 +117,7 @@ function files_to_zarr(; files_path::AbstractString, zarr_path::AbstractString):
     mkdir(abs_zarr)
     try
         verify_same_filesystem(abs_files, abs_zarr)
-        files_to_zarr_populate(abs_files, abs_zarr)  # NOJET
+        files_to_zarr_populate(abs_files, abs_zarr)
         @debug "Daf: files_to_zarr $(abs_files) -> $(abs_zarr)" _group = :daf_repos
     catch
         rm(abs_zarr; force = true, recursive = true)  # UNTESTED
@@ -268,9 +268,9 @@ function read_zarr_consolidated_dict(zarr_path::AbstractString)::Dict{String, An
     return Dict{String, Any}(String(key) => value for (key, value) in metadata)
 end
 
-function zarr_vector_to_files(;
+Base.@nospecializeinfer function zarr_vector_to_files(;
     consolidated::Dict{String, Any},
-    source::DafReader,
+    @nospecialize(source::DafReader),
     destination::FilesDaf,
     zarr_path::AbstractString,
     files_path::AbstractString,
@@ -311,9 +311,9 @@ function zarr_vector_to_files(;
     return nothing
 end
 
-function zarr_sparse_vector_to_files(;
+Base.@nospecializeinfer function zarr_sparse_vector_to_files(;
     consolidated::Dict{String, Any},
-    source::DafReader,
+    @nospecialize(source::DafReader),
     destination::FilesDaf,
     axis::AbstractString,
     name::AbstractString,
@@ -464,9 +464,9 @@ function link_or_rewrite_zarr_shard_to_files(
     return nothing
 end
 
-function zarr_matrix_to_files(;
+Base.@nospecializeinfer function zarr_matrix_to_files(;
     consolidated::Dict{String, Any},
-    source::DafReader,
+    @nospecialize(source::DafReader),
     destination::FilesDaf,
     zarr_path::AbstractString,
     files_path::AbstractString,
@@ -516,9 +516,9 @@ function zarr_matrix_to_files(;
     return nothing
 end
 
-function zarr_sparse_matrix_to_files(;
+Base.@nospecializeinfer function zarr_sparse_matrix_to_files(;
     consolidated::Dict{String, Any},
-    source::DafReader,
+    @nospecialize(source::DafReader),
     destination::FilesDaf,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
@@ -654,8 +654,8 @@ end
 # Reads the source column-by-column (`get_matrix(source, ...; relayout = false)` returns a column-major view; the
 # Zarr decoder fetches only the chunks intersecting each column on demand), and submits each column to
 # `empty_dense_matrix!`'s `PackedDenseMatrix` wrapper. Bounded RAM = one column buffer per thread.
-function reencode_dense_matrix(;
-    source::DafReader,
+Base.@nospecializeinfer function reencode_dense_matrix(;
+    @nospecialize(source::DafReader),
     destination::FilesDaf,
     rows_axis::AbstractString,
     columns_axis::AbstractString,
@@ -683,9 +683,9 @@ end
 
 # The converted `destination` rests on the same bases as the `source`, with its record of them rewritten for its own
 # directory.
-function convert_base_daf_links(;
-    source::DafReader,
-    destination::DafWriter,
+Base.@nospecializeinfer function convert_base_daf_links(;
+    @nospecialize(source::DafReader),
+    @nospecialize(destination::DafWriter),
     source_path::AbstractString,
     destination_path::AbstractString,
 )::Nothing
@@ -751,9 +751,9 @@ function read_files_consolidated_dict(files_path::AbstractString)::Dict{String, 
     return Dict{String, Any}(String(key) => value for (key, value) in parsed)
 end
 
-function files_vector_to_zarr(;
+Base.@nospecializeinfer function files_vector_to_zarr(;
     consolidated::Dict{String, Any},
-    source::DafReader,
+    @nospecialize(source::DafReader),
     destination::ZarrDaf,
     files_path::AbstractString,
     zarr_path::AbstractString,
@@ -829,9 +829,9 @@ function files_vector_to_zarr(;
     return nothing
 end
 
-function files_matrix_to_zarr(;
+Base.@nospecializeinfer function files_matrix_to_zarr(;
     consolidated::Dict{String, Any},
-    source::DafReader,
+    @nospecialize(source::DafReader),
     destination::ZarrDaf,
     files_path::AbstractString,
     zarr_path::AbstractString,

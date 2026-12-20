@@ -132,16 +132,16 @@ shopt -s extglob
         }
         func_directive = ""
     }
-    # A signature starts with `function`, possibly after macros (`@logged ...`), or after the `)` which closes a
-    # multi-line macro argument (the contract of a `@computation`). A one-line `function ... end` is not a signature.
-    # Its line ends with the `end`, and the line of a name such as `end_data_write_lock` does not.
-    state != 3 && ($3 != "-" && $3 != "0" && $3 != "N") && $4 ~ /^(@.* |\).* )?[ ]*function / &&
-    $4 !~ /^function.* end([ ]*#.*)?$/ {
+    # A signature starts with `function`, possibly after macros (`@logged ...`, `Base.@nospecializeinfer ...`), or after
+    # the `)` which closes a multi-line macro argument (the contract of a `@computation`). A one-line `function ... end`
+    # is not a signature. Its line ends with the `end`, and the line of a name such as `end_data_write_lock` does not.
+    state != 3 && ($3 != "-" && $3 != "0" && $3 != "N") && $4 ~ /^([A-Za-z0-9_.]*@.* |\).* )?[ ]*function / &&
+    $4 !~ /^([A-Za-z0-9_.]*@.* )?function.* end([ ]*#.*)?$/ {
         if (buf_count > 0) { flush_buf() }
         state = 1; func_directive = detect_directive($0)
     }
-    state != 3 && ($3 == "-" || $3 == "0" || $3 == "N") && $4 ~ /^(@.* |\).* )?[ ]*function / &&
-    $4 !~ /^function.* end([ ]*#.*)?$/ {
+    state != 3 && ($3 == "-" || $3 == "0" || $3 == "N") && $4 ~ /^([A-Za-z0-9_.]*@.* |\).* )?[ ]*function / &&
+    $4 !~ /^([A-Za-z0-9_.]*@.* )?function.* end([ ]*#.*)?$/ {
         if (buf_count > 0) { flush_buf() }
         # Tentatively treat as uncovered (forces `$3="0"` so an unmarked uncov function gets reported
         # at the signature line). The buffer decision below revises this if the body turns out to be
@@ -166,7 +166,7 @@ shopt -s extglob
         #
         # Unless it carries a marker of its own, which is how a whole function is marked instead of
         # each of its lines. Blanking it would make that marker look like it had nothing to mark.
-        if ($4 ~ /^(@.* |\).* )?[ ]*function / && detect_directive($0) == "") {
+        if ($4 ~ /^([A-Za-z0-9_.]*@.* |\).* )?[ ]*function / && detect_directive($0) == "") {
             $3 = "-"
         }
     }
@@ -251,7 +251,7 @@ BEGIN {
     is_seems_untested = text ~ /# only seems untested/
     # A stub is an `@assert false`, a lone `end`, or a one-line method with an empty body, which gives a generic
     # function its documentation (`function f(::T)::T end`).
-    is_empty_method = text ~ /^[ ]*function [^#]*\)(::[^#]*)? end([ ]*#.*)?$/
+    is_empty_method = text ~ /^([a-z0-9_.]*@.* )?[ ]*function [^#]*\)(::[^#]*)? end([ ]*#.*)?$/
     is_stub = is_empty_method || text ~ /@assert false([ ]*#.*)?$|^[ ]*end([ ]*#.*)?$/
 }
 text ~ /# flaky tested/ { flaky_tested += 1; next }

@@ -3931,7 +3931,14 @@ nested_test("data") do
         return nothing
     end
 
-    # Checking the names of a named vector or matrix doesn't copy them.
+    # A function is compiled once for all the formats of an abstract `Daf` type, and once for each concrete format.
+    nested_test("unspecialized_types") do
+        @test is_unspecialized_type(DafReader)
+        @test is_unspecialized_type(DafWriter)
+        @test !is_unspecialized_type(MemoryDaf)
+    end
+
+    # Checking the names of a named vector or matrix doesn't copy them. The first overwrite compiles what it calls.
     nested_test("named_writes") do
         daf = MemoryDaf(; name = "memory!")
         cell_names = ["c$(index)" for index in 1:100_000]
@@ -3943,17 +3950,20 @@ nested_test("data") do
             nested_test("own") do
                 vector = NamedArray(zeros(Float32, 100_000); names = (cell_names,), dimnames = ("cell",))
                 @test set_vector!(daf, "cell", "copy", vector) === nothing
+                set_vector!(daf, "cell", "copy", vector; overwrite = true)
                 @test @allocated(set_vector!(daf, "cell", "copy", vector; overwrite = true)) < 100_000
             end
             nested_test("cached") do
                 vector = get_vector(daf, "cell", "base")
                 @test set_vector!(daf, "cell", "copy", vector) === nothing
+                set_vector!(daf, "cell", "copy", vector; overwrite = true)
                 @test @allocated(set_vector!(daf, "cell", "copy", vector; overwrite = true)) < 100_000
             end
             nested_test("chain") do
                 chain = chain_writer([daf]; name = "chain!")
                 vector = get_vector(chain, "cell", "base")
                 @test set_vector!(chain, "cell", "copy", vector) === nothing
+                set_vector!(chain, "cell", "copy", vector; overwrite = true)
                 @test @allocated(set_vector!(chain, "cell", "copy", vector; overwrite = true)) < 100_000
             end
             nested_test("view") do
@@ -3980,6 +3990,7 @@ nested_test("data") do
                     dimnames = ("cell", "gene"),
                 )
                 @test set_matrix!(daf, "cell", "gene", "copy", matrix; relayout = false) === nothing
+                set_matrix!(daf, "cell", "gene", "copy", matrix; overwrite = true, relayout = false)
                 n_bytes =
                     @allocated(set_matrix!(daf, "cell", "gene", "copy", matrix; overwrite = true, relayout = false))
                 @test n_bytes < 100_000
@@ -3987,6 +3998,7 @@ nested_test("data") do
             nested_test("cached") do
                 matrix = get_matrix(daf, "cell", "gene", "base")
                 @test set_matrix!(daf, "cell", "gene", "copy", matrix; relayout = false) === nothing
+                set_matrix!(daf, "cell", "gene", "copy", matrix; overwrite = true, relayout = false)
                 n_bytes =
                     @allocated(set_matrix!(daf, "cell", "gene", "copy", matrix; overwrite = true, relayout = false))
                 @test n_bytes < 100_000
@@ -3994,12 +4006,13 @@ nested_test("data") do
         end
     end
 
-    # Writing a vector of `String` doesn't copy it.
+    # Writing a vector of `String` doesn't copy it. The first overwrite compiles what it calls.
     nested_test("string_writes") do
         daf = MemoryDaf(; name = "memory!")
         add_axis!(daf, "cell", ["c$(index)" for index in 1:100_000])
         vector = ["v$(index)" for index in 1:100_000]
         @test set_vector!(daf, "cell", "value", vector) === nothing
+        set_vector!(daf, "cell", "value", vector; overwrite = true)
         @test @allocated(set_vector!(daf, "cell", "value", vector; overwrite = true)) < 100_000
     end
 

@@ -221,8 +221,8 @@ Queries are listed separately for axes and data.
     As an optimization, calling `viewer` with all-empty (default) arguments returns a simple
     [`DafReadOnlyWrapper`](@ref), that is, it is equivalent to calling [`read_only`](@ref).
 """
-function viewer(
-    daf::DafReader;
+Base.@nospecializeinfer function viewer(
+    @nospecialize(daf::DafReader);
     name::Maybe{AbstractString} = nothing,
     axes::Maybe{ViewAxes} = nothing,
     data::Maybe{ViewData} = nothing,
@@ -644,11 +644,15 @@ function Formats.format_get_version_counter(view::DafView, cache_key::CacheKey):
         return invoke(Formats.format_get_version_counter, Tuple{Formats.FormatReader, CacheKey}, view, cache_key)
     end
 
-    signature = Formats.with_data_read_lock(view, "for version counter of:", cache_key) do
-        return view_signature(view, cache_key)
+    Formats.begin_data_read_lock(view, "for version counter of:", cache_key)
+    signature = try
+        view_signature(view, cache_key)
+    finally
+        Formats.end_data_read_lock(view, "for version counter of:", cache_key)
     end
 
-    return Formats.with_cache_write_lock(view, "for version counter of:", cache_key) do
+    Formats.begin_cache_write_lock(view, "for version counter of:", cache_key)
+    try
         previous_signature = get(view.signature_per_cache_key, cache_key, missing)
         if previous_signature === missing
             view.signature_per_cache_key[cache_key] = signature
@@ -657,6 +661,8 @@ function Formats.format_get_version_counter(view::DafView, cache_key::CacheKey):
             Formats.increment_version_counter!(view, cache_key)
         end
         return get(view.internal.version_counters, cache_key, UInt32(0))
+    finally
+        Formats.end_cache_write_lock(view, "for version counter of:", cache_key)
     end
 end
 
@@ -731,8 +737,11 @@ function query_signature(view::DafView, query::Maybe{QueryOperation})::Any
     end
     get_query(view.daf, query; cache = true)
     query_key = (CachedQuery, "$(as_query_sequence(query))", :value)
-    dependency_versions = Formats.with_cache_read_lock(view.daf, "for version counter of:", query_key) do
-        return get(view.daf.internal.dependency_versions_of_cache_keys, query_key, nothing)
+    Formats.begin_cache_read_lock(view.daf, "for version counter of:", query_key)
+    dependency_versions = try
+        get(Formats.get_internal(view.daf).dependency_versions_of_cache_keys, query_key, nothing)
+    finally
+        Formats.end_cache_read_lock(view.daf, "for version counter of:", query_key)
     end
     if dependency_versions === nothing
         return (query_key[2], UnknownDependencyVersions())
@@ -781,7 +790,7 @@ function ReadOnly.read_only(daf::DafView; name::Maybe{AbstractString} = nothing)
     if name === nothing
         return daf
     else
-        wrapper = DafReadOnlyWrapper(name, daf.internal, daf)
+        wrapper = DafReadOnlyWrapper(name, Formats.get_internal(daf), daf)
         @debug "Daf: $(brief(wrapper)) base: $(daf)" _group = :daf_repos
         return wrapper
     end

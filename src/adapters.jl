@@ -81,9 +81,9 @@ This idiom allows [`@computation`](@ref) functions to use clear generic names fo
 apply them to arbitrary data sets that use more specific names. One can even invoke the same computation with different
 parameter values, and store the different results in the same data set under different names.
 """
-@logged :daf_ops function adapter(
+@logged :daf_ops Base.@nospecializeinfer function adapter(
     computation::Function,
-    daf::DafWriter;
+    @nospecialize(daf::DafWriter);
     name::AbstractString = ".adapter",
     input_axes::Maybe{ViewAxes} = nothing,
     input_data::Maybe{ViewData} = nothing,

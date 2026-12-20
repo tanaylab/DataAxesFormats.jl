@@ -650,16 +650,19 @@ stored in the returned new `AnnData` object.
     To avoid copying, the arrays of the returned `AnnData` share the storage of the `daf` data where possible. Do not
     modify them, as this would modify (and may corrupt) the `daf` data.
 """
-@logged :daf_ops function daf_as_anndata(
-    daf::DafReader;
+@logged :daf_ops Base.@nospecializeinfer function daf_as_anndata(
+    @nospecialize(daf::DafReader);
     obs_is::Maybe{AbstractString} = nothing,
     var_is::Maybe{AbstractString} = nothing,
     X_is::Maybe{AbstractString} = nothing,
     X_eltype::Maybe{Type} = nothing,
     h5ad::Maybe{AbstractString} = nothing,
 )::AnnData
-    adata = Formats.with_data_read_lock(daf, "daf_as_anndata") do
-        return locked_daf_as_anndata(daf, obs_is, var_is, X_is, X_eltype)
+    Formats.begin_data_read_lock(daf, "daf_as_anndata")
+    adata = try
+        locked_daf_as_anndata(daf, obs_is, var_is, X_is, X_eltype)
+    finally
+        Formats.end_data_read_lock(daf, "daf_as_anndata")
     end
 
     if h5ad !== nothing
@@ -673,8 +676,8 @@ stored in the returned new `AnnData` object.
 end
 
 # The `AnnData` of `daf_as_anndata`, created while holding the data read lock of the `daf`.
-function locked_daf_as_anndata(
-    daf::DafReader,
+Base.@nospecializeinfer function locked_daf_as_anndata(
+    @nospecialize(daf::DafReader),
     obs_is::Maybe{AbstractString},
     var_is::Maybe{AbstractString},
     X_is::Maybe{AbstractString},
@@ -710,8 +713,8 @@ function locked_daf_as_anndata(
     return adata
 end
 
-function by_scalar(
-    daf::DafReader,
+Base.@nospecializeinfer function by_scalar(
+    @nospecialize(daf::DafReader),
     value::Maybe{AbstractString},
     name::AbstractString,
     default::AbstractString,
@@ -730,7 +733,7 @@ function by_scalar(
     return scalar
 end
 
-function copy_scalars(daf::DafReader, dict::AbstractDict)::Nothing
+Base.@nospecializeinfer function copy_scalars(@nospecialize(daf::DafReader), dict::AbstractDict)::Nothing
     for name in scalars_set(daf)
         @debug "Scalar: $(name)"
         dict[name] = get_scalar(daf, name)
@@ -757,22 +760,30 @@ function muon_flipped_matrix(matrix::AbstractMatrix)::AbstractMatrix
     return plain_array(flip(matrix); flip_as = issparse(matrix) ? Adjoint : PermutedDimsArray, contiguous = true)
 end
 
-function copy_square_matrices(daf::DafReader, axis::AbstractString, dict::AbstractDict)::Nothing
+Base.@nospecializeinfer function copy_square_matrices(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+    dict::AbstractDict,
+)::Nothing
     for name in matrices_set(daf, axis, axis)
         @debug "Square $(axis): $(name)"
         dict[name] = muon_flipped_matrix(get_matrix(daf, axis, axis, name).array)
     end
 end
 
-function copy_vectors(daf::DafReader, axis::AbstractString, frame::DataFrame)::Nothing
+Base.@nospecializeinfer function copy_vectors(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+    frame::DataFrame,
+)::Nothing
     for name in vectors_set(daf, axis)
         @debug "Vector $(axis): $(name)"
         frame[!, name] = plain_array(densify(get_vector(daf, axis, name)); contiguous = true)
     end
 end
 
-function copy_matrices(
-    daf::DafReader,
+Base.@nospecializeinfer function copy_matrices(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     skip_name::AbstractString,

@@ -39,21 +39,27 @@ end
 Wrap `daf` with a [`DafReadOnlyWrapper`](@ref) to protect it against accidental modification. If not specified, the
 `name` of the `daf` is reused. If `name` is not specified and `daf` isa [`DafReadOnly`](@ref), return it as-is.
 """
-function read_only(daf::DafReader; name::Maybe{AbstractString} = nothing)::DafReadOnly
+Base.@nospecializeinfer function read_only(
+    @nospecialize(daf::DafReader);
+    name::Maybe{AbstractString} = nothing,
+)::DafReadOnly
     if name === nothing
         name = daf.name * ".read_only"
     end
     name = unique_name(name)
-    wrapper = DafReadOnlyWrapper(name, daf.internal, daf)
+    wrapper = DafReadOnlyWrapper(name, Formats.get_internal(daf), daf)
     @debug "Daf: $(brief(wrapper)) base: $(daf)" _group = :daf_repos
     return wrapper
 end
 
-function read_only(daf::DafReadOnly; name::Maybe{AbstractString} = nothing)::DafReadOnly
+Base.@nospecializeinfer function read_only(
+    @nospecialize(daf::DafReadOnly);
+    name::Maybe{AbstractString} = nothing,
+)::DafReadOnly
     if name === nothing
         return daf
     else
-        wrapper = DafReadOnlyWrapper(name, daf.internal, daf.daf)
+        wrapper = DafReadOnlyWrapper(name, Formats.get_internal(daf), daf.daf)
         @debug "Daf: $(brief(wrapper)) base: $(daf.daf)" _group = :daf_repos
         return wrapper
     end
@@ -95,7 +101,7 @@ function Formats.format_get_scalar(
     name::AbstractString,
 )::Tuple{StorageScalar, Maybe{Formats.CacheGroup}}
     @assert Formats.has_data_read_lock(read_only_view)
-    return Formats.format_get_scalar(read_only_view.daf, name)
+    return Formats.format_get_scalar(read_only_view.daf, name)::Tuple{StorageScalar, Maybe{Formats.CacheGroup}}
 end
 
 function Formats.format_scalars_set(read_only_view::DafReadOnlyWrapper)::Set{String}

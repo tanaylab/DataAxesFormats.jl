@@ -81,11 +81,13 @@ Return `true` if `daf` (or the `Daf` storage type `daf_type`) is a leaf `Daf` st
 on-disk or in-memory state directly, rather than a wrapper (`ReadOnlyChain`, `WriteChain`, `ContractDaf`,
 `DafView`, `DafReadOnlyWrapper`). Only leaf formats support `reorder_axes!`.
 """
-function is_leaf(::DafReader)::Bool
+Base.@nospecializeinfer function is_leaf(::DafReader)::Bool
+    @nospecialize
     return false
 end
 
-function is_leaf(::Type{<:DafReader})::Bool
+Base.@nospecializeinfer function is_leaf(::Type{<:DafReader})::Bool
+    @nospecialize
     return false
 end
 
@@ -110,14 +112,17 @@ has_scalar(example_metacells_daf(), "organism")
 false
 ```
 """
-function has_scalar(daf::DafReader, name::AbstractString)::Bool
+Base.@nospecializeinfer function has_scalar(@nospecialize(daf::DafReader), name::AbstractString)::Bool
     if Formats.is_reserved_scalar(name)
         return false
     end
-    return Formats.with_data_read_lock(daf, "has_scalar of:", name) do
+    Formats.begin_data_read_lock(daf, "has_scalar of:", name)
+    try
         result = Formats.format_has_scalar(daf, name)
         @debug "has_scalar daf: $(brief(daf)) name: $(name) result: $(result)" _group = :daf_gets
         return result
+    finally
+        Formats.end_data_read_lock(daf, "has_scalar of:", name)
     end
 end
 
@@ -140,8 +145,9 @@ String.(scalars_set(example_cells_daf()))
  "reference"
 ```
 """
-function scalars_set(daf::DafReader)::Set{String}
-    return Formats.with_data_read_lock(daf, "scalars_set") do
+Base.@nospecializeinfer function scalars_set(@nospecialize(daf::DafReader))::Set{String}
+    Formats.begin_data_read_lock(daf, "scalars_set")
+    try
         # Formats.assert_valid_cache(daf)
         cached_names = Formats.get_scalars_set_through_cache(daf)::Set{String}
         result = if any(Formats.is_reserved_scalar, cached_names)
@@ -152,6 +158,8 @@ function scalars_set(daf::DafReader)::Set{String}
         @debug "scalars_set daf: $(brief(daf)) result: $(brief(result))" _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
+    finally
+        Formats.end_data_read_lock(daf, "scalars_set")
     end
 end
 
@@ -183,13 +191,14 @@ println(get_scalar(example_metacells_daf(), "organism"; default = nothing))
 nothing
 ```
 """
-function get_scalar(
-    daf::DafReader,
+Base.@nospecializeinfer function get_scalar(
+    @nospecialize(daf::DafReader),
     name::AbstractString;
     default::Union{StorageScalar, Nothing, UndefInitializer} = undef,
 )::Maybe{StorageScalar}
     require_unreserved_scalar(daf, name)
-    return Formats.with_data_read_lock(daf, "get_scalar of:", name) do
+    Formats.begin_data_read_lock(daf, "get_scalar of:", name)
+    try
         # Formats.assert_valid_cache(daf)
         if default == undef
             require_scalar(daf, name)
@@ -204,10 +213,12 @@ function get_scalar(
         ) _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
+    finally
+        Formats.end_data_read_lock(daf, "get_scalar of:", name)
     end
 end
 
-function require_scalar(daf::DafReader, name::AbstractString)::Nothing
+Base.@nospecializeinfer function require_scalar(@nospecialize(daf::DafReader), name::AbstractString)::Nothing
     if !Formats.format_has_scalar(daf, name)
         error(chomp("""
             missing scalar: $(name)
@@ -218,7 +229,7 @@ function require_scalar(daf::DafReader, name::AbstractString)::Nothing
 end
 
 # Raise an error if the scalar `name` is reserved for the bases of a stored repository, which aren't data.
-function require_unreserved_scalar(daf::DafReader, name::AbstractString)::Nothing
+Base.@nospecializeinfer function require_unreserved_scalar(@nospecialize(daf::DafReader), name::AbstractString)::Nothing
     if Formats.is_reserved_scalar(name)
         error(chomp("""
             reserved scalar: $(name)
@@ -231,8 +242,9 @@ end
 
 # The record of the bases of a stored `daf` repository, as stored (see `get_base_daf_links`), or `nothing` if it has
 # none. Repositories of earlier format versions hold it in the legacy scalar.
-function stored_base_daf_links(daf::DafReader)::Maybe{AbstractString}
-    return Formats.with_data_read_lock(daf, "stored_base_daf_links") do
+Base.@nospecializeinfer function stored_base_daf_links(@nospecialize(daf::DafReader))::Maybe{AbstractString}
+    Formats.begin_data_read_lock(daf, "stored_base_daf_links")
+    try
         for name in (Formats.BASE_DAF_LINKS_SCALAR, Formats.LEGACY_BASE_DAF_LINKS_SCALAR)
             if Formats.format_has_scalar(daf, name)
                 record = Formats.get_scalar_through_cache(daf, name)
@@ -247,6 +259,8 @@ function stored_base_daf_links(daf::DafReader)::Maybe{AbstractString}
             end
         end
         return nothing
+    finally
+        Formats.end_data_read_lock(daf, "stored_base_daf_links")
     end
 end
 
@@ -271,11 +285,14 @@ has_axis(example_metacells_daf(), "metacell")
 true
 ```
 """
-function has_axis(daf::DafReader, axis::AbstractString)::Bool
-    return Formats.with_data_read_lock(daf, "has_axis of:", axis) do
+Base.@nospecializeinfer function has_axis(@nospecialize(daf::DafReader), axis::AbstractString)::Bool
+    Formats.begin_data_read_lock(daf, "has_axis of:", axis)
+    try
         result = Formats.format_has_axis(daf, axis; for_change = false)
         @debug "has_axis daf: $(brief(daf)) axis: $(axis) result: $(result)" _group = :daf_gets
         return result
+    finally
+        Formats.end_data_read_lock(daf, "has_axis of:", axis)
     end
 end
 
@@ -303,7 +320,7 @@ println(axis_version_counter(metacells, "type") > previous_version_counter)
 true
 ```
 """
-function axis_version_counter(daf::DafReader, axis::AbstractString)::UInt32
+Base.@nospecializeinfer function axis_version_counter(@nospecialize(daf::DafReader), axis::AbstractString)::UInt32
     return Formats.format_get_version_counter(daf, Formats.axis_vector_cache_key(axis))
 end
 
@@ -328,13 +345,16 @@ sort!(String.(axes_set(example_cells_daf())))
  "gene"
 ```
 """
-function axes_set(daf::DafReader)::Set{String}
-    return Formats.with_data_read_lock(daf, "axes_set") do
+Base.@nospecializeinfer function axes_set(@nospecialize(daf::DafReader))::Set{String}
+    Formats.begin_data_read_lock(daf, "axes_set")
+    try
         # Formats.assert_valid_cache(daf)
         result = Formats.get_axes_set_through_cache(daf)::Set{String}
         @debug "axes_set daf: $(brief(daf)) result: $(brief(result))" _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
+    finally
+        Formats.end_data_read_lock(daf, "axes_set")
     end
 end
 
@@ -363,12 +383,13 @@ String.(axis_vector(example_metacells_daf(), "type"))
  "MPP"
 ```
 """
-function axis_vector(
-    daf::DafReader,
+Base.@nospecializeinfer function axis_vector(
+    @nospecialize(daf::DafReader),
     axis::AbstractString;
     default::Union{Nothing, UndefInitializer} = undef,
 )::Maybe{AbstractVector{<:AbstractString}}
-    return Formats.with_data_read_lock(daf, "axis_vector of:", axis) do
+    Formats.begin_data_read_lock(daf, "axis_vector of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         result_prefix = ""
         if !Formats.format_has_axis(daf, axis; for_change = false)
@@ -384,12 +405,14 @@ function axis_vector(
         end
 
         result = Formats.get_axis_vector_through_cache(daf, axis)
-        @debug (  # NOJET
+        @debug (
             "axis_vector daf: $(brief(daf)) axis: $(axis) default: $(brief(default)) " *
             "$(result_prefix)result: $(brief(result))"
         ) _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
+    finally
+        Formats.end_data_read_lock(daf, "axis_vector of:", axis)
     end
 end
 
@@ -411,14 +434,20 @@ OrderedCollections.OrderedDict{String, UInt32} with 4 entries:
   "MPP"      => 0x00000004
 ```
 """
-function axis_dict(daf::DafReader, axis::AbstractString)::AbstractDict{<:AbstractString, UInt32}
-    return Formats.with_data_read_lock(daf, "axis_dict of:", axis) do
+Base.@nospecializeinfer function axis_dict(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+)::AbstractDict{<:AbstractString, UInt32}
+    Formats.begin_data_read_lock(daf, "axis_dict of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         require_axis(daf, "for: axis_dict", axis)
         result = Formats.get_axis_dict_through_cache(daf, axis)
         @debug "axis_dict daf: $(brief(daf)) result: $(brief(result))" _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
+    finally
+        Formats.end_data_read_lock(daf, "axis_dict of:", axis)
     end
 end
 
@@ -445,8 +474,8 @@ axis_indices(example_metacells_daf(), "type", ["MPP", ""]; allow_empty = true)
  0x00000000
 ```
 """
-function axis_indices(
-    daf::DafReader,
+Base.@nospecializeinfer function axis_indices(
+    @nospecialize(daf::DafReader),
     axis::AbstractString,
     entries::AbstractVector{<:AbstractString};
     allow_empty::Bool = false,
@@ -458,8 +487,8 @@ function axis_indices(
 end
 
 # The index of each of the `entries` of the `axis` in its `dictionary`.
-function indices_of_entries(
-    daf::DafReader,
+Base.@nospecializeinfer function indices_of_entries(
+    @nospecialize(daf::DafReader),
     axis::AbstractString,
     dictionary::AbstractDict{<:AbstractString, T},
     entries::AbstractVector{<:AbstractString};
@@ -469,8 +498,8 @@ function indices_of_entries(
     return T[get_axis_entry(daf, axis, dictionary, entry; allow_empty, allow_missing) for entry in entries]
 end
 
-@inline function get_axis_entry(
-    daf::DafReader,
+@inline Base.@nospecializeinfer function get_axis_entry(
+    @nospecialize(daf::DafReader),
     axis::AbstractString,
     dict::AbstractDict{<:AbstractString, <:Integer},
     entry::AbstractString;
@@ -514,8 +543,8 @@ axis_entries(example_metacells_daf(), "type", [3, 0]; allow_empty = true)
  ""
 ```
 """
-function axis_entries(
-    daf::DafReader,
+Base.@nospecializeinfer function axis_entries(
+    @nospecialize(daf::DafReader),
     axis::AbstractString,
     indices::Maybe{AbstractVector{<:Integer}} = nothing;
     allow_empty::Bool = false,
@@ -551,14 +580,17 @@ axis_length(example_metacells_daf(), "type")
 4
 ```
 """
-function axis_length(daf::DafReader, axis::AbstractString)::Int64
-    return Formats.with_data_read_lock(daf, "axis_length of:", axis) do
+Base.@nospecializeinfer function axis_length(@nospecialize(daf::DafReader), axis::AbstractString)::Int64
+    Formats.begin_data_read_lock(daf, "axis_length of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         require_axis(daf, "for: axis_length", axis)
         result = Formats.format_axis_length(daf, axis)
         @debug "axis_length daf: $(brief(daf)) axis: $(axis) result: $(result)" _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
+    finally
+        Formats.end_data_read_lock(daf, "axis_length of:", axis)
     end
 end
 
@@ -583,9 +615,9 @@ is_same_axis(; first_daf = example_metacells_daf(), second_daf = example_metacel
 true
 ```
 """
-function is_same_axis(;
-    first_daf::DafReader,
-    second_daf::DafReader,
+Base.@nospecializeinfer function is_same_axis(;
+    @nospecialize(first_daf::DafReader),
+    @nospecialize(second_daf::DafReader),
     first_axis::AbstractString,
     second_axis::AbstractString = first_axis,
 )::Bool
@@ -601,7 +633,12 @@ function is_same_axis(;
     return result
 end
 
-function require_axis(daf::DafReader, what_for::AbstractString, axis::AbstractString; for_change::Bool = false)::Nothing
+Base.@nospecializeinfer function require_axis(
+    @nospecialize(daf::DafReader),
+    what_for::AbstractString,
+    axis::AbstractString;
+    for_change::Bool = false,
+)::Nothing
     if !Formats.format_has_axis(daf, axis; for_change)
         error(chomp("""
             missing axis: $(axis)
@@ -636,14 +673,21 @@ has_vector(example_metacells_daf(), "metacell", "type")
 true
 ```
 """
-function has_vector(daf::DafReader, axis::AbstractString, name::AbstractString)::Bool
-    return Formats.with_data_read_lock(daf, "has_vector of:", name, "of:", axis) do
+Base.@nospecializeinfer function has_vector(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+    name::AbstractString,
+)::Bool
+    Formats.begin_data_read_lock(daf, "has_vector of:", name, "of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         require_axis(daf, "for has_vector: $(name)", axis)
         result = name == "name" || name == "index" || Formats.format_has_vector(daf, axis, name)
         @debug "has_vector daf: $(brief(daf)) axis: $(axis) name: $(name) result: $(result)" _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
+    finally
+        Formats.end_data_read_lock(daf, "has_vector of:", name, "of:", axis)
     end
 end
 
@@ -672,7 +716,11 @@ println(vector_version_counter(metacells, "type", "color") > previous_version_co
 true
 ```
 """
-function vector_version_counter(daf::DafReader, axis::AbstractString, name::AbstractString)::UInt32
+Base.@nospecializeinfer function vector_version_counter(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+    name::AbstractString,
+)::UInt32
     result = Formats.format_get_version_counter(daf, Formats.vector_cache_key(axis, name))
     @debug "vector_version_counter daf: $(brief(daf)) axis: $(axis) name: $(name) result: $(result)" _group = :daf_gets
     return result
@@ -699,14 +747,17 @@ sort!(String.(vectors_set(example_cells_daf(), "cell")))
  "experiment"
 ```
 """
-function vectors_set(daf::DafReader, axis::AbstractString)::Set{String}
-    return Formats.with_data_read_lock(daf, "vectors_set of:", axis) do
+Base.@nospecializeinfer function vectors_set(@nospecialize(daf::DafReader), axis::AbstractString)::Set{String}
+    Formats.begin_data_read_lock(daf, "vectors_set of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         require_axis(daf, "for: vectors_set", axis)
         result = Formats.get_vectors_set_through_cache(daf, axis)::Set{String}
         @debug "vectors_set daf: $(brief(daf)) axis: $(axis) result: $(brief(result))" _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return result
+    finally
+        Formats.end_data_read_lock(daf, "vectors_set of:", axis)
     end
 end
 
@@ -743,13 +794,14 @@ MEBEMP-L \u2502      "plum"
 MPP      \u2502      "gold"
 ```
 """
-function get_vector(
-    daf::DafReader,
+Base.@nospecializeinfer function get_vector(
+    @nospecialize(daf::DafReader),
     axis::AbstractString,
     name::AbstractString;
     default::Union{StorageScalar, StorageVector, Nothing, UndefInitializer} = undef,
 )::Maybe{NamedArray}
-    return Formats.with_data_read_lock(daf, "get_vector of:", name, "of:", axis) do
+    Formats.begin_data_read_lock(daf, "get_vector of:", name, "of:", axis)
+    try
         # Formats.assert_valid_cache(daf)
         require_axis(daf, "for the vector: $(name)", axis)
 
@@ -797,7 +849,7 @@ function get_vector(
         end
 
         if vector !== nothing
-            vector = Formats.read_only_array(vector)
+            vector = Formats.read_only_array(vector::AbstractVector)
             vector = Formats.as_named_vector(daf, axis, vector)
         end
 
@@ -807,10 +859,16 @@ function get_vector(
         ) _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return vector
+    finally
+        Formats.end_data_read_lock(daf, "get_vector of:", name, "of:", axis)
     end
 end
 
-function require_vector(daf::DafReader, axis::AbstractString, name::AbstractString)::Nothing
+Base.@nospecializeinfer function require_vector(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+    name::AbstractString,
+)::Nothing
     if !Formats.format_has_vector(daf, axis, name)
         error(chomp("""
                     missing vector: $(name)
@@ -837,8 +895,13 @@ vector_metadata(example_cells_daf(), "gene", "is_lateral")
 PropertyMetadata(Bool, false, nothing, nothing, false)
 ```
 """
-function vector_metadata(daf::DafReader, axis::AbstractString, name::AbstractString)::PropertyMetadata
-    return Formats.with_data_read_lock(daf, "vector_metadata of:", name, "of:", axis) do
+Base.@nospecializeinfer function vector_metadata(
+    @nospecialize(daf::DafReader),
+    axis::AbstractString,
+    name::AbstractString,
+)::PropertyMetadata
+    Formats.begin_data_read_lock(daf, "vector_metadata of:", name, "of:", axis)
+    try
         require_axis(daf, "for the vector: $(name)", axis)
         if name == "name"
             result = PropertyMetadata(String, false, nothing, nothing, false)
@@ -851,6 +914,8 @@ function vector_metadata(daf::DafReader, axis::AbstractString, name::AbstractStr
         @debug "vector_metadata daf: $(brief(daf)) axis: $(axis) name: $(name) result: $(brief(result))" _group =
             :daf_gets
         return result
+    finally
+        Formats.end_data_read_lock(daf, "vector_metadata of:", name, "of:", axis)
     end
 end
 
@@ -880,15 +945,16 @@ has_matrix(example_cells_daf(), "gene", "cell", "UMIs")
 true
 ```
 """
-function has_matrix(
-    daf::DafReader,
+Base.@nospecializeinfer function has_matrix(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString;
     relayout::Bool = true,
 )::Bool
     relayout = relayout && rows_axis != columns_axis
-    return Formats.with_data_read_lock(daf, "has_matrix of:", name, "of:", rows_axis, "and:", columns_axis) do
+    Formats.begin_data_read_lock(daf, "has_matrix of:", name, "of:", rows_axis, "and:", columns_axis)
+    try
         require_axis(daf, "for the rows of the matrix: $(name)", rows_axis)
         require_axis(daf, "for the columns of the matrix: $(name)", columns_axis)
 
@@ -900,6 +966,8 @@ function has_matrix(
             "relayout: $(relayout) result: $(brief(result))"
         ) _group = :daf_gets
         return result
+    finally
+        Formats.end_data_read_lock(daf, "has_matrix of:", name, "of:", rows_axis, "and:", columns_axis)
     end
 end
 
@@ -936,15 +1004,16 @@ String.(matrices_set(example_cells_daf(), "gene", "cell"))
  "UMIs"
 ```
 """
-function matrices_set(
-    daf::DafReader,
+Base.@nospecializeinfer function matrices_set(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString;
     tensors::Bool = true,
     relayout::Bool = true,
 )::Set{String}
     relayout = relayout && rows_axis != columns_axis
-    return Formats.with_data_read_lock(daf, "matrices_set of:", rows_axis, "and:", columns_axis) do
+    Formats.begin_data_read_lock(daf, "matrices_set of:", rows_axis, "and:", columns_axis)
+    try
         # Formats.assert_valid_cache(daf)
 
         require_axis(daf, "for the rows of: matrices_set", rows_axis)
@@ -981,11 +1050,13 @@ function matrices_set(
         ) _group = :daf_gets
         # Formats.assert_valid_cache(daf)
         return names
+    finally
+        Formats.end_data_read_lock(daf, "matrices_set of:", rows_axis, "and:", columns_axis)
     end
 end
 
-function require_matrix(
-    daf::DafReader,
+Base.@nospecializeinfer function require_matrix(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString;
@@ -1030,13 +1101,14 @@ matrix_metadata(example_cells_daf(), "cell", "gene", "UMIs")
 PropertyMetadata(UInt8, false, nothing, nothing, false)
 ```
 """
-function matrix_metadata(
-    daf::DafReader,
+Base.@nospecializeinfer function matrix_metadata(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
 )::PropertyMetadata
-    return Formats.with_data_read_lock(daf, "matrix_metadata of:", name, "of:", rows_axis, "and:", columns_axis) do
+    Formats.begin_data_read_lock(daf, "matrix_metadata of:", name, "of:", rows_axis, "and:", columns_axis)
+    try
         require_axis(daf, "for the rows of the matrix: $(name)", rows_axis)
         require_axis(daf, "for the columns of the matrix: $(name)", columns_axis)
         require_matrix(daf, rows_axis, columns_axis, name; relayout = false)
@@ -1046,6 +1118,8 @@ function matrix_metadata(
             "name: $(name) result: $(brief(result))"
         ) _group = :daf_gets
         return result
+    finally
+        Formats.end_data_read_lock(daf, "matrix_metadata of:", name, "of:", rows_axis, "and:", columns_axis)
     end
 end
 
@@ -1101,8 +1175,8 @@ TTC3            \u2502 0.000111978   0.00011131     0.000100166  0.000122469
 HMGN1           \u2502 0.000345676  0.000287754  \u2026  0.000264526  0.000160654
 ```
 """
-function get_matrix(
-    daf::DafReader,
+Base.@nospecializeinfer function get_matrix(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString;
@@ -1110,7 +1184,8 @@ function get_matrix(
     relayout::Bool = true,
 )::Maybe{NamedArray}
     relayout = relayout && rows_axis != columns_axis
-    return Formats.with_data_read_lock(daf, "get_matrix of:", name, "of:", rows_axis, "and:", columns_axis) do
+    Formats.begin_data_read_lock(daf, "get_matrix of:", name, "of:", rows_axis, "and:", columns_axis)
+    try
         # Formats.assert_valid_cache(daf)
 
         require_axis(daf, "for the rows of the matrix: $(name)", rows_axis)
@@ -1185,11 +1260,13 @@ function get_matrix(
         ) _group = :daf_gets
         # # Formats.assert_valid_cache(daf)
         return matrix
+    finally
+        Formats.end_data_read_lock(daf, "get_matrix of:", name, "of:", rows_axis, "and:", columns_axis)
     end
 end
 
-function assert_valid_matrix(
-    daf::DafReader,
+Base.@nospecializeinfer function assert_valid_matrix(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1251,8 +1328,8 @@ println(matrix_version_counter(metacells, "metacell", "gene", "fraction") > prev
 true
 ```
 """
-function matrix_version_counter(
-    daf::DafReader,
+Base.@nospecializeinfer function matrix_version_counter(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1274,8 +1351,8 @@ function require_column_major(matrix::StorageMatrix)::Nothing
     end
 end
 
-function require_axis_length(
-    daf::DafReader,
+Base.@nospecializeinfer function require_axis_length(
+    @nospecialize(daf::DafReader),
     what_length::StorageInteger,
     vector_name::AbstractString,
     axis::AbstractString,
@@ -1292,8 +1369,8 @@ function require_axis_length(
     return nothing
 end
 
-function require_axis_names(
-    daf::DafReader,
+Base.@nospecializeinfer function require_axis_names(
+    @nospecialize(daf::DafReader),
     axis::AbstractString,
     what::AbstractString,
     names_dict::AbstractDict{<:AbstractString},
@@ -1424,17 +1501,25 @@ chain:
       edge_weight: 7 x 7 x Float32 (Dense)
 ```
 """
-function description(daf::DafReader; cache::Bool = false, deep::Bool = false, tensors::Bool = true)::String
-    return Formats.with_data_read_lock(daf, "description") do
+Base.@nospecializeinfer function description(
+    @nospecialize(daf::DafReader);
+    cache::Bool = false,
+    deep::Bool = false,
+    tensors::Bool = true,
+)::String
+    Formats.begin_data_read_lock(daf, "description")
+    try
         lines = String[]
         description(daf, "", lines; cache, deep, tensors)
         push!(lines, "")
         return join(lines, "\n")
+    finally
+        Formats.end_data_read_lock(daf, "description")
     end
 end
 
-function description(
-    daf::DafReader,
+Base.@nospecializeinfer function description(
+    @nospecialize(daf::DafReader),
     indent::AbstractString,
     lines::Vector{String};
     cache::Bool,
@@ -1455,11 +1540,9 @@ function description(
 
     scalars_description(daf, indent, lines)
 
-    axes = collect(axes_set(daf))
+    axes = sorted_names(axes_set(daf))
 
     if !isempty(axes)
-        sort!(axes)
-
         if tensors
             matrices_per_tensor_per_axes_per_axis =
                 Dict{String, Dict{Tuple{String, String}, Dict{String, Set{String}}}}()
@@ -1487,10 +1570,19 @@ function description(
     return nothing
 end
 
-function scalars_description(daf::DafReader, indent::AbstractString, lines::Vector{String})::Nothing
-    scalars = collect(scalars_set(daf))
+# The `names` in sorted order. Its own method calls `collect` and `sort!` statically, which a caller that isn't
+# specialized on its `Daf` type would dispatch at run time.
+function sorted_names(names::AbstractSet{<:AbstractString})::Vector{String}
+    return sort!(collect(names))
+end
+
+Base.@nospecializeinfer function scalars_description(
+    @nospecialize(daf::DafReader),
+    indent::AbstractString,
+    lines::Vector{String},
+)::Nothing
+    scalars = sorted_names(scalars_set(daf))
     if !isempty(scalars)
-        sort!(scalars)
         push!(lines, "$(indent)scalars:")
         for scalar in scalars
             push!(lines, "$(indent)  $(scalar): $(brief(get_scalar(daf, scalar)))")
@@ -1499,8 +1591,8 @@ function scalars_description(daf::DafReader, indent::AbstractString, lines::Vect
     return nothing
 end
 
-function axes_description(
-    daf::DafReader,
+Base.@nospecializeinfer function axes_description(
+    @nospecialize(daf::DafReader),
     axes::AbstractVector{<:AbstractString},
     indent::AbstractString,
     lines::Vector{String},
@@ -1512,21 +1604,20 @@ function axes_description(
     return nothing
 end
 
-function vectors_description(
-    daf::DafReader,
+Base.@nospecializeinfer function vectors_description(
+    @nospecialize(daf::DafReader),
     axes::AbstractVector{<:AbstractString},
     indent::AbstractString,
     lines::Vector{String},
 )::Nothing
     is_first = true
     for axis in axes
-        vectors = collect(Formats.get_vectors_set_through_cache(daf, axis))
+        vectors = sorted_names(Formats.get_vectors_set_through_cache(daf, axis))
         if !isempty(vectors)
             if is_first
                 push!(lines, "$(indent)vectors:")
                 is_first = false
             end
-            sort!(vectors)
             push!(lines, "$(indent)  $(axis):")
             n_entries = axis_length(daf, axis)
             for vector in vectors
@@ -1566,8 +1657,8 @@ function property_description(
 end
 
 # The number of `true` values of a `Bool` matrix, or `nothing` for any other matrix.
-function n_true_matrix_values(
-    daf::DafReader,
+Base.@nospecializeinfer function n_true_matrix_values(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString,
     name::AbstractString,
@@ -1582,12 +1673,16 @@ function n_true_matrix_values(
     end
 end
 
-function matrix_shape(daf::DafReader, rows_axis::AbstractString, columns_axis::AbstractString)::String
+Base.@nospecializeinfer function matrix_shape(
+    @nospecialize(daf::DafReader),
+    rows_axis::AbstractString,
+    columns_axis::AbstractString,
+)::String
     return "$(delimited_number(axis_length(daf, rows_axis))) x $(delimited_number(axis_length(daf, columns_axis)))"
 end
 
-function matrices_description(
-    daf::DafReader,
+Base.@nospecializeinfer function matrices_description(
+    @nospecialize(daf::DafReader),
     axes::AbstractVector{<:AbstractString},
     indent::AbstractString,
     lines::Vector{String};
@@ -1596,9 +1691,8 @@ function matrices_description(
     is_first_matrix = true
     for rows_axis in axes
         for columns_axis in axes
-            matrices = collect(matrices_set(daf, rows_axis, columns_axis; relayout = false, tensors))
+            matrices = sorted_names(matrices_set(daf, rows_axis, columns_axis; relayout = false, tensors))
             if !isempty(matrices)
-                sort!(matrices)
                 is_first_axes = true
                 shape = matrix_shape(daf, rows_axis, columns_axis)
                 n_elements = axis_length(daf, rows_axis) * axis_length(daf, columns_axis)
@@ -1626,8 +1720,8 @@ function matrices_description(
     return nothing
 end
 
-function tensors_description(
-    daf::DafReader,
+Base.@nospecializeinfer function tensors_description(
+    @nospecialize(daf::DafReader),
     indent::AbstractString,
     lines::Vector{String},
     matrices_per_tensor_per_axes_per_axis::Dict{String, Dict{Tuple{String, String}, Dict{String, Set{String}}}},
@@ -1701,17 +1795,22 @@ function tensors_description(
     return nothing
 end
 
-function cache_description(daf::DafReader, indent::AbstractString, lines::Vector{String})::Nothing
-    Formats.with_cache_read_lock(daf, "cache for: description") do
+Base.@nospecializeinfer function cache_description(
+    @nospecialize(daf::DafReader),
+    indent::AbstractString,
+    lines::Vector{String},
+)::Nothing
+    Formats.begin_cache_read_lock(daf, "cache for: description")
+    try
         is_first = true
-        cache_keys = collect(keys(daf.internal.cache))
+        cache_keys = collect(keys(Formats.get_internal(daf).cache))
         sort!(cache_keys; lt = cache_key_is_less)
         for key in cache_keys
             if is_first
                 push!(lines, "$(indent)cache:")
                 is_first = false
             end
-            cache_entry = daf.internal.cache[key]
+            cache_entry = Formats.get_internal(daf).cache[key]
             value = cache_entry.data
             if value isa Formats.PendingResult
                 value_description = "pending"
@@ -1724,6 +1823,8 @@ function cache_description(daf::DafReader, indent::AbstractString, lines::Vector
             key = replace("$(key)", "'" => "''")
             push!(lines, "$(indent)  '$(key)': ($(cache_entry.cache_group)) $(value_description)")
         end
+    finally
+        Formats.end_cache_read_lock(daf, "cache for: description")
     end
     return nothing
 end
@@ -1740,15 +1841,18 @@ function cache_key_is_less(left::CacheKey, right::CacheKey)::Bool
     return (left_type, left_key) < (right_type, right_key)
 end
 
-function TanayLabUtilities.Brief.brief(daf::DafReader; name::Maybe{AbstractString} = nothing)::AbstractString
+Base.@nospecializeinfer function TanayLabUtilities.Brief.brief(
+    @nospecialize(daf::DafReader);
+    name::Maybe{AbstractString} = nothing,
+)::AbstractString
     if name === nothing
         name = daf.name
     end
     return "$(nameof(typeof(daf))) $(name)"
 end
 
-function collect_tensors(
-    daf::DafReader,
+Base.@nospecializeinfer function collect_tensors(
+    @nospecialize(daf::DafReader),
     rows_axis::AbstractString,
     columns_axis::AbstractString;
     matrices_per_tensor_per_axes_per_axis::Dict{String, Dict{Tuple{String, String}, Dict{String, Set{String}}}},
@@ -1816,7 +1920,8 @@ least partially) in-memory and will disappear when the current process is termin
     specific group inside an `HDF5` file. That is, the reported path isn't necessarily the path of a disk file or
     directory.
 """
-function complete_path(::DafReader)::Maybe{AbstractString}
+Base.@nospecializeinfer function complete_path(::DafReader)::Maybe{AbstractString}
+    @nospecialize
     return nothing
 end
 

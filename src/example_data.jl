@@ -114,7 +114,7 @@ function example_daf(which::Char; name::AbstractString)::MemoryDaf
     return daf
 end
 
-function load_axis(daf::DafWriter, which::Char, file::AbstractString)::Nothing
+Base.@nospecializeinfer function load_axis(@nospecialize(daf::DafWriter), which::Char, file::AbstractString)::Nothing
     parts = split(file, ".")
     @assert length(parts) == 3
     kind, axis, suffix = parts
@@ -128,7 +128,7 @@ function load_axis(daf::DafWriter, which::Char, file::AbstractString)::Nothing
     return nothing
 end
 
-function load_vector(daf::DafWriter, which::Char, file::AbstractString)::Nothing
+Base.@nospecializeinfer function load_vector(@nospecialize(daf::DafWriter), which::Char, file::AbstractString)::Nothing
     parts = split(file, ".")
     @assert length(parts) == 4
     kind, axis, property, suffix = parts
@@ -164,7 +164,7 @@ function cast_vector(vector::AbstractVector{<:AbstractString})::AbstractVector
     return vector
 end
 
-function load_matrix(daf::DafWriter, which::Char, file::AbstractString)::Nothing
+Base.@nospecializeinfer function load_matrix(@nospecialize(daf::DafWriter), which::Char, file::AbstractString)::Nothing
     parts = split(file, ".")
     @assert length(parts) == 5
     kind, lines_axis, values_axis, property, suffix = parts

@@ -1372,31 +1372,35 @@ or even `"@ cell" |> get_query(daf)`.
     mostly used for one-off queries (and in interactive sessions, etc.) while `get_query` is used for more "fundamental"
     queries that are expected to be re-used.
 """
-function get_query(daf::DafReader; cache::Bool = true)::Tuple{DafReader, Bool}
+Base.@nospecializeinfer function get_query(@nospecialize(daf::DafReader); cache::Bool = true)::Tuple{DafReader, Bool}
     return (daf, cache)
 end
 
-function Base.:(|>)(
+Base.@nospecializeinfer function Base.:(|>)(
     query::QueryString,
-    daf_cache::Tuple{DafReader, Bool},
+    @nospecialize(daf_cache::Tuple{DafReader, Bool}),
 )::Union{Set{String}, StorageScalar, NamedArray}
     daf, cache = daf_cache
     return get_query(daf, query; cache)
 end
 
-function Base.getindex(daf::DafReader, query::QueryString)::Union{Set{String}, StorageScalar, NamedArray}
+Base.@nospecializeinfer function Base.getindex(
+    @nospecialize(daf::DafReader),
+    query::QueryString,
+)::Union{Set{String}, StorageScalar, NamedArray}
     return get_query(daf, query; cache = false)
 end
 
-function get_query(
-    daf::DafReader,
+Base.@nospecializeinfer function get_query(
+    @nospecialize(daf::DafReader),
     query_string::QueryString;
     cache::Bool = true,
 )::Union{Set{String}, StorageScalar, NamedArray}
     query_sequence = as_query_sequence(query_string)
     cache_key = (CachedQuery, "$(query_sequence)", :value)
     verify_contract_query(daf, cache_key)
-    return Formats.with_data_read_lock(daf, "for get_query of:", cache_key) do
+    Formats.begin_data_read_lock(daf, "for get_query of:", cache_key)
+    try
         if cache
             result = Formats.get_slow_through_cache(
                 daf,
@@ -1418,10 +1422,13 @@ function get_query(
             "get_query daf: $(brief(daf)) query_sequence: $(query_sequence) cache: $(cache) result: $(brief(result))"
         ) _group = :daf_queries
         return result
+    finally
+        Formats.end_data_read_lock(daf, "for get_query of:", cache_key)
     end
 end
 
-function verify_contract_query(::DafReader, ::CacheKey)::Nothing
+Base.@nospecializeinfer function verify_contract_query(::DafReader, ::CacheKey)::Nothing
+    @nospecialize
     return nothing
 end
 
@@ -1770,6 +1777,7 @@ function next_matching_operations(
 
     next_operation_index = query_state.next_operation_index
     for expectation in expected
+        query_operation = nothing
         if next_operation_index > length(query_state.query_sequence.query_operations)
             is_match = false
         else
@@ -1788,7 +1796,7 @@ function next_matching_operations(
         end
 
         if is_match
-            push!(matching_operations, query_operation)  # NOJET
+            push!(matching_operations, query_operation)
             next_operation_index += 1
         elseif expectation isa Optional
             push!(matching_operations, nothing)
@@ -1801,13 +1809,16 @@ function next_matching_operations(
     return matching_operations
 end
 
-function get_query_result(
-    daf::DafReader,
+Base.@nospecializeinfer function get_query_result(
+    @nospecialize(daf::DafReader),
     query_sequence::QuerySequence,
 )::Tuple{Union{Set{String}, StorageScalar, NamedArray}, Set{CacheKey}}
-    query_state = Formats.with_data_read_lock(daf, "for get_query:", query_sequence) do
+    Formats.begin_data_read_lock(daf, "for get_query:", query_sequence)
+    query_state = try
         @debug "get_query daf: $(brief(daf)) query: $(query_sequence)" _group = :daf_queries
-        return get_query_final_state(daf, query_sequence, :compute)
+        get_query_final_state(daf, query_sequence, :compute)
+    finally
+        Formats.end_data_read_lock(daf, "for get_query:", query_sequence)
     end
     dependency_keys = query_state.dependency_keys
     @assert dependency_keys !== nothing
@@ -1893,7 +1904,10 @@ end
 
 # The dict of the entries of the `vector_state` of a result. The entries of a whole axis use the cached dict of the
 # axis.
-function dict_of_entries(daf::DafReader, vector_state::VectorState)::AbstractDict{<:AbstractString, <:Integer}
+Base.@nospecializeinfer function dict_of_entries(
+    @nospecialize(daf::DafReader),
+    vector_state::VectorState,
+)::AbstractDict{<:AbstractString, <:Integer}
     vector_entries = vector_state.vector_entries
     @assert vector_entries !== nothing
     axis_name = vector_state.entries_axis_name
@@ -1904,7 +1918,11 @@ function dict_of_entries(daf::DafReader, vector_state::VectorState)::AbstractDic
     end
 end
 
-function get_query_final_state(daf::Maybe{DafReader}, query_sequence::QuerySequence, what_for::Symbol)::QueryState
+Base.@nospecializeinfer function get_query_final_state(
+    @nospecialize(daf::Maybe{DafReader}),
+    query_sequence::QuerySequence,
+    what_for::Symbol,
+)::QueryState
     if what_for == :compute
         dependency_keys = Set{CacheKey}()
     else
@@ -1956,14 +1974,17 @@ end
 
 Return whether the `query` can be successfully applied to the `Daf` data.
 """
-function has_query(daf::DafReader, query_string::QueryString)::Bool
+Base.@nospecializeinfer function has_query(@nospecialize(daf::DafReader), query_string::QueryString)::Bool
     return has_query(daf, as_query_sequence(query_string))
 end
 
-function has_query(daf::DafReader, query_sequence::QuerySequence)::Bool
-    return Formats.with_data_read_lock(daf, "for has_query:", query_sequence) do
+Base.@nospecializeinfer function has_query(@nospecialize(daf::DafReader), query_sequence::QuerySequence)::Bool
+    Formats.begin_data_read_lock(daf, "for has_query:", query_sequence)
+    try
         query_state = get_query_final_state(daf, query_sequence, :exists)
         return is_complete(query_state) && query_state.exists
+    finally
+        Formats.end_data_read_lock(daf, "for has_query:", query_sequence)
     end
 end
 
@@ -2039,10 +2060,13 @@ Whether computing the `query` for the `daf` data requires `relayout` of some mat
 syntactically valid and that the query can be computed, though it may still fail if applied to specific data due to
 invalid values or types.
 """
-function query_requires_relayout(daf::DafReader, query_string::QueryString)::Bool
+Base.@nospecializeinfer function query_requires_relayout(@nospecialize(daf::DafReader), query_string::QueryString)::Bool
     query_sequence = as_query_sequence(query_string)
-    query_state = Formats.with_data_read_lock(daf, "for requires_relayout:", query_sequence) do
-        return get_query_final_state(daf, query_sequence, :requires_relayout)
+    Formats.begin_data_read_lock(daf, "for requires_relayout:", query_sequence)
+    query_state = try
+        get_query_final_state(daf, query_sequence, :requires_relayout)
+    finally
+        Formats.end_data_read_lock(daf, "for requires_relayout:", query_sequence)
     end
 
     return query_state.requires_relayout
@@ -5625,7 +5649,10 @@ function matrix_property_is_axis(
     return nothing
 end
 
-function axis_of_property(daf::DafReader, property_name::AbstractString)::AbstractString
+Base.@nospecializeinfer function axis_of_property(
+    @nospecialize(daf::DafReader),
+    property_name::AbstractString,
+)::AbstractString
     if has_axis(daf, property_name)
         return property_name
     end
@@ -6074,8 +6101,8 @@ By default, this will not `cache` the results of the queries.
 The columns of the frame are the data's own read-only arrays, not copies. Writing into a column raises an error. To get
 a frame you can edit, use `mapcols(collect, frame)` (a `copy` of the frame keeps its columns read-only).
 """
-function get_frame(
-    daf::DafReader,
+Base.@nospecializeinfer function get_frame(
+    @nospecialize(daf::DafReader),
     axis::QueryString,
     columns::Maybe{FrameColumns} = nothing;
     cache::Bool = false,
