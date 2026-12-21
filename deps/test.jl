@@ -35,13 +35,15 @@ detect_problems = EarlyFilteredLogger(global_logger()) do log_args
 end
 global_logger(detect_problems)
 
-# If `METACELLS_TRACE_COMPILE` is set to a directory (`1` means `metacells_compiles` in the working directory), the test
-# process writes its compile trace there, as `trace.<pid>.jl`, with the time of each compile on Julia 1.12 and later.
+# If `METACELLS_TRACE_COMPILE` is set to a base name `P` (`1` means `metacells_compiles` in the working directory), the
+# test process writes its compile trace to `P.<pid>.jl`, with the time of each compile on Julia 1.12 and later. The
+# parent directories of `P` are made as needed.
 julia_args = ["--compiled-modules=strict"]
-trace_directory = get(ENV, "METACELLS_TRACE_COMPILE", "")
-if !isempty(trace_directory)
-    trace_directory = abspath(trace_directory == "1" ? "metacells_compiles" : trace_directory)
-    push!(julia_args, "--trace-compile=$(joinpath(mkpath(trace_directory), "trace.$(getpid()).jl"))")
+trace_prefix = get(ENV, "METACELLS_TRACE_COMPILE", "")
+if !isempty(trace_prefix)
+    trace_prefix = abspath(trace_prefix == "1" ? "metacells_compiles" : trace_prefix)
+    mkpath(dirname(trace_prefix))
+    push!(julia_args, "--trace-compile=$(trace_prefix).$(getpid()).jl")
     if VERSION >= v"1.12"
         push!(julia_args, "--trace-compile-timing")
     end
