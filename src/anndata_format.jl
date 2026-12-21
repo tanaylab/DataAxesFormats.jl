@@ -667,6 +667,8 @@ stored in the returned new `AnnData` object.
 
     if h5ad !== nothing
         flame_timed("writeh5ad") do
+            # Muon (0.3.0 to 0.3.3) ignores `compress` for the arrays of a sparse matrix, and writes them with deflate
+            # level 9, on one thread. So writing a large sparse `X` is slow.
             writeh5ad(h5ad, adata; compress = UInt8(0))
             return nothing
         end
