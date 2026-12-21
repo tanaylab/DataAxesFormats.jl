@@ -3,6 +3,37 @@ using TOML
 
 source_directory = abspath("src")
 
+const NOSPECIALIZE_OPEN = codeunits("@nospecialize(")
+
+# Give the workspace the Julia file at `path`, with each `@nospecialize(` and its `)` turned into spaces. The lines and
+# columns stay the same. StaticLint misreads a keyword declared as `@nospecialize(...)`. It reports one with a default
+# as unused, and a call which passes any such keyword as passing an unknown keyword.
+function add_julia_file!(workspace::JuliaWorkspace, path::AbstractString)::Nothing
+    bytes = read(path)
+    start = 1
+    while (open_range = findnext(NOSPECIALIZE_OPEN, bytes, start)) !== nothing
+        depth = 1
+        index = last(open_range)
+        while depth > 0
+            index += 1
+            if index > length(bytes)
+                error("$(path): no ')' closes the '@nospecialize(' at byte $(first(open_range))")
+            end
+            byte = bytes[index]
+            if byte in codeunits("([{")
+                depth += 1
+            elseif byte in codeunits(")]}")
+                depth -= 1
+            end
+        end
+        bytes[open_range] .= UInt8(' ')
+        bytes[index] = UInt8(' ')
+        start = last(open_range) + 1
+    end
+    add_file!(workspace, TextFile(JuliaWorkspaces.URIs2.filepath2uri(path), SourceText(String(bytes), "julia")))
+    return nothing
+end
+
 # Only the package itself, so the tool environments in `deps/` aren't indexed.
 workspace = JuliaWorkspace(; dynamic = DynamicIndexingOnly)
 add_file_from_disc!(workspace, abspath("Project.toml"))
@@ -18,7 +49,7 @@ end
 
 for file_name in readdir(source_directory)
     if endswith(file_name, ".jl")
-        add_file_from_disc!(workspace, joinpath(source_directory, file_name))
+        add_julia_file!(workspace, joinpath(source_directory, file_name))
     end
 end
 
@@ -43,7 +74,7 @@ while !isempty(pending_names)
         for (directory, _, file_names) in walkdir(joinpath(dependency_directory, "src"))
             for file_name in file_names
                 if endswith(file_name, ".jl")
-                    add_file_from_disc!(workspace, joinpath(directory, file_name))
+                    add_julia_file!(workspace, joinpath(directory, file_name))
                 end
             end
         end
