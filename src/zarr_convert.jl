@@ -263,9 +263,8 @@ end
 # format guarantees it exists after every writable open.
 function read_zarr_consolidated_dict(zarr_path::AbstractString)::Dict{String, Any}
     root_zarr_json = read_json_dict("$(zarr_path)/zarr.json")
-    consolidated_field = root_zarr_json["consolidated_metadata"]::AbstractDict
-    metadata = consolidated_field["metadata"]::AbstractDict
-    return Dict{String, Any}(String(key) => value for (key, value) in metadata)
+    consolidated_field = root_zarr_json["consolidated_metadata"]::Dict{String, Any}
+    return consolidated_field["metadata"]::Dict{String, Any}
 end
 
 Base.@nospecializeinfer function zarr_vector_to_files(;
@@ -747,8 +746,7 @@ end
 # mapping; missing or malformed `metadata.json` is a hard error since the format guarantees it exists after every
 # writable open.
 function read_files_consolidated_dict(files_path::AbstractString)::Dict{String, Any}
-    parsed = read_json_dict("$(files_path)/metadata.json")
-    return Dict{String, Any}(String(key) => value for (key, value) in parsed)
+    return read_json_dict("$(files_path)/metadata.json")
 end
 
 Base.@nospecializeinfer function files_vector_to_zarr(;
@@ -1057,9 +1055,9 @@ function hardlink_v3_chunk(source::AbstractString, destination::AbstractString):
 end
 
 function read_json_dict(path::AbstractString)::Dict{String, Any}
-    json = JSON.parsefile(path)
-    @assert json isa AbstractDict
-    return Dict{String, Any}(String(k) => v for (k, v) in json)
+    json = JSON.parsefile(path; dicttype = Dict{String, Any})
+    @assert json isa Dict{String, Any}
+    return json
 end
 
 function is_string_v3_dtype(zarr_json::AbstractDict)::Bool

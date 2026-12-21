@@ -5092,6 +5092,8 @@ nested_test("data") do
                 # `consolidated_metadata` field even before any write happens.
                 @test haskey(JSON.parse(read("$(zarr_path)/zarr.json", String)), "consolidated_metadata")
                 set_scalar!(daf, "depth", 2)
+                # Each `set!` appends to root `zarr.json` in place, so it stays the same file.
+                root_inode = stat("$(zarr_path)/zarr.json").inode
 
                 add_axis!(daf, "cell", CELL_NAMES)
                 add_axis!(daf, "gene", GENE_NAMES)
@@ -5121,6 +5123,24 @@ nested_test("data") do
                 @test metadata["matrices/cell/gene/counts"]["node_type"] == "array"
                 @test metadata["vectors/gene/weight"]["node_type"] == "group"
                 @test metadata["vectors/gene/weight/nzind"]["node_type"] == "array"
+                @test metadata["vectors/gene/weight/nzval"]["node_type"] == "array"
+                @test stat("$(zarr_path)/zarr.json").inode == root_inode
+
+                # A root `zarr.json` changed by someone else is rewritten rather than appended to.
+                write("$(zarr_path)/zarr.json", read("$(zarr_path)/zarr.json", String) * "\n")
+                set_scalar!(daf, "version", 1)
+                metadata = read_consolidated(zarr_path)
+                @test metadata["scalars/version"]["node_type"] == "array"
+                @test metadata["vectors/gene/score"]["node_type"] == "array"
+
+                # A crash during an append leaves a torn root `zarr.json`. The next open cuts the consolidated
+                # metadata out of it and rebuilds it.
+                root_bytes = read("$(zarr_path)/zarr.json")
+                write("$(zarr_path)/zarr.json", root_bytes[1:(end - 10)])
+                daf = ZarrDaf(zarr_path, "r+"; name = "zarr!")
+                @test get_scalar(daf, "version") == 1
+                metadata = read_consolidated(zarr_path)
+                @test metadata["scalars/version"]["node_type"] == "array"
                 @test metadata["vectors/gene/weight/nzval"]["node_type"] == "array"
 
                 delete_vector!(daf, "gene", "marker")

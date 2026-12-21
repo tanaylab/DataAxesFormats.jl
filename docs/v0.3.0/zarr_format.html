@@ -639,23 +639,23 @@
 <code>zarr-python
 </code>&#39;s writer happens to sort by (depth, casefolded NFKC name) but its reader does not require it. On every property 
 <code>set!
-</code> / 
-<code>delete!
-</code> we update the field in the root 
+</code> we append the new entries to the field in place, writing over the closing 
+<code>}}}
+</code> of the root 
 <code>zarr.json
-</code> (full file rewrite per operation, which is unavoidable since 
-<code>zarr.json
-</code> is one document; we cache the serialized bytes of the 
-<code>metadata
-</code> sub-dict and append in place rather than re-serializing every existing entry, so per-
+</code>, so a 
 <code>set!
-</code> CPU work is O(size-of-one-descriptor)). On every open (read or write), if the field is missing we attempt to rebuild it by walking the per-node 
+</code> costs O(size-of-one-descriptor). On every 
+<code>delete!
+</code> we rewrite the whole file. On every open (read or write), if the field is missing we attempt to rebuild it by walking the per-node 
 <code>zarr.json
 </code> files; the rebuild is best-effort with the same swallow-on-read-only-frozen-filesystem semantics as 
 <code>FilesDaf
 </code>&#39;s 
 <code>metadata.json
-</code>.
+</code>. If the root 
+<code>zarr.json
+</code> doesn&#39;t parse, as a crash during an append leaves it, the open first cuts the field out of it, keeping the group&#39;s attributes, and then rebuilds it.
 </p>
 </li>
 </ul>
@@ -1126,13 +1126,13 @@
 </p>
 </div>
 </div>
-<div class="admonition is-warning" id="Warning-e1872fc17ff50056">
+<div class="admonition is-warning" id="Warning-fe5e94429d3fbab8">
 <header class="admonition-header">Warning
-<a class="admonition-anchor" href="#Warning-e1872fc17ff50056" title="Permalink">
+<a class="admonition-anchor" href="#Warning-fe5e94429d3fbab8" title="Permalink">
 </a>
 </header>
 <div class="admonition-body">
-<p>The byte-surgery append on 
+<p>The in-place append to 
 <code>consolidated_metadata.metadata
 </code> and the atomic stage-rename rewrite of root 
 <code>zarr.json

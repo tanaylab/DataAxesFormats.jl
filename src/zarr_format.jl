@@ -119,12 +119,12 @@ existing Zarr-based convention such as [`OME-NGFF`](https://ngff.openmicroscopy.
     `MetadataV3` that the per-node file holds, including its own `attributes`. `kind` is always `"inline"`;
     `must_understand` is always `false`. Order of keys inside `metadata` is not significant for interop;
     `zarr-python`'s writer happens to sort by (depth, casefolded NFKC name) but its reader does not require it.
-    On every property `set!` / `delete!` we update the field in the root `zarr.json` (full file rewrite per
-    operation, which is unavoidable since `zarr.json` is one document; we cache the serialized bytes of the
-    `metadata` sub-dict and append in place rather than re-serializing every existing entry, so per-`set!` CPU
-    work is O(size-of-one-descriptor)). On every open (read or write), if the field is missing we attempt to
-    rebuild it by walking the per-node `zarr.json` files; the rebuild is best-effort with the same
-    swallow-on-read-only-frozen-filesystem semantics as `FilesDaf`'s `metadata.json`.
+    On every property `set!` we append the new entries to the field in place, writing over the closing `}}}` of the
+    root `zarr.json`, so a `set!` costs O(size-of-one-descriptor). On every `delete!` we rewrite the whole file. On
+    every open (read or write), if the field is missing we attempt to rebuild it by walking the per-node `zarr.json`
+    files; the rebuild is best-effort with the same swallow-on-read-only-frozen-filesystem semantics as `FilesDaf`'s
+    `metadata.json`. If the root `zarr.json` doesn't parse, as a crash during an append leaves it, the open first
+    cuts the field out of it, keeping the group's attributes, and then rebuilds it.
 
 Example Zarr v3 directory structure (every group and every array has its own `zarr.json`; an array's chunk data lives
 under its `c/` directory (`c/0` for a 1D array, `c/0/0` for a 2D array); the root group's `zarr.json` holds the `daf`
@@ -477,7 +477,7 @@ error; use `r+` or `w+` to open a sub-daf for writing without truncation.
 
 !!! warning
 
-    The byte-surgery append on `consolidated_metadata.metadata` and the atomic stage-rename rewrite of root
+    The in-place append to `consolidated_metadata.metadata` and the atomic stage-rename rewrite of root
     `zarr.json` assume a single writer at a time. The in-process Daf write lock serializes writers within one Julia
     process; opening the same `.daf.zarr` directory from multiple processes (or multiple machines, e.g. NFS) and
     writing concurrently can interleave rewrites and corrupt the consolidated metadata. Open writable from one
@@ -495,6 +495,10 @@ mutable struct ZarrDaf <: DafWriter
     # literal whose last byte is `}` so the byte-surgery insertion can locate the splice point in O(1). Empty for
     # backends that do not maintain consolidated metadata (`MmapZipStore`, `DictStore`).
     consolidated_metadata_bytes::Vector{UInt8}
+    # The length of `consolidated_metadata_bytes`, and the size of the root `zarr.json`, when this `ZarrDaf` last
+    # wrote that file. Both are 0 until it first writes it.
+    flushed_consolidated_length::Int
+    flushed_root_zarr_json_size::Int
 end
 
 function ZarrDaf(
@@ -545,7 +549,14 @@ function ZarrDaf(
     end
 
     zpath = group_path === nothing ? "" : String(group_path)
-    root = open_or_create_daf_group(store, zpath, full_path; is_read_only, create_if_missing)
+    root = try
+        open_or_create_daf_group(store, zpath, full_path; is_read_only, create_if_missing)
+    catch
+        if !(store isa Zarr.DirectoryStore && cut_torn_root_zarr_json!(full_container_path))
+            rethrow()
+        end
+        open_or_create_daf_group(store, zpath, full_path; is_read_only, create_if_missing)
+    end
 
     if name === nothing && haskey(root.groups, SCALARS)
         scalars_group = root.groups[SCALARS]
@@ -569,7 +580,7 @@ function ZarrDaf(
             shared_resource = shared_handle,
         )
     end
-    daf = ZarrDaf(name, internal, root, mode, full_path, Vector{UInt8}("{}"))
+    daf = ZarrDaf(name, internal, root, mode, full_path, Vector{UInt8}("{}"), 0, 0)
     strip_zarr_zip_consolidated_metadata!(daf)
     ensure_consolidated_metadata!(daf)
     @debug "Daf: $(brief(daf)) root: $(root)" _group = :daf_repos
@@ -643,7 +654,7 @@ function open_http_zarr_daf(url::AbstractString, mode::AbstractString; name::May
         name = String(url)
     end
     name = unique_name(name)
-    daf = ZarrDaf(name, Internal(; is_frozen = true), root, "r", String(url), Vector{UInt8}("{}"))
+    daf = ZarrDaf(name, Internal(; is_frozen = true), root, "r", String(url), Vector{UInt8}("{}"), 0, 0)
     @debug "Daf: $(brief(daf)) root: $(root)" _group = :daf_repos
     return read_only(daf)
 end
@@ -677,6 +688,8 @@ function ZarrDaf(; name::Maybe{AbstractString} = nothing, packed::Bool = false):
         "w+",
         "<memory>",
         Vector{UInt8}("{}"),
+        0,
+        0,
     )
     @debug "Daf: $(brief(daf)) root: $(root)" _group = :daf_repos
     return daf
@@ -1086,19 +1099,18 @@ function refresh_consolidated_metadata!(daf::ZarrDaf)::Nothing
         return nothing
     end
     daf.consolidated_metadata_bytes = build_consolidated_metadata_bytes(daf.root)
-    flush_consolidated_metadata!(daf)
+    write_root_zarr_json!(daf)
     return nothing
 end
 
-# Append a single entry to `daf.consolidated_metadata_bytes` via byte-level surgery on the trailing `}`. `path` is
-# the new node's path relative to the root group (no leading slash, no `/zarr.json` suffix); `descriptor` is the JSON
-# bytes of that node's full v3 metadata blob (matching what `zarr.json` for that node holds on disk). The cache is
-# updated in place; the caller is expected to call [`flush_consolidated_metadata!`](@ref) once after all node
-# registrations to commit the new state to disk. Use multiple `register_consolidated_node!` calls in sequence for
-# multi-node operations (sparse property writes that create a sub-group + sub-arrays, `add_axis` that creates several
-# groups) followed by a single flush, so the per-`set!` cost is one root `zarr.json` rewrite regardless of how many
-# nodes the operation touched. Per-call CPU work is O(size of the new descriptor); rebuild of the cache is O(N) and
-# done only on `delete!`/reorder via [`refresh_consolidated_metadata!`](@ref).
+# Append a single entry to `daf.consolidated_metadata_bytes` in place, over its trailing `}`. `path` is the new node's
+# path relative to the root group (no leading slash, no `/zarr.json` suffix); `descriptor` is the JSON bytes of that
+# node's full v3 metadata blob (matching what `zarr.json` for that node holds on disk). The caller is expected to call
+# [`flush_consolidated_metadata!`](@ref) once after all node registrations to commit the new state to disk. Use
+# multiple `register_consolidated_node!` calls in sequence for multi-node operations (sparse property writes that
+# create a sub-group + sub-arrays, `add_axis` that creates several groups) followed by a single flush. Per-call work is
+# O(size of the new descriptor); rebuild of the cache is O(N) and done only on `delete!`/reorder via
+# [`refresh_consolidated_metadata!`](@ref).
 function register_consolidated_node!(daf::ZarrDaf, path::AbstractString, descriptor::AbstractVector{UInt8})::Nothing
     storage = daf.root.storage
     if !(storage isa Zarr.DirectoryStore)
@@ -1106,17 +1118,14 @@ function register_consolidated_node!(daf::ZarrDaf, path::AbstractString, descrip
     end
     cached = daf.consolidated_metadata_bytes
     @assert !isempty(cached) && cached[end] == UInt8('}')
-    encoded_key = Vector{UInt8}(JSON.json(String(path)))
-    io = IOBuffer()
-    # The "was `{}`" branch is unreachable in normal flow but kept for correctness.
-    if length(cached) == 2  # was the empty object `{}`  # UNTESTED
-        write(io, UInt8('{'))  # UNTESTED
-    else
-        write(io, @view cached[1:(end - 1)])
-        write(io, UInt8(','))
+    pop!(cached)
+    if length(cached) > 1
+        push!(cached, UInt8(','))
     end
-    write(io, encoded_key, UInt8(':'), descriptor, UInt8('}'))
-    daf.consolidated_metadata_bytes = take!(io)
+    append!(cached, codeunits(JSON.json(String(path))))
+    push!(cached, UInt8(':'))
+    append!(cached, descriptor)
+    push!(cached, UInt8('}'))
     return nothing
 end
 
@@ -1139,16 +1148,61 @@ function register_consolidated_subtree!(daf::ZarrDaf, prefix::AbstractString, gr
     return nothing
 end
 
-# Atomically rewrite root `zarr.json` from the current `daf.consolidated_metadata_bytes` cache. Called once at the end
-# of any `set!` (after one or more `register_consolidated_node!` / `register_consolidated_subtree!` calls) and at the
-# end of `refresh_consolidated_metadata!`.
+# Commit the current `daf.consolidated_metadata_bytes` cache to the root `zarr.json`. Called once at the end of any
+# `set!` (after one or more `register_consolidated_node!` / `register_consolidated_subtree!` calls) and at the end of
+# `refresh_consolidated_metadata!`. If only entries were appended since this `ZarrDaf` last wrote the file, they are
+# appended to it in place, so a series of `set!` costs O(1) each. Otherwise the whole file is rewritten.
 function flush_consolidated_metadata!(daf::ZarrDaf)::Nothing
     storage = daf.root.storage
     if !(storage isa Zarr.DirectoryStore)
         return nothing
     end
-    write_root_zarr_json!(daf)
+    if !append_root_zarr_json!(daf)
+        write_root_zarr_json!(daf)
+    end
     return nothing
+end
+
+# Write the entries appended to `daf.consolidated_metadata_bytes` since this `ZarrDaf` last wrote the root `zarr.json`
+# over that file's closing `}}}`, in one write. Returns `false`, writing nothing, unless the file is still the one it
+# last wrote: same size, ending with `}}}`.
+function append_root_zarr_json!(daf::ZarrDaf)::Bool
+    flushed_size = daf.flushed_root_zarr_json_size
+    flushed_length = daf.flushed_consolidated_length
+    cached = daf.consolidated_metadata_bytes
+    if flushed_size == 0 || length(cached) < flushed_length
+        return false
+    end
+    target_path = root_zarr_json_path(daf)
+    if filesize(target_path) != flushed_size
+        return false
+    end
+
+    # The bytes before the cached `}` at `flushed_length` are unchanged, and that `}` is the file's first closing `}`.
+    appended = Vector{UInt8}(undef, length(cached) - flushed_length + 3)
+    copyto!(appended, 1, cached, flushed_length, length(cached) - flushed_length + 1)
+    appended[end - 1] = UInt8('}')
+    appended[end] = UInt8('}')
+    is_appended = open(target_path, "r+") do io
+        seek(io, flushed_size - 3)
+        if read(io, 3) != codeunits("}}}")
+            return false  # UNTESTED
+        end
+        seek(io, flushed_size - 3)
+        write(io, appended)
+        return true
+    end
+    if is_appended
+        daf.flushed_root_zarr_json_size = flushed_size - 3 + length(appended)
+        daf.flushed_consolidated_length = length(cached)
+    end
+    return is_appended
+end
+
+function root_zarr_json_path(daf::ZarrDaf)::String
+    storage = daf.root.storage
+    @assert storage isa Zarr.DirectoryStore
+    return joinpath(storage.folder, lstrip(daf.root.path, '/'), "zarr.json")
 end
 
 # Walk the in-memory ZGroup tree and emit a JSON object literal mapping each child node's relative path to its full
@@ -1214,21 +1268,56 @@ end
 # concurrent readers never observe a torn file. `JSON.print` and `Base.Filesystem.rename` propagate any I/O failure
 # as a hard error to the caller.
 function write_root_zarr_json!(daf::ZarrDaf)::Nothing
-    storage = daf.root.storage
-    @assert storage isa Zarr.DirectoryStore
-    group_directory = joinpath(storage.folder, lstrip(daf.root.path, '/'))
-    target_path = joinpath(group_directory, "zarr.json")
+    target_path = root_zarr_json_path(daf)
     staging_path = target_path * ".new"
     open(staging_path, "w") do io
         write(io, "{\"zarr_format\":3,\"node_type\":\"group\",\"attributes\":")
         JSON.print(io, daf.root.attrs)
-        write(io, ",\"consolidated_metadata\":{\"kind\":\"inline\",\"must_understand\":false,\"metadata\":")
+        write(io, CONSOLIDATED_METADATA_PREFIX)
         write(io, daf.consolidated_metadata_bytes)
         write(io, "}}")
         return nothing
     end
     Base.Filesystem.rename(staging_path, target_path)
+    daf.flushed_consolidated_length = length(daf.consolidated_metadata_bytes)
+    daf.flushed_root_zarr_json_size = filesize(target_path)
     return nothing
+end
+
+const CONSOLIDATED_METADATA_PREFIX =
+    ",\"consolidated_metadata\":{\"kind\":\"inline\"," * "\"must_understand\":false,\"metadata\":"
+
+# Cut the consolidated metadata out of a root `zarr.json` under `container_path` that doesn't parse, as a crash during
+# an in-place append leaves it. The group's attributes come before the consolidated metadata and are never appended
+# to, so they survive. The open then rebuilds the consolidated metadata from the tree. Returns whether it cut anything.
+function cut_torn_root_zarr_json!(container_path::AbstractString)::Bool
+    target_path = joinpath(container_path, "zarr.json")
+    if !isfile(target_path)
+        return false
+    end
+    bytes = read(target_path)
+    is_parseable = false
+    try
+        JSON.parse(String(copy(bytes)))
+        is_parseable = true
+    catch
+        # A torn append falls through to the cut.
+    end
+    if is_parseable
+        return false
+    end
+    prefix_range = findfirst(codeunits(CONSOLIDATED_METADATA_PREFIX), bytes)
+    if prefix_range === nothing
+        return false  # UNTESTED
+    end
+    staging_path = target_path * ".new"
+    open(staging_path, "w") do io
+        write(io, @view bytes[1:(first(prefix_range) - 1)])
+        write(io, UInt8('}'))
+        return nothing
+    end
+    Base.Filesystem.rename(staging_path, target_path)
+    return true
 end
 
 # Lazy bootstrap of inline consolidated metadata on every `ZarrDaf` open, mirroring `FilesFormat.ensure_metadata_json!`.

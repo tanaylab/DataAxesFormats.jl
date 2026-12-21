@@ -115,9 +115,8 @@ function HttpDaf(
                     """))
     end
 
-    metadata_parsed = JSON.parse(String(http_get("$(url)/metadata.json")))
-    @assert metadata_parsed isa AbstractDict "$(url)/metadata.json must be a JSON object"
-    metadata = Dict{String, Any}(String(key)::String => value for (key, value) in metadata_parsed)
+    metadata = JSON.parse(String(http_get("$(url)/metadata.json")); dicttype = Dict{String, Any})  # NOJET
+    @assert metadata isa Dict{String, Any} "$(url)/metadata.json must be a JSON object"
 
     if name === nothing
         scalar_name_descriptor = get(metadata, "scalars/name", nothing)
