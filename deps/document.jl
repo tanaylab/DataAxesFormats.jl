@@ -61,29 +61,37 @@ function verify_pages()::Nothing
     return nothing
 end
 
-# The modules defined at the top level of the files in `vendored`, which the package copies from another project. That
-# project documents them, so the manual needn't include their docstrings, nor those of their submodules.
+# The vendored modules whose docstrings the manual needn't include, nor those of their submodules. The modules defined
+# at the top level of the files in `vendored` are copied from another project, which documents them. A module which the
+# package re-exports is part of the package's API, so the manual includes its docstrings, and those of its submodules.
 function vendored_modules()::Vector{Module}
     directory = joinpath(PACKAGE_ROOT, "vendored")
-    names = Set{String}()
+    module_names = Set{String}()
     if isdir(directory)
         for path in readdir(directory; join = true)
             if endswith(path, ".jl")
                 for node in children(parseall(SyntaxNode, read(path, String); filename = path))
                     statement = kind(node) == K"doc" ? children(node)[end] : node
                     if kind(statement) == K"module"
-                        push!(names, sourcetext(children(statement)[1]))
+                        push!(module_names, sourcetext(children(statement)[1]))
                     end
                 end
             end
         end
     end
-    for name in names
+    for name in module_names
         if !(isdefined(PACKAGE, Symbol(name)) && getfield(PACKAGE, Symbol(name)) isa Module)
             error("the module $(name) in vendored/ is not a module of $(NAME)")
         end
     end
-    return Module[getfield(PACKAGE, Symbol(name)) for name in sort!(collect(names))]
+    defined_modules = Module[getfield(PACKAGE, Symbol(name)) for name in sort!(collect(module_names))]
+    return filter(defined_module -> !is_reexported(defined_module), defined_modules)
+end
+
+# Whether the package re-exports the module, that is, it exports a name which the module exports.
+function is_reexported(vendored_module::Module)::Bool
+    package_names = Set(names(PACKAGE))
+    return any(name -> name != nameof(vendored_module) && name in package_names, names(vendored_module))
 end
 
 """
