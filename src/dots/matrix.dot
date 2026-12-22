@@ -20,7 +20,8 @@ VectorState<sub><i>columns axis</i></sub>&nbsp;&nbsp;&nbsp;
 > ]
 
 "M1" [ style = dotted, fontname = "Courier", label = <
-:: matrix_property<br/><font color="gray">|| default_value</font><br/>&nbsp;<br/>LookupMatrix(vector_property)<br/><font color="gray">|&gt; IfMissing(default_value)</font>
+:: matrix_property<br/><font color="gray">|| default_value</font><br/>&nbsp;<br/>LookupMatrix(vector_property)<br/>
+<font color="gray">|&gt; IfMissing(default_value)</font>
 > ]
 "M1_" [ shape = cds, label = "lookup matrix&nbsp;" ]
 "M1":e -> "M1_":w

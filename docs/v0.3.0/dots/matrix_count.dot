@@ -22,28 +22,34 @@ VectorState<sub><i>other values</i></sub>&nbsp;&nbsp;&nbsp;
 > ]
 
 "MC1" [ style = dotted, fontname = "Courier", label = <
-* matrix_property<br/><font color="gray">|| default_value</font><br/>@- row_value<br/>&nbsp;<br/>CountBy(matrix_property)<br/><font color="gray">|&gt; IfMissing(default_value)</font><br/>|&gt; RowIsEqual(row_value)
+* matrix_property<br/><font color="gray">|| default_value</font><br/>@- row_value<br/>&nbsp;<br/>
+CountBy(matrix_property)<br/><font color="gray">|&gt; IfMissing(default_value)</font><br/>|&gt; RowIsEqual(row_value)
 > ]
 "MC1_" [ shape = cds, label = "lookup square matrix row other values&nbsp;&nbsp;" ]
 "MC1":e -> "MC1_":w
 "MC1_":e -> "Vector_other_values":sw
 
 "MC2" [ style = dotted, fontname = "Courier", label = <
-* matrix_property<br/><font color="gray">|| default_value</font><br/>@| column_value<br/>&nbsp;<br/>CountBy(matrix_property)<br/><font color="gray">|&gt; IfMissing(default_value)</font><br/>|&gt; ColumnIsEqual(column_value)
+* matrix_property<br/><font color="gray">|| default_value</font><br/>@| column_value<br/>&nbsp;<br/>
+CountBy(matrix_property)<br/><font color="gray">|&gt; IfMissing(default_value)</font><br/>
+|&gt; ColumnIsEqual(column_value)
 > ]
 "MC2_" [ shape = cds, label = "lookup square matrix column other values&nbsp;&nbsp;" ]
 "MC2":e -> "MC2_":w
 "MC2_":e -> "Vector_other_values"
 
 "MC3" [ style = dotted, fontname = "Courier", label = <
-* matrix_property<br/><font color="gray">|| default_value</font><br/>@ columns_axis = column_value<br/>&nbsp;<br/>CountBy(matrix_property)<br/><font color="gray">|&gt; IfMissing(default_value)</font><br/>|&gt; Axis(columns_axis) |&gt; IsEqual(column_value)
+* matrix_property<br/><font color="gray">|| default_value</font><br/>@ columns_axis = column_value<br/>&nbsp;<br/>
+CountBy(matrix_property)<br/><font color="gray">|&gt; IfMissing(default_value)</font><br/>
+|&gt; Axis(columns_axis) |&gt; IsEqual(column_value)
 > ]
 "MC3_" [ shape = cds, label = "lookup matrix column other values&nbsp;&nbsp;" ]
 "MC3":e -> "MC3_":w
 "MC3_":e -> "Vector_other_values"
 
 "MC4" [ style = dotted, fontname = "Courier", label = <
-* vector_property<br/><font color="gray">|| default_value</font><br/>&nbsp;<br/>CountBy(vector_property)<br/><font color="gray">|&gt; IfMissing(default_value)</font>
+* vector_property<br/><font color="gray">|| default_value</font><br/>&nbsp;<br/>CountBy(vector_property)<br/>
+<font color="gray">|&gt; IfMissing(default_value)</font>
 > ]
 "MC4_" [ shape = cds, label = "lookup vector other values&nbsp;&nbsp;" ]
 "MC4":e -> "MC4_":w

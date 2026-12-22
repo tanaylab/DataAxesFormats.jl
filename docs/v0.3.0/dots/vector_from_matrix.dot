@@ -13,13 +13,17 @@ subgraph cluster_all {
 label = "VECTOR FROM MATRIX"
 
 "VFM1" [ style = dotted, fontname = "Courier", label = <
-&gt;- Reduction <font color="gray">param value ...<br/>|| default_value</font><br/>&nbsp;<br/>ReduceToRow(Reduction(<font color="gray">param, value, ...</font>))<br/><font color="gray">|&gt; IfMissing(default_value)</font><br/>
+&gt;- Reduction <font color="gray">param value ...<br/>|| default_value</font><br/>&nbsp;<br/>
+ReduceToRow(Reduction(<font color="gray">param, value, ...</font>))<br/>
+<font color="gray">|&gt; IfMissing(default_value)</font><br/>
 > ]
 "VFM1_" [ shape = cds, label = "reduce matrix to row&nbsp;&nbsp;" ]
 "VFM1":e -> "VFM1_":w
 
 "VFM2" [ style = dotted, fontname = "Courier", label = <
-&gt;| Reduction <font color="gray">param value ...<br/>|| default_value</font><br/>&nbsp;<br/>ReduceToColumn(Reduction(<font color="gray">param, value, ...</font>))<br/><font color="gray">|&gt; IfMissing(default_value)</font><br/>
+&gt;| Reduction <font color="gray">param value ...<br/>|| default_value</font><br/>&nbsp;<br/>
+ReduceToColumn(Reduction(<font color="gray">param, value, ...</font>))<br/>
+<font color="gray">|&gt; IfMissing(default_value)</font><br/>
 > ]
 "VFM2_" [ shape = cds, label = "reduce matrix to column&nbsp;&nbsp;" ]
 "VFM2":e -> "VFM2_":w

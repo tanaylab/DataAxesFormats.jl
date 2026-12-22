@@ -179,7 +179,8 @@ local_dir = tempname() * ".daf"
 staged = open_daf(local_dir, "w+"; packed = false)
 copy_all!(; destination = staged, source = remote)
 
-# Compute against `staged` here, with full mmap-strided fast path, no SpinLock contention, full @turbo / BLAS support ...
+# Compute against `staged` here, with full mmap-strided fast path, no SpinLock contention, full @turbo / BLAS
+# support ...
 ```
 
 See `docs/copies.md` for the full reasoning and per-tier breakdown.
@@ -208,8 +209,8 @@ log messages:
 
 `daf_repos` - will generate a debug log message whenever a `Daf` repository is created or opened.
 
-`daf_queries` - will generate a debug log message for each query, as well as how each query sequence is being interpreted.
-This will generate a lot of data and is only useful when debugging specific queries.
+`daf_queries` - will generate a debug log message for each query, as well as how each query sequence is being
+interpreted. This will generate a lot of data and is only useful when debugging specific queries.
 
 `daf_gets` - will generate a debug log message whenever anything is read from a daf repository. This will generate a lot
 of data and is only useful when debugging complex issues with specific views, queries, etc.

@@ -14,7 +14,8 @@ label = "NAMES"
 "NamesState" [ shape = doubleoctagon ]
 
 "N1" [ style = dotted, fontname = "Courier", label = <
-@ rows_axis @ columns_axis :: ?<br/>&nbsp;<br/>Axis(rows_axis) |&gt; Axis(columns_axis) |&gt; LookupMatrix() |&gt; Names()
+@ rows_axis @ columns_axis :: ?<br/>&nbsp;<br/>
+Axis(rows_axis) |&gt; Axis(columns_axis) |&gt; LookupMatrix() |&gt; Names()
 > ]
 "N1_" [ shape = cds, label = "names of matrices&nbsp;" ]
 "N1":e -> "N1_":w

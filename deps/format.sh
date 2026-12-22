@@ -7,4 +7,6 @@ python3 deps/reflow.py "${FILES[@]}"
 julia --project=deps/format_env --color=no deps/format.jl
 sed -i 's/do  [ ]*#/do  #/' src/*jl
 sed -i 's/^ [ ]*$//' README.md
-python3 deps/reflow.py --check "${FILES[@]}"
+# The other text files are only checked.
+mapfile -t OTHER_FILES < <(deps/text_files.sh | grep -v '\.jl$')
+python3 deps/reflow.py --check "${FILES[@]}" "${OTHER_FILES[@]}"

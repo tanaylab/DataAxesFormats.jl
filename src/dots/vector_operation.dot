@@ -19,7 +19,11 @@ label = "VECTOR OPERATION"
 "VO1":e -> "VO1_":w
 
 "VO2" [ style = dotted, fontname = "Courier", label = <
-&lt;<sub><i>or&nbsp;</i></sub>&lt;=<sub><i>or&nbsp;</i></sub>=<sub><i>or&nbsp;</i></sub>!=<sub><i>or&nbsp;</i></sub>&gt;=<sub><i>or&nbsp;</i></sub>&gt;<sub><i>or&nbsp;</i></sub>~<sub><i>or&nbsp;</i></sub>!~ value<br/>&nbsp;<br/>&nbsp;<br/>IsLess<sub><i>or</i></sub>IsLessEqual<sub><i>or</i></sub><br/>&nbsp;<br/>IsEqual<sub><i>or</i></sub>IsNotEqual<sub><i>or</i></sub><br/>&nbsp;<br/>IsGreaterEqual<sub><i>or</i></sub>IsGreater<sub><i>or</i></sub><br/>&nbsp;<br/>IsMatch<sub><i>or</i></sub>IsNotMatch<br/>&nbsp;<br/>(value)
+&lt;<sub><i>or&nbsp;</i></sub>&lt;=<sub><i>or&nbsp;</i></sub>=<sub><i>or&nbsp;</i></sub>!=<sub><i>or&nbsp;</i></sub>&gt;=<sub><i>or&nbsp;</i></sub>&gt;<sub><i>or&nbsp;</i></sub>~<sub><i>or&nbsp;</i></sub>!~ value<br/>
+&nbsp;<br/>&nbsp;<br/>IsLess<sub><i>or</i></sub>IsLessEqual<sub><i>or</i></sub><br/>&nbsp;<br/>
+IsEqual<sub><i>or</i></sub>IsNotEqual<sub><i>or</i></sub><br/>&nbsp;<br/>
+IsGreaterEqual<sub><i>or</i></sub>IsGreater<sub><i>or</i></sub><br/>&nbsp;<br/>
+IsMatch<sub><i>or</i></sub>IsNotMatch<br/>&nbsp;<br/>(value)
 > ]
 "VO2_" [ shape = cds, label = "compare vector&nbsp;&nbsp;" ]
 "VO2":e -> "VO2_":w

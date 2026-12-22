@@ -1,6 +1,7 @@
 """
 Rewraps the comments and docstrings of the given Julia files to the line width. With `--check`, it changes nothing,
-and lists each line which is still too long. Exits with an error if it finds any.
+and lists each line which is still too long. The files to check may be in any language. Exits with an error if it
+finds any.
 """
 
 import re
@@ -321,10 +322,19 @@ def _reflow_file(path: str) -> None:
             file.write("\n".join(reflowed))
 
 
+def _check_kinds(path: str, lines: list[str]) -> list[str]:
+    # The kind of each line of the file at `path`, which has these `lines`. A `.md` file is markdown, as a docstring is.
+    if path.endswith(".jl"):
+        return line_kinds(lines)
+    if path.endswith(".md"):
+        return ["docstring"] * len(lines)
+    return ["text"] * len(lines)
+
+
 def _check_file(path: str) -> bool:
     # Prints each line of the file which is too long, and returns whether there are none.
     lines = _read_lines(path)
-    is_doctest = _doctest_lines(lines, line_kinds(lines))
+    is_doctest = _doctest_lines(lines, _check_kinds(path, lines))
     is_ok = True
     for line_number, (line, is_line_doctest) in enumerate(zip(lines, is_doctest), 1):
         if not _is_allowed(line, is_line_doctest):

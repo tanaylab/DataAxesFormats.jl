@@ -16,7 +16,8 @@ label = ""
     style = dotted,
     fontname = "Courier",
     label = < query phrase string<br/>&nbsp;<br/>Query() |&gt; Phrase() |&gt; Objects() >,
-    tooltip = "Query phrases are shown in the string format followed by the concatenated operation object format. Grayed items are optional.",
+    tooltip = "Query phrases are shown in the string format followed by the concatenated operation object format. " +
+              "Grayed items are optional.",
 ]
 "INVIS1" [ shape = point, style = invis ]
 "INVIS1" -> "PHRASES" [ style = invis ]
@@ -69,11 +70,13 @@ style = invis
 
 "EMPTY" -> "PHRASES" [
     constraint = false,
-    tooltip = "Edges connect specific states (such as the empty state) to query phrases that can be applied at this state."
+    tooltip = "Edges connect specific states (such as the empty state) to query phrases that can be applied at this " +
+              "state."
 ]
 "EMPTY" -> "COMPONENT" [
     constraint = false,
-    tooltip = "Edges connect specific states (such as the empty state) to query components that can be applied at this state."
+    tooltip = "Edges connect specific states (such as the empty state) to query components that can be applied at " +
+              "this state."
 ]
 "STACK" -> "PHRASES" [
     constraint = false,
