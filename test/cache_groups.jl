@@ -105,6 +105,24 @@ nested_test("cache_groups") do
                 @test cache_group_of_matrix(daf, "cell", "gene", "UMIs") == MappedData
             end
 
+            # A failed getter leaves no entry in the cache, so the next getter computes the value.
+            nested_test("failed_getter_is_not_cached") do
+                cache_key = DataAxesFormats.Formats.scalar_cache_key("failed")
+                DataAxesFormats.Formats.with_data_read_lock(daf, "failed getter") do
+                    @test_throws "failed getter" DataAxesFormats.Formats.get_through_cache(
+                        daf,
+                        cache_key,
+                        StorageScalar,
+                    ) do
+                        return error("failed getter")
+                    end
+                    @test DataAxesFormats.Formats.get_through_cache(daf, cache_key, StorageScalar) do
+                        return ("value", MemoryData)
+                    end == "value"
+                    return nothing
+                end
+            end
+
             nested_test("empty_fills_cache_as_mapped") do
                 empty_dense_vector!(daf, "cell", "weight", Float32) do vector
                     vector .= [0.5, 1.5, 2.5]

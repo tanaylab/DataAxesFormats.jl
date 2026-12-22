@@ -147,20 +147,10 @@ const CacheData = Union{
     AbstractDict{String, Any},  # Parsed JSON object (format metadata)
 }
 
-# The data of a cache entry while its slow computation runs. The computing task sets the entry's data to the result (or
-# deletes the entry if the computation fails), then sets `is_done`, then notifies `done_event`.
-struct PendingResult
-    is_done::Threads.Atomic{Bool}
-    done_event::Threads.Event
-end
-
-function PendingResult()
-    return PendingResult(Threads.Atomic{Bool}(false), Threads.Event())
-end
-
+# The data of a cache entry is a `PendingValue` while it is computed.
 mutable struct CacheEntry
     cache_group::CacheGroup
-    data::Union{PendingResult, CacheData}
+    data::Union{PendingValue, CacheData}
 end
 
 @enum CacheType CachedAxis CachedData CachedQuery CachedNames
@@ -1042,6 +1032,17 @@ Base.@nospecializeinfer function put_in_cache!(
 )::Nothing
     @assert has_data_read_lock(format)
     @assert has_write_lock(get_internal(format).cache_lock)
+    get_internal(format).cache[cache_key] = CacheEntry(cache_group, cached_data(format, cache_key, data, cache_group))
+    return nothing
+end
+
+# The `data` as it is kept in the cache.
+Base.@nospecializeinfer function cached_data(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    @nospecialize(data::CacheData),
+    cache_group::CacheGroup,
+)::CacheData
     if data isa AbstractArray
         data = read_only_array(data)
     end
@@ -1049,8 +1050,7 @@ Base.@nospecializeinfer function put_in_cache!(
         "put_in_cache! daf: $(brief(format)) cache_key: $(cache_key) data: $(brief(data)) " *
         "cache_group: $(cache_group)"
     )
-    get_internal(format).cache[cache_key] = CacheEntry(cache_group, data)
-    return nothing
+    return data
 end
 
 Base.@nospecializeinfer function set_in_cache!(
@@ -1200,57 +1200,39 @@ end
 # The cached result, or `nothing` if it needs to be computed. A pending entry is waited for. If its computation failed,
 # the entry was deleted without a result, and the caller computes it again.
 function result_from_cache(cache_entry::CacheEntry)::Any
-    pending_result = cache_entry.data
-    if pending_result isa PendingResult
-        wait_for_pending_result(pending_result)
+    data = cache_entry.data
+    if data isa PendingValue
+        wait_for_pending_value(data)
         result = cache_entry.data
-        return result isa PendingResult ? nothing : result
+        return result isa PendingValue ? nothing : result
     end
-    return pending_result
+    return data
 end
 
-# How many times a waiter checks a pending result before it blocks. This avoids a context switch when the computation
-# is about to finish.
-const PENDING_RESULT_SPIN_COUNT = 1000
-
-function wait_for_pending_result(pending_result::PendingResult)::Nothing
-    for _ in 1:PENDING_RESULT_SPIN_COUNT
-        if pending_result.is_done[]
-            return nothing  # FLAKY TESTED
-        end
-        ccall(:jl_cpu_pause, Cvoid, ())
-    end
-    wait(pending_result.done_event)
-    return nothing
-end
-
+# Compute the result of the `getter`, which returns it with its cache group. A cache group of `nothing` means the result
+# isn't cached. Returns `nothing` if another task is computing the result.
 Base.@nospecializeinfer function write_through_cache(
     @nospecialize(getter::Function),
     @nospecialize(format::FormatReader),
     cache_key::CacheKey,
     ::Type{T},
 )::Maybe{T} where {T}
-    begin_cache_write_lock(format, "for get_through_cache:", cache_key)
-    try
-        cache_entry = get(get_internal(format).cache, cache_key, nothing)
-        if cache_entry !== nothing
-            if cache_entry.data isa PendingResult  # UNTESTED
-                return nothing  # UNTESTED
-            else
-                return cache_entry.data::T  # UNTESTED
-            end
-        else
-            result, cache_group = getter()::Tuple{T, Maybe{CacheGroup}}
-            if cache_group !== nothing
-                put_in_cache!(format, cache_key, result, cache_group)
-            end
-            return result::T
-        end
-    finally
-        end_cache_write_lock(format, "for get_through_cache:", cache_key)
+    # The getter returns the cache group, so until then the pending entry has a temporary one.
+    cached = begin_pending_cache_entry!(format, cache_key, MemoryData)
+    if cached isa CacheEntry
+        computed = compute_pending_value!(
+            getter,
+            cached.data::PendingValue;
+            store = computed -> store_pending_cache_entry!(format, cache_key, cached, computed),
+            discard = () -> discard_pending_cache_entry!(format, cache_key),
+        )::Tuple{T, Maybe{CacheGroup}}
+        return computed[1]
     end
+    return cached::Maybe{T}  # UNTESTED
 end
 
+# Compute the result of the `getter`, which returns it with the keys it depends on. Returns `nothing` if another task is
+# computing the result.
 Base.@nospecializeinfer function write_slow_through_cache(
     @nospecialize(getter::Function),
     @nospecialize(format::FormatReader),
@@ -1258,94 +1240,128 @@ Base.@nospecializeinfer function write_slow_through_cache(
     ::Type{T},
     cache_group::CacheGroup,
 )::Maybe{T} where {T}
+    cached = begin_pending_cache_entry!(format, cache_key, cache_group)
+    if cached isa CacheEntry
+        computed = compute_pending_value!(
+            getter,
+            cached.data::PendingValue;
+            store = computed -> store_slow_cache_entry!(format, cache_key, cached, computed),
+            discard = () -> discard_pending_cache_entry!(format, cache_key),
+        )::Tuple{T, Set{CacheKey}}
+        return computed[1]
+    end
+    return cached::Maybe{T}  # UNTESTED
+end
+
+# The data cached for the `cache_key`, or `nothing` if another task is computing it. If there is no entry, this puts a
+# pending entry in the cache and returns it, for the caller to compute.
+Base.@nospecializeinfer function begin_pending_cache_entry!(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    cache_group::CacheGroup,
+)::Any
     begin_cache_write_lock(format, "for get_through_cache:", cache_key)
-    cached = try
+    try
         existing_entry = get(get_internal(format).cache, cache_key, nothing)
         if existing_entry !== nothing
-            if existing_entry.data isa PendingResult  # UNTESTED
-                nothing  # UNTESTED
+            if existing_entry.data isa PendingValue  # UNTESTED
+                return nothing  # UNTESTED
             else
-                existing_entry.data::T  # UNTESTED
+                return existing_entry.data  # UNTESTED
             end
-        else
-            pending_entry = CacheEntry(cache_group, PendingResult())
-            get_internal(format).cache[cache_key] = pending_entry
-            lock(get_internal(format).pending_condition)
-            try
-                get_internal(format).pending_count[1] += 1
-            finally
-                unlock(get_internal(format).pending_condition)
-            end
-            pending_entry
         end
+        pending_entry = CacheEntry(cache_group, PendingValue())
+        get_internal(format).cache[cache_key] = pending_entry
+        lock(get_internal(format).pending_condition)
+        try
+            get_internal(format).pending_count[1] += 1
+        finally
+            unlock(get_internal(format).pending_condition)
+        end
+        return pending_entry
     finally
         end_cache_write_lock(format, "for get_through_cache:", cache_key)
     end
-    if cached isa CacheEntry
-        return fill_pending_cache_entry!(getter, format, cache_key, cached)::T
-    end
-    return cached  # UNTESTED
 end
 
-# Compute the data of the pending `cache_entry` of the `cache_key` using the `getter`, store it in the entry, and return
-# it. If the `getter` fails, the entry is deleted. Either way, any tasks waiting for the entry are released.
-Base.@nospecializeinfer function fill_pending_cache_entry!(
-    @nospecialize(getter::Function),
+# Store the result computed for the pending `cache_entry`, in the cache group the getter returned. If that is `nothing`,
+# the entry is deleted.
+Base.@nospecializeinfer function store_pending_cache_entry!(
     @nospecialize(format::FormatReader),
     cache_key::CacheKey,
     cache_entry::CacheEntry,
-)::Any
-    pending_result = cache_entry.data
-    @assert pending_result isa PendingResult
+    @nospecialize(computed::Tuple{Any, Maybe{CacheGroup}}),
+)::Nothing
+    cache_group = computed[2]
+    begin_cache_write_lock(format, "for store:", cache_key)
     try
-        result, dependency_keys = getter()::Tuple{Any, Set{CacheKey}}
-        # The versions may come from other dafs (e.g., the bases of a chain), so they are collected before taking the
-        # cache lock.
-        dependency_versions = Dict{CacheKey, UInt32}()
-        for dependency_key in dependency_keys
-            dependency_versions[dependency_key] = format_get_version_counter(format, dependency_key)
-        end
-        begin_cache_write_lock(format, "for slow:", cache_key)
-        try
-            for dependency_key in keys(dependency_versions)
-                put_cached_dependency_key!(format, cache_key, dependency_key)
-            end
-            get_internal(format).dependency_versions_of_cache_keys[cache_key] = dependency_versions
-            cache_entry.data = result
-            lock(get_internal(format).pending_condition)
-            try
-                get_internal(format).pending_count[1] -= 1
-                if get_internal(format).pending_count[1] == 0
-                    notify(get_internal(format).pending_condition)
-                end
-            finally
-                unlock(get_internal(format).pending_condition)
-            end
-        finally
-            end_cache_write_lock(format, "for slow:", cache_key)
-        end
-        return result
-    catch
-        begin_cache_write_lock(format, "for slow error:", cache_key)
-        try
+        if cache_group === nothing
             delete!(get_internal(format).cache, cache_key)
-            lock(get_internal(format).pending_condition)
-            try
-                get_internal(format).pending_count[1] -= 1
-                if get_internal(format).pending_count[1] == 0
-                    notify(get_internal(format).pending_condition)
-                end
-            finally
-                unlock(get_internal(format).pending_condition)
-            end
-        finally
-            end_cache_write_lock(format, "for slow error:", cache_key)
+        else
+            cache_entry.cache_group = cache_group
+            cache_entry.data = cached_data(format, cache_key, computed[1], cache_group)
         end
-        rethrow()
+        end_pending_cache_entry!(format)
     finally
-        pending_result.is_done[] = true
-        notify(pending_result.done_event)
+        end_cache_write_lock(format, "for store:", cache_key)
     end
+    return nothing
+end
+
+# Store the result computed for the pending `cache_entry`, with the versions of the keys it depends on.
+Base.@nospecializeinfer function store_slow_cache_entry!(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+    cache_entry::CacheEntry,
+    @nospecialize(computed::Tuple{Any, Set{CacheKey}}),
+)::Nothing
+    # The versions may come from other dafs (e.g., the bases of a chain), so they are collected before taking the cache
+    # lock.
+    dependency_versions = Dict{CacheKey, UInt32}()
+    for dependency_key in computed[2]
+        dependency_versions[dependency_key] = format_get_version_counter(format, dependency_key)
+    end
+    begin_cache_write_lock(format, "for slow:", cache_key)
+    try
+        for dependency_key in keys(dependency_versions)
+            put_cached_dependency_key!(format, cache_key, dependency_key)
+        end
+        get_internal(format).dependency_versions_of_cache_keys[cache_key] = dependency_versions
+        cache_entry.data = computed[1]
+        end_pending_cache_entry!(format)
+    finally
+        end_cache_write_lock(format, "for slow:", cache_key)
+    end
+    return nothing
+end
+
+# Delete the pending entry of the `cache_key`, whose computation failed.
+Base.@nospecializeinfer function discard_pending_cache_entry!(
+    @nospecialize(format::FormatReader),
+    cache_key::CacheKey,
+)::Nothing
+    begin_cache_write_lock(format, "for pending error:", cache_key)
+    try
+        delete!(get_internal(format).cache, cache_key)
+        end_pending_cache_entry!(format)
+    finally
+        end_cache_write_lock(format, "for pending error:", cache_key)
+    end
+    return nothing
+end
+
+# Count one less pending entry, and notify `empty_cache!` when none are left. Called under the cache write lock.
+Base.@nospecializeinfer function end_pending_cache_entry!(@nospecialize(format::FormatReader))::Nothing
+    lock(get_internal(format).pending_condition)
+    try
+        get_internal(format).pending_count[1] -= 1
+        if get_internal(format).pending_count[1] == 0
+            notify(get_internal(format).pending_condition)
+        end
+    finally
+        unlock(get_internal(format).pending_condition)
+    end
+    return nothing
 end
 
 Base.@nospecializeinfer function get_scalars_set_through_cache(@nospecialize(format::FormatReader))::Set{String}
@@ -1713,17 +1729,21 @@ function invalidate_lazy_array! end
 function purge_lazy_array! end
 
 # Remember a lazy storage array read for a cache key, so `invalidate_cached!` of that key invalidates it, even after
-# `empty_cache!` dropped it from the cache. Must be called under the cache write lock.
+# `empty_cache!` dropped it from the cache.
 Base.@nospecializeinfer function register_lazy_array!(
     @nospecialize(format::FormatReader),
     cache_key::CacheKey,
     @nospecialize(array::AbstractArray),
 )::Nothing
-    @assert has_write_lock(get_internal(format).cache_lock)
     if is_lazy_array(array)
-        weak_references = get!(Vector{WeakRef}, get_internal(format).lazy_arrays_of_cache_keys, cache_key)
-        filter!(weak_reference -> weak_reference.value !== nothing, weak_references)
-        push!(weak_references, WeakRef(array))
+        begin_cache_write_lock(format, "for register_lazy_array!:", cache_key)
+        try
+            weak_references = get!(Vector{WeakRef}, get_internal(format).lazy_arrays_of_cache_keys, cache_key)
+            filter!(weak_reference -> weak_reference.value !== nothing, weak_references)
+            push!(weak_references, WeakRef(array))
+        finally
+            end_cache_write_lock(format, "for register_lazy_array!:", cache_key)
+        end
     end
     return nothing
 end

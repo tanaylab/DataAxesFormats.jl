@@ -1812,7 +1812,7 @@ Base.@nospecializeinfer function cache_description(
             end
             cache_entry = Formats.get_internal(daf).cache[key]
             value = cache_entry.data
-            if value isa Formats.PendingResult
+            if value isa PendingValue
                 value_description = "pending"
             else
                 if value isa AbstractArray

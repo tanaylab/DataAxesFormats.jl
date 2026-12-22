@@ -119,7 +119,7 @@ end
 function test_failed_pending_query(daf::DafReader, wait_for_query::Function)::Nothing
     query_sequence = DataAxesFormats.Queries.as_query_sequence(q"@ cell [ is_doublet ] : age")
     cache_key = (DataAxesFormats.Formats.CachedQuery, "$(query_sequence)", :value)
-    pending_result = DataAxesFormats.Formats.PendingResult()
+    pending_result = PendingValue()
     daf.internal.cache[cache_key] =
         DataAxesFormats.Formats.CacheEntry(DataAxesFormats.Formats.QueryData, pending_result)
     @test occursin("(QueryData) pending", description(daf; cache = true))
