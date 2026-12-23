@@ -1167,6 +1167,82 @@ function ChunkedArray{T, N}(
     )
 end
 
+# The encoded bytes of the chunks which hold the `entry_range` (in storage order) of a `ChunkedArray` read from a buffer
+# (a mapped shard file), as views of the buffer. The bytes of chunks which follow each other in the buffer (up to a ZIP
+# entry header between them) are one view. An array read by any other means has no memory to name.
+function TanayLabUtilities.MemoryMappings.stored_entries_memory(
+    array::ChunkedArray,
+    entry_range::AbstractUnitRange{<:Integer},
+)::Vector{AbstractVector}
+    chunk_reader = array.chunk_reader
+    memory = AbstractVector[]
+    if !isempty(entry_range) && chunk_reader isa EncodedChunkReader && chunk_reader.byte_fetcher isa BufferByteFetcher
+        chunk_reader.ensure_index()
+        push_chunks_memory!(memory, chunk_reader, entry_chunk_coords(array, entry_range))
+    end
+    return memory
+end
+
+# Push to the `memory` the encoded bytes of the chunks at the `chunk_coords` read by the `chunk_reader` from its buffer,
+# merging the bytes of chunks which follow each other in the buffer.
+function push_chunks_memory!(
+    memory::Vector{AbstractVector},
+    chunk_reader::EncodedChunkReader,
+    chunk_coords::CartesianIndices,
+)::Nothing
+    buffer = chunk_reader.byte_fetcher.buffer
+    first_offset = -1
+    end_offset = -1
+    for chunk_coord in chunk_coords
+        byte_range = chunk_reader.chunk_byte_range(chunk_coord)
+        if byte_range !== nothing
+            offset, chunk_end_offset, _ = byte_range
+            if first_offset >= 0 && end_offset <= offset <= end_offset + MAX_MERGED_GAP_BYTES
+                end_offset = chunk_end_offset
+            else
+                if first_offset >= 0
+                    push!(memory, view(buffer, (first_offset + 1):end_offset))
+                end
+                first_offset = offset
+                end_offset = chunk_end_offset
+            end
+        end
+    end
+    if first_offset >= 0
+        push!(memory, view(buffer, (first_offset + 1):end_offset))
+    end
+    return nothing
+end
+
+# The most bytes between the encoded bytes of two chunks for `stored_entries_memory` to name them as one view. This is
+# more than a ZIP entry header with its name.
+const MAX_MERGED_GAP_BYTES = 4096
+
+# The coordinates of the chunks which hold the `entry_range` (in storage order) of an `array`.
+function entry_chunk_coords(
+    array::ChunkedArray{T, 1},
+    entry_range::AbstractUnitRange{<:Integer},
+)::CartesianIndices{1, Tuple{UnitRange{Int}}} where {T}
+    chunk_length = array.chunk_shape[1]
+    return CartesianIndices((
+        (fld(Int(first(entry_range)) - 1, chunk_length) + 1):(fld(Int(last(entry_range)) - 1, chunk_length) + 1),
+    ))
+end
+
+function entry_chunk_coords(
+    array::ChunkedArray{T, 2},
+    entry_range::AbstractUnitRange{<:Integer},
+)::CartesianIndices{2, Tuple{UnitRange{Int}, UnitRange{Int}}} where {T}
+    n_rows = array.shape[1]
+    n_rows_per_chunk, n_columns_per_chunk = array.chunk_shape
+    first_column = fld(Int(first(entry_range)) - 1, n_rows) + 1
+    last_column = fld(Int(last(entry_range)) - 1, n_rows) + 1
+    return CartesianIndices((
+        1:cld(n_rows, n_rows_per_chunk),
+        (fld(first_column - 1, n_columns_per_chunk) + 1):(fld(last_column - 1, n_columns_per_chunk) + 1),
+    ))
+end
+
 # Throw if the property the array was read from was modified since. Only lazy arrays know this.
 function require_unmodified(::AbstractArray)::Nothing
     return nothing
@@ -2203,12 +2279,19 @@ function blosc_encode!(
     return encoded_size
 end
 
-# Closure that captures `buffer` (an mmap of a shard file or the in-memory bytes of a ZIP entry)
-# and resolves to a `(offset, n_bytes) -> AbstractVector{UInt8}` fetcher with the same signature as
-# `url_byte_fetcher` (which returns `Vector{UInt8}`). The local-buffer variant returns a zero-copy
-# view of the buffer slice.
+# A `(offset, n_bytes) -> AbstractVector{UInt8}` fetcher of the `buffer` (an mmap of a shard file or the in-memory bytes
+# of a ZIP entry), with the same signature as `url_byte_fetcher` (which returns `Vector{UInt8}`). It returns a zero-copy
+# view of the buffer slice. It is a named type, so `stored_entries_memory` can find the memory of a `ChunkedArray`.
+struct BufferByteFetcher{B <: AbstractVector{UInt8}} <: Function
+    buffer::B
+end
+
+function (fetcher::BufferByteFetcher)(offset::Int, n_bytes::Int)::AbstractVector{UInt8}
+    return view(fetcher.buffer, (offset + 1):(offset + n_bytes))
+end
+
 function buffer_byte_fetcher(buffer::AbstractVector{UInt8})::Function
-    return (offset::Int, n_bytes::Int) -> view(buffer, (offset + 1):(offset + n_bytes))
+    return BufferByteFetcher(buffer)
 end
 
 # Closure that captures `buffer` and resolves to a `(n_bytes) -> AbstractVector{UInt8}` suffix

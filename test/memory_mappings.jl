@@ -35,6 +35,63 @@ nested_test("memory_mappings") do
             end
         end
 
+        for (name, new_daf) in new_destinations(path)
+            if endswith(name, "_packed")
+                nested_test("$(name)_stored_entries_memory") do
+                    daf = new_daf()
+                    add_axis!(daf, "cell", ["c$(index)" for index in 1:1000])
+                    add_axis!(daf, "gene", ["g$(index)" for index in 1:200])
+                    sparse_umis = sprand(Random.MersenneTwister(123), Float32, 1000, 200, 0.3)
+                    dense_umis = Float32.(reshape(1:200_000, 1000, 200))
+                    set_matrix!(daf, "cell", "gene", "sparse", sparse_umis; relayout = false)
+                    set_matrix!(daf, "cell", "gene", "dense", dense_umis; relayout = false)
+                    empty_cache!(daf)
+                    for (matrix, expected, n_entries) in (
+                        (get_matrix(daf, "cell", "gene", "sparse"; relayout = false), sparse_umis, nnz(sparse_umis)),
+                        (get_matrix(daf, "cell", "gene", "dense"; relayout = false), dense_umis, length(dense_umis)),
+                    )
+                        memory = stored_entries_memory(matrix, 1:n_entries)
+                        if name == "h5df_packed" && issparse(expected)
+                            @test isempty(memory)
+                        else
+                            @test !isempty(memory)
+                            @test sum(length, stored_entries_memory(matrix, 1:10)) < sum(length, memory)
+                        end
+                        with_stored_entries_prefetch(matrix) do prefetch
+                            wait_for_stored_entries(prefetch, n_entries)
+                            return nothing
+                        end
+                        @test matrix == expected
+                    end
+                    return nothing
+                end
+            end
+        end
+
+        nested_test("separate_chunks_memory") do
+            buffer = zeros(UInt8, 40_000)
+            chunk_byte_range =
+                chunk_coords -> (10_000 * (chunk_coords[1] - 1), 10_000 * (chunk_coords[1] - 1) + 100, UInt16(0))
+            chunk_reader = DataAxesFormats.PackedFormat.EncodedChunkReader(
+                (_, _, _) -> nothing,
+                true,
+                () -> nothing,
+                chunk_byte_range,
+                DataAxesFormats.PackedFormat.buffer_byte_fetcher(buffer),
+            )
+            array = DataAxesFormats.PackedFormat.ChunkedArray{Float64, 1}(
+                (40,),
+                (10,),
+                chunk_reader,
+                DataAxesFormats.PackedFormat.LOCAL_CHUNK_POOL,
+            )
+            memory = stored_entries_memory(array, 5:35)
+            @test length(memory) == 4
+            @test all(length(chunk_memory) == 100 for chunk_memory in memory)
+            @test pointer(memory[2]) == pointer(buffer, 10_001)
+            return nothing
+        end
+
         nested_test("files_filled_vector") do
             filled_path = joinpath(path, "filled")
             daf = FilesDaf(filled_path, "w"; name = "filled!")

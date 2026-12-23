@@ -285,6 +285,16 @@ function TanayLabUtilities.ParallelLoops.stored_entries_alignment(matrix::LazySp
     return lcm(source_alignment(matrix.rowval_source), source_alignment(matrix.nzval_source))
 end
 
+function TanayLabUtilities.MemoryMappings.stored_entries_memory(
+    matrix::LazySparseMatrix,
+    entry_range::AbstractUnitRange{<:Integer},
+)::Vector{AbstractVector}
+    return vcat(
+        stored_entries_memory(matrix.rowval_source, entry_range),
+        stored_entries_memory(matrix.nzval_source, entry_range),
+    )
+end
+
 # The number of entries a component source decodes together.
 function source_alignment(source::ChunkedArray{T, 1})::Int where {T}
     return source.chunk_shape[1]
