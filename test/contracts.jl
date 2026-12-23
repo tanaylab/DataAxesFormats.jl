@@ -72,6 +72,18 @@ nested_test("contracts") do
                 @test (left |> right).axes == ["cell" => (GuaranteedOutput, "description")]
             end
 
+            nested_test("created-guaranteed") do
+                left = Contract(; axes = ["cell" => (CreatedOutput, "description")])
+                right = Contract(; axes = ["cell" => (GuaranteedOutput, "description")])
+                @test (left |> right).axes == ["cell" => (CreatedOutput, "description")]
+            end
+
+            nested_test("guaranteed-guaranteed") do
+                left = Contract(; axes = ["cell" => (GuaranteedOutput, "description")])
+                right = Contract(; axes = ["cell" => (GuaranteedOutput, "description")])
+                @test (left |> right).axes == ["cell" => (GuaranteedOutput, "description")]
+            end
+
             nested_test("contingent-optional") do
                 left = Contract(; axes = ["cell" => (OptionalOutput, "description")])
                 right = Contract(; axes = ["cell" => (OptionalInput, "description")])

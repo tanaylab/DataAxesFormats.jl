@@ -152,10 +152,11 @@ and leave just the name of what they referred to.
 
     When a function calls several functions in a row, you can compute its contract by using [`function_contract`](@ref
     DataAxesFormats.Computations.function_contract) on them and then combining the results in their invocation order
-    using `|>`. The combined contract lists the entries in the order they first appear. If a function is only called
-    under some condition, pass its contract through [`optional_contract`](@ref) before combining it. The combined
-    contract joins the names of the combined contracts. If the function names its `Daf` parameter differently, pass the
-    result through [`renamed_contract`](@ref).
+    using `|>`. The combined contract lists the entries in the order they first appear. An output of a function may be
+    a `GuaranteedOutput` of a later one, which then finds it already exists. If a function is only called under some
+    condition, pass its contract through [`optional_contract`](@ref) before combining it. The combined contract joins
+    the names of the combined contracts. If the function names its `Daf` parameter differently, pass the result through
+    [`renamed_contract`](@ref).
 """
 @kwdef struct Contract
     name::Maybe{AbstractString} = nothing
@@ -1104,6 +1105,8 @@ function merge_expectations(
         return CreatedOutput
     elseif left_expectation == GuaranteedOutput && right_expectation in (RequiredInput, OptionalInput)
         return GuaranteedOutput
+    elseif left_expectation in (CreatedOutput, GuaranteedOutput) && right_expectation == GuaranteedOutput
+        return left_expectation
     elseif left_expectation == OptionalOutput && right_expectation == OptionalInput
         return OptionalOutput
     else

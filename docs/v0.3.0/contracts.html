@@ -393,9 +393,9 @@ end
 </p>
 </div>
 </div>
-<div class="admonition is-info" id="Note-457eb24649e546a2">
+<div class="admonition is-info" id="Note-33d60b9c85ff3e61">
 <header class="admonition-header">Note
-<a class="admonition-anchor" href="#Note-457eb24649e546a2" title="Permalink">
+<a class="admonition-anchor" href="#Note-33d60b9c85ff3e61" title="Permalink">
 </a>
 </header>
 <div class="admonition-body">
@@ -405,7 +405,9 @@ end
 </code>
 </a> on them and then combining the results in their invocation order using 
 <code>|&gt;
-</code>. The combined contract lists the entries in the order they first appear. If a function is only called under some condition, pass its contract through 
+</code>. The combined contract lists the entries in the order they first appear. An output of a function may be a 
+<code>GuaranteedOutput
+</code> of a later one, which then finds it already exists. If a function is only called under some condition, pass its contract through 
 <a href="contracts.html#DataAxesFormats.Contracts.optional_contract">
 <code>optional_contract
 </code>
