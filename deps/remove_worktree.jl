@@ -33,7 +33,9 @@ end
 if islink(WORKTREE_DIRECTORY)
     worktree_directory = realpath(WORKTREE_DIRECTORY)
     gate_directory = dirname(worktree_directory)
-    @assert basename(dirname(gate_directory)) == ".gates" "not in a gate directory: $(worktree_directory)"
+    @assert basename(dirname(gate_directory)) == "$(basename(PACKAGE_DIRECTORY)).gates" (
+        "not in a gate directory: $(worktree_directory)"
+    )
     run(`git worktree remove --force $(worktree_directory)`)
     rm(WORKTREE_DIRECTORY)
     for name in readdir(gate_directory)

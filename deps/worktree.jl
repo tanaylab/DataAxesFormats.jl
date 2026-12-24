@@ -8,7 +8,7 @@ PACKAGE_NAME = basename(PACKAGE_DIRECTORY)
 SOURCES_DIRECTORY = dirname(PACKAGE_DIRECTORY)
 WORKTREE_NAME = "$(PACKAGE_NAME).$(TAG)"
 WORKTREE_LINK = joinpath(SOURCES_DIRECTORY, WORKTREE_NAME)
-GATE_DIRECTORY = joinpath(SOURCES_DIRECTORY, ".gates", WORKTREE_NAME)
+GATE_DIRECTORY = joinpath(SOURCES_DIRECTORY, "$(PACKAGE_NAME).gates", TAG)
 WORKTREE_DIRECTORY = joinpath(GATE_DIRECTORY, PACKAGE_NAME)
 
 # A worktree holds the whole repository. So a package in a subdirectory of its repository would get a worktree inside
@@ -18,9 +18,11 @@ repository_directory = readchomp(`git rev-parse --show-toplevel`)
 @assert !ispath(WORKTREE_LINK) && !islink(WORKTREE_LINK) "the worktree already exists: $(WORKTREE_LINK)"
 @assert islink(GATE_DIRECTORY) || !ispath(GATE_DIRECTORY) "the gate directory already exists: $(GATE_DIRECTORY)"
 
-# The gate directory holds the worktree under the package's own name, beside a link to each live tree of the
-# directory of the packages. So the worktree and its siblings have the same paths relative to the gate directory as
-# the live trees have relative to the directory of the packages, and the caches compiled in either serve the other.
+# The gate directory, `<package>.gates/<tag>` in the directory of the packages, holds the worktree under the package's
+# own name, beside a link to each live tree of the directory of the packages. So the worktree and its siblings have the
+# same paths relative to the gate directory as the live trees have relative to the directory of the packages, and the
+# caches compiled in either serve the other. The path of every copy of the package starts with the path of the live
+# package, so the tests' coverage counts the methods of any copy.
 # A removed worktree left a link in place of its gate directory, which the new gate directory replaces.
 if islink(GATE_DIRECTORY)
     rm(GATE_DIRECTORY)

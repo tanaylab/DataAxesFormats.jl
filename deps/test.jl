@@ -5,6 +5,8 @@ using Logging
 using LoggingExtras
 using TOML
 
+include("package_paths.jl")
+
 # Tests which use NestedTests need its version 0.5 or later. A worktree made by a plain `git worktree add` has no copy
 # of the workspace manifest, so `make precompile` resolves an older NestedTests from the registry.
 manifest_path = Base.project_file_manifest_path(Base.active_project())
@@ -49,7 +51,11 @@ if !isempty(trace_prefix)
     end
 end
 
-Pkg.test(; coverage = true, julia_args = julia_args, test_args = Base.ARGS)
+# The coverage counts the methods of every copy of the package (see `package_paths.jl`). The test process writes it to
+# the tracefile `coverage-<pid>.info`, in the directory `TEST_COVERAGE_DIRECTORY`, from which `coverage_files.jl`
+# writes the package's own coverage files.
+push!(julia_args, "--code-coverage=$(joinpath(ENV["TEST_COVERAGE_DIRECTORY"], "coverage-%p.info"))")
+Pkg.test(; coverage = "@$(live_repository_directory())", julia_args = julia_args, test_args = Base.ARGS)
 
 if CountWarnings.seen_problems > 1
     exit(1)

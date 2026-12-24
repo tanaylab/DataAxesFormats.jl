@@ -28,6 +28,16 @@ else
     IS_FULL_RUN=""
 fi
 CALLER_TRACE_COMPILE=${METACELLS_TRACE_COMPILE:-}
+# The test processes write their coverage as tracefiles, to a new directory on the local disk. Once all the tests pass,
+# `deps/coverage_files.jl` writes the package's coverage files from them. The directory is deleted either way.
+COVERAGE_PARENT="/tmp/${USER:-$(id -un)}/test_coverage"
+mkdir -p "$COVERAGE_PARENT"
+TEST_COVERAGE_DIRECTORY=$(mktemp -d "$COVERAGE_PARENT/$(date +%Y-%m-%d.%H-%M-%S).$(hostname -s)-XXXXXX")
+export TEST_COVERAGE_DIRECTORY
+trap 'rm -rf "$TEST_COVERAGE_DIRECTORY"' EXIT
+write_coverage_files() {
+    julia --color=no deps/coverage_files.jl "$TEST_COVERAGE_DIRECTORY"
+}
 run_one_thread_tests() {
     if [ -n "$IS_FULL_RUN" ] && [ -n "${ONE_THREAD_TESTS:-}" ]; then
         read -r -a ONE_THREAD_PREFIXES <<< "$ONE_THREAD_TESTS"
@@ -60,6 +70,7 @@ if [ "$TEST_RUNNERS" = 1 ]; then
     julia --compiled-modules=strict --color=no deps/test.jl "${ARGUMENTS[@]}" \
         || (rm -rf src/*.cov src/*/*.cov test/*.cov && false)
     run_one_thread_tests
+    write_coverage_files
     exit 0
 fi
 RUN_DIRECTORY="$PWD/.nested_tests/$(date +%Y-%m-%d.%H-%M-%S).$(hostname -s)"
@@ -90,3 +101,4 @@ if [ -n "$DID_ANY_FAIL" ]; then
     exit 1
 fi
 run_one_thread_tests
+write_coverage_files

@@ -119,7 +119,8 @@ deps/.did.lint: *.toml src/*.jl test/*.toml test/*.jl deps/lint.sh deps/lint.jl 
 .PHONY: floss
 floss: deps/.did.floss
 
-deps/.did.floss: *.toml src/*.jl test/*.toml test/*.jl deps/floss.sh deps/floss.jl deps/package_methods.jl
+deps/.did.floss: *.toml src/*.jl test/*.toml test/*.jl deps/floss.sh deps/floss.jl deps/package_methods.jl \
+    deps/package_paths.jl
 	@$(call RUN_LOGGED,deps/floss.sh,floss)
 	@touch deps/.did.floss
 
@@ -142,7 +143,8 @@ test: deps/.did.test
 
 # The target is a marker. A run of only some of the tests (`deps/test.sh <prefix>`) deletes it, so the next build runs
 # all the tests again.
-deps/.did.test: *.toml src/*.jl test/*.toml test/*.jl deps/test.sh deps/test.jl
+deps/.did.test: *.toml src/*.jl test/*.toml test/*.jl deps/test.sh deps/test.jl deps/package_paths.jl \
+    deps/coverage_files.jl
 	@$(call RUN_LOGGED,deps/test.sh,test)
 	@touch deps/.did.test
 
@@ -158,7 +160,8 @@ code_lines: deps/.did.code_lines
 
 # The code lines of the sources, in `deps/code_lines_table.log`, tell the untested lines check which lines without a
 # coverage count are code which the tests never compiled.
-deps/.did.code_lines: *.toml src/*.jl deps/code_lines.sh deps/code_lines.jl deps/package_methods.jl
+deps/.did.code_lines: *.toml src/*.jl deps/code_lines.sh deps/code_lines.jl deps/package_methods.jl \
+    deps/package_paths.jl
 	@$(call RUN_LOGGED,deps/code_lines.sh,code_lines)
 	@touch deps/.did.code_lines
 

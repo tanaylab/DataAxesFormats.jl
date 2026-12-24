@@ -7,6 +7,7 @@ an error if it finds any.
 import fileinput
 import os
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from dataclasses import field
@@ -25,10 +26,33 @@ bad_paths: set[str] = set()
 local_paths: set[str] = set()
 
 
+def _git_path(*arguments: str) -> str:
+    # The physical path which git prints for the `arguments`, in the current directory.
+    result = subprocess.run(["git", *arguments], check=True, capture_output=True, text=True)
+    return os.path.realpath(result.stdout.strip())
+
+
+# The live tree of the repository (its main checkout), and the copy of it in the current directory (see
+# `package_paths.jl`). A compiled file serves every copy with the same files, but its methods name their files by the
+# path of the copy that compiled it, so JET may report the files of another copy.
+LIVE_DIRECTORY = os.path.dirname(_git_path("rev-parse", "--path-format=absolute", "--git-common-dir"))
+CURRENT_DIRECTORY = _git_path("rev-parse", "--show-toplevel")
+COPY_PATTERN = re.compile(
+    rf"^{re.escape(LIVE_DIRECTORY)}(?:\.gates/[^/]+/{re.escape(os.path.basename(LIVE_DIRECTORY))})?/(.+)$"
+)
+
+
 def _normalized(path: str) -> str:
     # The same file may be reached through several paths (e.g. through a symbolic link), so it is keyed by its real
-    # path.
-    return os.path.relpath(os.path.realpath(path))
+    # path. A file of another copy of the repository is keyed by the current copy's file with the same path within the
+    # repository.
+    real_path = os.path.realpath(path)
+    copy_match = COPY_PATTERN.match(real_path)
+    if copy_match is not None:
+        own_path = os.path.join(CURRENT_DIRECTORY, copy_match.group(1))
+        if os.path.isfile(own_path):
+            real_path = os.path.realpath(own_path)
+    return os.path.relpath(real_path)
 
 
 def _load_file(path: str) -> bool:
