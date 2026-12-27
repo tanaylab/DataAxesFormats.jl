@@ -7,6 +7,45 @@ using TOML
 
 include("package_paths.jl")
 
+# The first `using` or `import` of the tests loads the package alone, before any other package, a standard library too.
+# Julia tries the compiled images of a package newest first, and each copy of a repository (and each environment)
+# compiles its own images of the dependencies. A test which loads a dependency first takes whichever image was loaded
+# last anywhere, and the package's own image may not match it, which `--compiled-modules=strict` refuses. The package's
+# image loads the dependency images it was compiled against.
+
+# The name each argument of a `using` or `import` loads first (as `A` of `A.B`, `A: x` or `A as B`), or "." for a
+# relative module.
+function loaded_names(expression::Expr)::Vector{String}
+    names = String[]
+    for argument in expression.args
+        while argument isa Expr && argument.head in (:(:), :as)
+            argument = argument.args[1]
+        end
+        @assert argument isa Expr && argument.head == :.
+        push!(names, String(argument.args[1]))
+    end
+    return names
+end
+
+package_name = TOML.parsefile("Project.toml")["name"]
+runtests_path = joinpath("test", "runtests.jl")
+first_names = nothing
+for expression in Meta.parseall(read(runtests_path, String); filename = runtests_path).args
+    if expression isa Expr && expression.head in (:using, :import)
+        global first_names = loaded_names(expression)
+        break
+    end
+end
+if first_names != [package_name]
+    println(
+        stderr,
+        "The first `using` or `import` of $(runtests_path) must load $(package_name) alone, " *
+        "before any other package, but it loads $(first_names === nothing ? "nothing" : join(first_names, ", ")) " *
+        "(a dependency loaded first may take a compiled image which $(package_name)'s image doesn't match)",
+    )
+    exit(1)
+end
+
 # Tests which use NestedTests need its version 0.5 or later. A worktree made by a plain `git worktree add` has no copy
 # of the workspace manifest, so `make precompile` resolves an older NestedTests from the registry.
 manifest_path = Base.project_file_manifest_path(Base.active_project())

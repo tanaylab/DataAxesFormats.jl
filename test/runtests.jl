@@ -1,12 +1,13 @@
 # Test that the computations follow their contracts. This is read when `DataAxesFormats` is loaded.
 ENV["DAF_ENFORCE_CONTRACTS"] = "true"
 
+using DataAxesFormats
+
 using Test
 
 using Base.MathConstants
 using CodecBzip2
 using CodecZstd
-using DataAxesFormats
 using DiskArrays
 using Documenter
 using ExceptionUnwrapping

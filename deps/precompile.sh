@@ -33,12 +33,19 @@ end
 
 # The package is loaded with each tool environment which loads it, without strict, so the extensions which only these
 # loads trigger compile (`deps/stage_loads.jl`).
+#
+# So is the tests' environment, with the tests' flags, as the tests load it: the package first, then the rest. Once
+# the package's image was compiled against new images of its dependencies, a dependency which only the tests load may
+# have only images compiled against other images of them. `Pkg.precompile` accepts any consistent set of images, but
+# the tests' strict load of the package's own set refuses these. This load compiles one which matches.
 PIDS=()
 for ENVIRONMENT in aqua_env document_env jet_env
 do
     julia --project=deps/$ENVIRONMENT deps/stage_loads.jl &
     PIDS+=($!)
 done
+julia --check-bounds=yes --project=test deps/stage_loads.jl &
+PIDS+=($!)
 STATUS=0
 for PID in "${PIDS[@]}"
 do
