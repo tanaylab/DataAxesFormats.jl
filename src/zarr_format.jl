@@ -231,6 +231,7 @@ import ..PackedFormat.buffer_suffix_byte_fetcher
 import ..PackedFormat.build_shard_metadata
 import ..PackedFormat.ChunkedArray
 import ..PackedFormat.chunks_for
+import ..PackedFormat.mapped_cache_group
 import ..PackedFormat.compressor_for
 import ..PackedFormat.finalize_shard!
 import ..PackedFormat.flush_packed_dense_matrix!
@@ -388,7 +389,7 @@ function sharded_zcreate(
 end
 
 """
-The virtual address reservation size used for writable [`MmapZipStore`](@ref
+The virtual address reservation size, in KB (1024 bytes each), used for writable [`MmapZipStore`](@ref
 DataAxesFormats.MmapZipStores.MmapZipStore) opens of a [`ZarrDaf`](@ref) (modes `r+`, `w+`, `w`).
 Each such open reserves this much virtual address space via a single anonymous `PROT_NONE` mapping
 and overlays the real file onto its first `filesize` bytes; subsequent `ftruncate` + re-overlay
@@ -398,14 +399,30 @@ platforms with ~128 TiB of user VA (Apple Silicon). Set to a larger value before
 `ZarrDaf` whose ZIP archive might grow past this bound. An append that would cross the bound fails
 with an explicit error pointing back here.
 """
-DAF_ZARR_ZIP_MAX_FILE_SIZE::Int = 1 << 37
+DAF_ZARR_ZIP_MAX_FILE_KB::Int = 1 << 27
+
+"""
+The default `min_mapped_kb` of a [`ZarrDaf`](@ref) in a Zarr directory. A chunk file of a flat vector or matrix (or a
+part of a sparse one), or the shard file of a packed one, smaller than this many KB is read into memory, instead of
+being memory-mapped. Each mapping counts against the process's limit on memory maps (on Linux, `vm.max_map_count`,
+often 65,530), so reading a data set with many small properties could otherwise exceed it. A ZIP archive is mapped
+once, whatever the number of its entries, so this doesn't apply to it. Default `16` (16 KB).
+
+Kilobytes are binary (1 KB = 1024 bytes), matching the conventions of
+[`DAF_PACKED_TARGET_CHUNK_KB`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB).
+
+To tune: `DataAxesFormats.ZarrFormat.DAF_ZARR_MIN_MAPPED_KB = 64` at the top of your script or REPL session. This also
+applies to a `ZarrDaf` opened without an explicit `min_mapped_kb`, such as the base of a chain.
+"""
+DAF_ZARR_MIN_MAPPED_KB::Int = 16
 
 """
     ZarrDaf(
         path::AbstractString,
         mode::AbstractString = "r";
         [name::Maybe{AbstractString} = nothing,
-        packed::Bool = false]
+        packed::Bool = false,
+        min_mapped_kb::Maybe{Integer} = nothing]
     )
 
 Storage in a Zarr directory tree, Zarr ZIP archive, or remote HTTP(S) Zarr group.
@@ -440,6 +457,11 @@ encoding for properties whose uncompressed size is at or above
 [`DAF_PACKED_TARGET_CHUNK_KB`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB). Per-call `packed` kwargs
 on `set_*!` / `empty_*!` / `copy_*!` override this default. The default is `false` (flat single-chunk uncompressed
 encoding). HTTP-mode opens are read-only and ignore the `packed` kwarg.
+
+In a Zarr directory, a chunk file smaller than `min_mapped_kb` KB is read into memory instead of being memory-mapped,
+and one written through `empty_*!` is filled in memory and written when filled. If `min_mapped_kb` is `nothing`, it is
+[`DAF_ZARR_MIN_MAPPED_KB`](@ref). Giving it for a ZIP archive or over HTTP, which don't map each chunk file, is an
+error.
 
 The valid `mode` values are as follows (the default mode is `r`):
 
@@ -499,6 +521,8 @@ mutable struct ZarrDaf <: DafWriter
     # wrote that file. Both are 0 until it first writes it.
     flushed_consolidated_length::Int
     flushed_root_zarr_json_size::Int
+    # Only used by a `DirectoryStore`: a chunk file smaller than this many KB is read into memory instead of mapped.
+    min_mapped_kb::Int
 end
 
 function ZarrDaf(
@@ -506,12 +530,20 @@ function ZarrDaf(
     mode::AbstractString = "r";
     name::Maybe{AbstractString} = nothing,
     packed::Bool = false,
+    min_mapped_kb::Maybe{Integer} = nothing,
 )::Union{ZarrDaf, DafReadOnly}
     if startswith(path, "http://") || startswith(path, "https://")
+        if min_mapped_kb !== nothing
+            error("can't give min_mapped_kb for an http(s)://... ZarrDaf, which doesn't map its chunks: $(path)")
+        end
         return open_http_zarr_daf(path, mode; name)
     end
     (is_read_only, create_if_missing, truncate_if_exists) = Formats.parse_mode(mode)
     (container_path, group_path, is_zip) = parse_zarr_path(path)
+    if is_zip && min_mapped_kb !== nothing
+        error("can't give min_mapped_kb for a zip-backed ZarrDaf, which maps the whole archive once: $(path)")
+    end
+    @assert min_mapped_kb === nothing || min_mapped_kb >= 0
     full_container_path = abspath(container_path)
     full_path = group_path === nothing ? full_container_path : full_container_path * "#/" * group_path
 
@@ -533,7 +565,7 @@ function ZarrDaf(
             is_read_only = is_read_only,
             create_if_missing = create_if_missing,
             truncate = purge,
-            max_file_size = DAF_ZARR_ZIP_MAX_FILE_SIZE,
+            max_file_kb = DAF_ZARR_ZIP_MAX_FILE_KB,
         )
         store = shared_handle.store
     else
@@ -580,7 +612,17 @@ function ZarrDaf(
             shared_resource = shared_handle,
         )
     end
-    daf = ZarrDaf(name, internal, root, mode, full_path, Vector{UInt8}("{}"), 0, 0)
+    daf = ZarrDaf(
+        name,
+        internal,
+        root,
+        mode,
+        full_path,
+        Vector{UInt8}("{}"),
+        0,
+        0,
+        Int(something(min_mapped_kb, DAF_ZARR_MIN_MAPPED_KB)),
+    )
     strip_zarr_zip_consolidated_metadata!(daf)
     ensure_consolidated_metadata!(daf)
     @debug "Daf: $(brief(daf)) root: $(root)" _group = :daf_repos
@@ -654,7 +696,17 @@ function open_http_zarr_daf(url::AbstractString, mode::AbstractString; name::May
         name = String(url)
     end
     name = unique_name(name)
-    daf = ZarrDaf(name, Internal(; is_frozen = true), root, "r", String(url), Vector{UInt8}("{}"), 0, 0)
+    daf = ZarrDaf(
+        name,
+        Internal(; is_frozen = true),
+        root,
+        "r",
+        String(url),
+        Vector{UInt8}("{}"),
+        0,
+        0,
+        DAF_ZARR_MIN_MAPPED_KB,
+    )
     @debug "Daf: $(brief(daf)) root: $(root)" _group = :daf_repos
     return read_only(daf)
 end
@@ -690,6 +742,7 @@ function ZarrDaf(; name::Maybe{AbstractString} = nothing, packed::Bool = false):
         Vector{UInt8}("{}"),
         0,
         0,
+        DAF_ZARR_MIN_MAPPED_KB,
     )
     @debug "Daf: $(brief(daf)) root: $(root)" _group = :daf_repos
     return daf
@@ -1035,12 +1088,20 @@ function write_dense_data!(array::ZArray, data::AbstractArray)::Nothing
     return nothing
 end
 
-# The chunk of the flat `array`, for filling in place, as `array_as_vector` or `array_as_matrix` returns it. For a
-# `DirectoryStore` array that can be mapped, the chunk file is created with its pages cached. Otherwise, the last
-# element is set to a non-fill value, so Zarr writes the chunk, which is then returned as usual.
-function reserved_chunk(daf::ZarrDaf, array::ZArray{T, N})::Tuple{AbstractArray{T, N}, Formats.CacheGroup} where {T, N}
+# The chunk of the flat `array`, for filling in place, as `array_as_vector` or `array_as_matrix` returns it, and its
+# cache group. For a `DirectoryStore` array that can be mapped, the chunk file is created with its pages cached, unless
+# it is smaller than the `min_mapped_kb` of the `daf`, in which case the chunk is a zeroed array in memory (`nothing`,
+# as for any fresh buffer), written to the file by [`finalize_chunk!`](@ref). Otherwise, the last element is set to a
+# non-fill value, so Zarr writes the chunk, which is then returned as usual.
+function reserved_chunk(
+    daf::ZarrDaf,
+    array::ZArray{T, N},
+)::Tuple{AbstractArray{T, N}, Maybe{Formats.CacheGroup}} where {T, N}
     storage = array.storage
     if storage isa Zarr.DirectoryStore && can_mmap(array) && !isempty(array)
+        if !is_mapped_chunk(daf, array)
+            return (zeros(T, size(array)), nothing)
+        end
         chunk_path = joinpath(storage.folder, chunk_key(array, single_chunk_suffix(array)))
         mkpath(dirname(chunk_path))
         return (mmap_new_file_with_small_pages(chunk_path, Array{T, N}, size(array)), Formats.MappedData)
@@ -1051,9 +1112,10 @@ function reserved_chunk(daf::ZarrDaf, array::ZArray{T, N})::Tuple{AbstractArray{
     return N == 1 ? array_as_vector(daf, array) : array_as_matrix(daf, array)
 end
 
-# Finish a chunk that was filled in place: send its data to the server in the background in a `DirectoryStore`, or
-# patch its CRC in a ZIP store.
-function finalize_chunk!(array::ZArray, chunk_suffix::AbstractString)::Nothing
+# Finish a chunk that was filled in place with the `filled` array: send its data to the server in the background in a
+# `DirectoryStore` (or write the `filled` array to its file, if [`reserved_chunk`](@ref) gave it in memory), or patch
+# its CRC in a ZIP store.
+function finalize_chunk!(daf::ZarrDaf, array::ZArray, chunk_suffix::AbstractString, filled::AbstractArray)::Nothing
     storage = array.storage
     key = chunk_key(array, chunk_suffix)
     if storage isa MmapZipStore
@@ -1061,9 +1123,18 @@ function finalize_chunk!(array::ZArray, chunk_suffix::AbstractString)::Nothing
             patch_mmap_zip_entry_crc!(storage, key)
         end
     elseif storage isa Zarr.DirectoryStore
-        sync_in_background(joinpath(storage.folder, key))
+        if !isempty(array) && !is_mapped_chunk(daf, array)
+            write_dense_data!(array, filled)
+        else
+            sync_in_background(joinpath(storage.folder, key))
+        end
     end
     return nothing
+end
+
+# Whether the chunk file of the flat `array` in a `DirectoryStore` is memory-mapped, rather than read into memory.
+function is_mapped_chunk(daf::ZarrDaf, array::ZArray)::Bool
+    return length(array) * sizeof(eltype(array)) >= daf.min_mapped_kb * 1024
 end
 
 # Drop a stale `consolidated_metadata` field from the root `zarr.json` of a ZIP-backed `ZarrDaf` on writable open.
@@ -1370,7 +1441,10 @@ function root_zarr_has_valid_consolidated_metadata(daf::ZarrDaf)::Bool
     return metadata isa AbstractDict
 end
 
-function try_mmap_vector_chunk(daf::ZarrDaf, array::ZArray{T})::Maybe{Vector{T}} where {T}
+# The single chunk of the flat 1-D `array` and its cache group, or `nothing` if it can't be read in place. A chunk file
+# in a `DirectoryStore` is memory-mapped, unless it is smaller than the `min_mapped_kb` of the `daf`, in which case it
+# is read into memory.
+function try_flat_vector_chunk(daf::ZarrDaf, array::ZArray{T})::Maybe{Tuple{Vector{T}, Formats.CacheGroup}} where {T}
     storage = array.storage
     key = chunk_key(array, single_chunk_vector_suffix(array))
     if storage isa Zarr.DirectoryStore
@@ -1378,22 +1452,37 @@ function try_mmap_vector_chunk(daf::ZarrDaf, array::ZArray{T})::Maybe{Vector{T}}
         if !isfile(chunk_path)
             return nothing
         end
-        return mmap_with_small_pages(chunk_path, Vector{T}, length(array); mode = is_writable(daf) ? "r+" : "r")
+        if is_mapped_chunk(daf, array)
+            mode = is_writable(daf) ? "r+" : "r"
+            return (mmap_with_small_pages(chunk_path, Vector{T}, length(array); mode), Formats.MappedData)
+        else
+            return (read_file_with_cached_pages(chunk_path, Vector{T}, length(array)), Formats.MemoryData)
+        end
     end
     if storage isa MmapZipStore
-        return try_mmap_entry_as(storage, key, T, length(array))
+        return mapped_or_nothing(try_mmap_entry_as(storage, key, T, length(array)))
     end
     if storage isa Zarr.DictStore
         chunk_bytes = get(storage.a, key, nothing)
         if chunk_bytes === nothing
             return nothing
         end
-        return reinterpreted_array(T, chunk_bytes, length(array))
+        return (reinterpreted_array(T, chunk_bytes, length(array)), Formats.MappedData)
     end
     return nothing  # UNTESTED
 end
 
-function try_mmap_matrix_chunk(daf::ZarrDaf, array::ZArray{T})::Maybe{Matrix{T}} where {T}
+# The `array` with the `MappedData` cache group, or `nothing` if it is.
+function mapped_or_nothing(::Nothing)::Nothing
+    return nothing
+end
+
+function mapped_or_nothing(array::A)::Tuple{A, Formats.CacheGroup} where {A <: AbstractArray}
+    return (array, Formats.MappedData)
+end
+
+# Matrix counterpart of [`try_flat_vector_chunk`](@ref).
+function try_flat_matrix_chunk(daf::ZarrDaf, array::ZArray{T})::Maybe{Tuple{Matrix{T}, Formats.CacheGroup}} where {T}
     storage = array.storage
     key = chunk_key(array, single_chunk_matrix_suffix(array))
     if storage isa Zarr.DirectoryStore
@@ -1401,17 +1490,22 @@ function try_mmap_matrix_chunk(daf::ZarrDaf, array::ZArray{T})::Maybe{Matrix{T}}
         if !isfile(chunk_path)
             return nothing
         end
-        return mmap_with_small_pages(chunk_path, Matrix{T}, size(array); mode = is_writable(daf) ? "r+" : "r")
+        if is_mapped_chunk(daf, array)
+            mode = is_writable(daf) ? "r+" : "r"
+            return (mmap_with_small_pages(chunk_path, Matrix{T}, size(array); mode), Formats.MappedData)
+        else
+            return (read_file_with_cached_pages(chunk_path, Matrix{T}, size(array)), Formats.MemoryData)
+        end
     end
     if storage isa MmapZipStore
-        return try_mmap_entry_as(storage, key, T, size(array))
+        return mapped_or_nothing(try_mmap_entry_as(storage, key, T, size(array)))
     end
     if storage isa Zarr.DictStore
         chunk_bytes = get(storage.a, key, nothing)
         if chunk_bytes === nothing
             return nothing
         end
-        return reinterpreted_array(T, chunk_bytes, size(array))
+        return (reinterpreted_array(T, chunk_bytes, size(array)), Formats.MappedData)
     end
     return nothing  # UNTESTED
 end
@@ -1478,8 +1572,9 @@ end
 
 # Wrap a v3-sharded array in a `PackedDenseArray`, which reads and decodes each inner chunk on its own. Zarr.jl would
 # decode the whole shard for any partial read. The shard of an `HTTPStore`-backed array is read by Range GETs. The shard
-# of a local array is read in place: an mmap of its file, or the bytes of its zip entry or of its in-memory store.
-function packed_chunked_array(array::ZArray{T, N})::ChunkedArray{T, N} where {T, N}
+# of a local array is read in place: an mmap of its file (or a copy, if it is smaller than the `min_mapped_kb` of the
+# `daf`), or the bytes of its zip entry or of its in-memory store.
+function packed_chunked_array(daf::ZarrDaf, array::ZArray{T, N})::ChunkedArray{T, N} where {T, N}
     inner_chunk_shape, codec = packed_codec_from_zarray(array)
     sharding = array.metadata.pipeline.array_bytes
     @assert sharding isa Zarr.Codecs.V3Codecs.ShardingCodec
@@ -1489,7 +1584,7 @@ function packed_chunked_array(array::ZArray{T, N})::ChunkedArray{T, N} where {T,
         suffix_byte_fetcher = url_suffix_byte_fetcher(url)
         pool = HTTP_CHUNK_POOL
     else
-        shard_bytes = local_shard_bytes(array)
+        shard_bytes = local_shard_bytes(daf, array)
         byte_fetcher = buffer_byte_fetcher(shard_bytes)
         suffix_byte_fetcher = buffer_suffix_byte_fetcher(shard_bytes)
         pool = LOCAL_CHUNK_POOL
@@ -1506,12 +1601,18 @@ function packed_chunked_array(array::ZArray{T, N})::ChunkedArray{T, N} where {T,
     )
 end
 
-# The bytes of the shard of a local packed array, without copying them.
-function local_shard_bytes(array::ZArray)::AbstractVector{UInt8}
+# The bytes of the shard of a local packed array, without copying them, unless its file is smaller than the
+# `min_mapped_kb` of the `daf`.
+function local_shard_bytes(daf::ZarrDaf, array::ZArray)::AbstractVector{UInt8}
     storage = array.storage
     key = chunk_key(array, single_chunk_suffix(array))
     if storage isa Zarr.DirectoryStore
-        return mmap_with_small_pages(joinpath(storage.folder, key), Vector{UInt8})
+        shard_path = joinpath(storage.folder, key)
+        if filesize(shard_path) >= daf.min_mapped_kb * 1024
+            return mmap_with_small_pages(shard_path, Vector{UInt8})
+        else
+            return read_file_with_cached_pages(shard_path, Vector{UInt8})
+        end
     else
         shard_bytes = storage[key]
         @assert shard_bytes !== nothing
@@ -1549,42 +1650,32 @@ function is_lazy_source(array::ZArray{T})::Bool where {T}
     end
 end
 
-# Try the mmap fast path for a 1-D Zarr array; returns `(vector, MappedData)` if the array is mmap-eligible and
-# the chunk file is present, `nothing` otherwise. Used by both `array_as_vector` and `array_as_materialized_vector`
-# so the mmap detection lives in one place.
-function try_mmap_vector(daf::ZarrDaf, array::ZArray{T})::Maybe{Tuple{Vector{T}, Formats.CacheGroup}} where {T}
+# Try the in-place fast path for a 1-D Zarr array; returns `(vector, cache_group)` if the array is flat and its chunk
+# is present, `nothing` otherwise (see [`try_flat_vector_chunk`](@ref)). Used by both `array_as_vector` and
+# `array_as_materialized_vector` so the detection lives in one place.
+function try_flat_vector(daf::ZarrDaf, array::ZArray{T})::Maybe{Tuple{Vector{T}, Formats.CacheGroup}} where {T}
     if !can_mmap(array) || isempty(array)
         return nothing
     end
-    vector = try_mmap_vector_chunk(daf, array)
-    if vector === nothing
-        return nothing
-    else
-        return (vector, Formats.MappedData)
-    end
+    return try_flat_vector_chunk(daf, array)
 end
 
-# Matrix counterpart of [`try_mmap_vector`](@ref).
-function try_mmap_matrix(daf::ZarrDaf, array::ZArray{T})::Maybe{Tuple{Matrix{T}, Formats.CacheGroup}} where {T}
+# Matrix counterpart of [`try_flat_vector`](@ref).
+function try_flat_matrix(daf::ZarrDaf, array::ZArray{T})::Maybe{Tuple{Matrix{T}, Formats.CacheGroup}} where {T}
     if !can_mmap(array) || isempty(array)
         return nothing
     end
-    matrix = try_mmap_matrix_chunk(daf, array)
-    if matrix === nothing
-        return nothing
-    else
-        return (matrix, Formats.MappedData)
-    end
+    return try_flat_matrix_chunk(daf, array)
 end
 
 # Materialise a 1-D Zarr array as a concrete `Vector{T}`, used by the sparse-component reader where the consumer
 # (`SparseMatrixCSC`) requires a concrete `Vector` rather than an `AbstractVector`. For flat (single-chunk
-# uncompressed) arrays this returns the zero-copy mmap view (also a `Vector{T}`); for chunked compressed arrays it
-# materialises eagerly via `array[:]`.
+# uncompressed) arrays this returns the zero-copy mmap view, or a copy of a small chunk file (also a `Vector{T}`); for
+# chunked compressed arrays it materialises eagerly via `array[:]`.
 function array_as_materialized_vector(daf::ZarrDaf, array::ZArray{T})::Tuple{Vector{T}, Formats.CacheGroup} where {T}
-    mmapped = try_mmap_vector(daf, array)
-    if mmapped !== nothing
-        return mmapped
+    flat = try_flat_vector(daf, array)
+    if flat !== nothing
+        return flat
     else
         return (array[:], Formats.MemoryData)  # NOJET
     end
@@ -1595,13 +1686,13 @@ end
 # `Zarr.HTTPStore`-backed arrays above the threshold go through `StripedVector`. Anything else goes through
 # [`zarr_chunked_array`](@ref).
 function array_as_vector(daf::ZarrDaf, array::ZArray{T})::Tuple{StorageVector, Formats.CacheGroup} where {T}
-    mmapped = try_mmap_vector(daf, array)
-    if mmapped !== nothing
-        return mmapped  # NOJET
+    flat = try_flat_vector(daf, array)
+    if flat !== nothing
+        return flat  # NOJET
     elseif isempty(array)
         return (Vector{T}(), Formats.MemoryData)
     elseif is_zarr_array_packed(array)
-        return (packed_chunked_array(array), Formats.MemoryData)
+        return (packed_chunked_array(daf, array), Formats.MemoryData)
     elseif is_http_array(array)
         striped = try_http_striped_vector(array)
         if striped !== nothing
@@ -1613,13 +1704,13 @@ end
 
 # Matrix counterpart of [`array_as_vector`](@ref).
 function array_as_matrix(daf::ZarrDaf, array::ZArray{T})::Tuple{StorageMatrix, Formats.CacheGroup} where {T}
-    mmapped = try_mmap_matrix(daf, array)
-    if mmapped !== nothing
-        return mmapped  # NOJET
+    flat = try_flat_matrix(daf, array)
+    if flat !== nothing
+        return flat  # NOJET
     elseif isempty(array)
         return (Matrix{T}(undef, size(array)), Formats.MemoryData)
     elseif is_zarr_array_packed(array)
-        return (packed_chunked_array(array), Formats.MemoryData)
+        return (packed_chunked_array(daf, array), Formats.MemoryData)
     elseif is_http_array(array)
         striped = try_http_striped_matrix(array)
         if striped !== nothing
@@ -1849,7 +1940,7 @@ function Formats.format_filled_empty_dense_vector!(
     array = axis_vectors_group(daf, axis).arrays[name]
     if can_mmap(array)
         # Flat: data was filled in place via the mmap view.
-        finalize_chunk!(array, single_chunk_vector_suffix(array))
+        finalize_chunk!(daf, array, single_chunk_vector_suffix(array), filled)
     else
         # Packed (sharded), or flat but not mapped (e.g. empty): the user filled the intermediate `Vector{T}` buffer.
         write_dense_data!(array, filled)
@@ -1895,9 +1986,9 @@ function Formats.format_get_empty_sparse_vector!(
     nnz_int = Int(nnz)
     nzind_array = dense_zcreate(I, vector_group, "nzind", (nnz_int,); is_packed = false)
     nzval_array = dense_zcreate(T, vector_group, "nzval", (nnz_int,); is_packed = false)
-    nzind_vec, _ = reserved_chunk(daf, nzind_array)
-    nzval_vec, _ = reserved_chunk(daf, nzval_array)
-    return (nzind_vec, nzval_vec, Formats.MappedData)
+    nzind_vec, nzind_cache_group = reserved_chunk(daf, nzind_array)
+    nzval_vec, nzval_cache_group = reserved_chunk(daf, nzval_array)
+    return (nzind_vec, nzval_vec, mapped_cache_group(nzind_cache_group, nzval_cache_group))
 end
 
 function Formats.format_filled_empty_sparse_vector!(
@@ -1915,10 +2006,10 @@ function Formats.format_filled_empty_sparse_vector!(
     end
     vector_group = group.groups[name]
     nzind_array = vector_group.arrays["nzind"]
-    finalize_chunk!(nzind_array, single_chunk_vector_suffix(nzind_array))
+    finalize_chunk!(daf, nzind_array, single_chunk_vector_suffix(nzind_array), filled.nzind)
     if haskey(vector_group.arrays, "nzval")
         nzval_array = vector_group.arrays["nzval"]
-        finalize_chunk!(nzval_array, single_chunk_vector_suffix(nzval_array))
+        finalize_chunk!(daf, nzval_array, single_chunk_vector_suffix(nzval_array), filled.nzval)
     end
     register_consolidated_subtree!(daf, "vectors/$(axis)/$(name)", vector_group)
     flush_consolidated_metadata!(daf)
@@ -2257,7 +2348,7 @@ function Formats.format_filled_empty_dense_matrix!(
     if filled isa PackedDenseMatrix
         flush_packed_dense_matrix!(filled)
     else
-        finalize_chunk!(array, single_chunk_matrix_suffix(array))
+        finalize_chunk!(daf, array, single_chunk_matrix_suffix(array), filled)
     end
     register_consolidated_node!(
         daf,
@@ -2339,12 +2430,17 @@ function Formats.format_get_empty_sparse_matrix!(
     rowval_array = dense_zcreate(I, matrix_group, "rowval", (nnz_int,); is_packed = false)
     nzval_array = dense_zcreate(T, matrix_group, "nzval", (nnz_int,); is_packed = false)
 
-    colptr_vec, _ = reserved_chunk(daf, colptr_array)
+    colptr_vec, colptr_cache_group = reserved_chunk(daf, colptr_array)
     fill!(colptr_vec, I(nnz_int + 1))
     colptr_vec[1] = I(1)
-    rowval_vec, _ = reserved_chunk(daf, rowval_array)
-    nzval_vec, _ = reserved_chunk(daf, nzval_array)
-    return (colptr_vec, rowval_vec, nzval_vec, Formats.MappedData)
+    rowval_vec, rowval_cache_group = reserved_chunk(daf, rowval_array)
+    nzval_vec, nzval_cache_group = reserved_chunk(daf, nzval_array)
+    return (
+        colptr_vec,
+        rowval_vec,
+        nzval_vec,
+        mapped_cache_group(colptr_cache_group, rowval_cache_group, nzval_cache_group),
+    )
 end
 
 function Formats.format_filled_empty_sparse_matrix!(
@@ -2383,11 +2479,11 @@ function Formats.format_filled_empty_sparse_matrix!(
     matrix_group = group.groups[name]
     colptr_array = matrix_group.arrays["colptr"]
     rowval_array = matrix_group.arrays["rowval"]
-    finalize_chunk!(colptr_array, single_chunk_vector_suffix(colptr_array))
-    finalize_chunk!(rowval_array, single_chunk_vector_suffix(rowval_array))
+    finalize_chunk!(daf, colptr_array, single_chunk_vector_suffix(colptr_array), colptr)
+    finalize_chunk!(daf, rowval_array, single_chunk_vector_suffix(rowval_array), rowval)
     if haskey(matrix_group.arrays, "nzval")
         nzval_array = matrix_group.arrays["nzval"]
-        finalize_chunk!(nzval_array, single_chunk_vector_suffix(nzval_array))
+        finalize_chunk!(daf, nzval_array, single_chunk_vector_suffix(nzval_array), nzval)
     end
     register_consolidated_subtree!(daf, "matrices/$(rows_axis)/$(columns_axis)/$(name)", matrix_group)
     flush_consolidated_metadata!(daf)

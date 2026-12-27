@@ -308,11 +308,26 @@ access data that is stored with the expected major version (`1`), but that uses 
 MINOR_VERSION::UInt8 = 2
 
 """
+The default `min_mapped_kb` of a [`FilesDaf`](@ref). A file of a vector or a matrix smaller than this many KB is read
+into memory, instead of being memory-mapped. Each mapping counts against the process's limit on memory maps (on Linux,
+`vm.max_map_count`, often 65,530), so reading a data set with many small properties could otherwise exceed it. Default
+`16` (16 KB).
+
+Kilobytes are binary (1 KB = 1024 bytes), matching the conventions of
+[`DAF_PACKED_TARGET_CHUNK_KB`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB).
+
+To tune: `DataAxesFormats.FilesFormat.DAF_FILES_MIN_MAPPED_KB = 64` at the top of your script or REPL session. This
+also applies to a `FilesDaf` opened without an explicit `min_mapped_kb`, such as the base of a chain.
+"""
+DAF_FILES_MIN_MAPPED_KB::Int = 16
+
+"""
     FilesDaf(
         path::AbstractString,
         mode::AbstractString = "r";
         [name::Maybe{AbstractString} = nothing,
-        packed::Bool = false]
+        packed::Bool = false,
+        min_mapped_kb::Integer = DAF_FILES_MIN_MAPPED_KB]
     )
 
 Storage in disk files in some directory.
@@ -329,6 +344,10 @@ encoding for properties whose uncompressed size is at or above
 [`DAF_PACKED_TARGET_CHUNK_KB`](@ref DataAxesFormats.PackedFormat.DAF_PACKED_TARGET_CHUNK_KB). Per-call `packed` kwargs
 on `set_*!` / `empty_*!` / `copy_*!` override this default. The default is `false` (today's flat encoding).
 
+A file of a vector or a matrix (or a part of a sparse one, or the lines of strings) smaller than `min_mapped_kb` KB is
+read into memory instead of being memory-mapped, and one written through `empty_*!` is filled in memory and written when
+filled. See [`DAF_FILES_MIN_MAPPED_KB`](@ref).
+
 The valid `mode` values are as follows (the default mode is `r`):
 
 | Mode | Allow modifications? | Create if does not exist? | Truncate if exists? | Returned type         |
@@ -344,6 +363,7 @@ struct FilesDaf <: PackedDaf
     path::AbstractString
     mode::AbstractString
     files_mode::String
+    min_mapped_kb::Int
 end
 
 function FilesDaf(
@@ -351,7 +371,9 @@ function FilesDaf(
     mode::AbstractString = "r";
     name::Maybe{AbstractString} = nothing,
     packed::Bool = false,
+    min_mapped_kb::Integer = DAF_FILES_MIN_MAPPED_KB,
 )::Union{FilesDaf, DafReadOnly}
+    @assert min_mapped_kb >= 0
     is_read_only, create_if_missing, truncate_if_exists = Formats.parse_mode(mode)
 
     if isfile(path)
@@ -409,11 +431,25 @@ function FilesDaf(
     name = unique_name(name)
 
     if is_read_only
-        writable_files = FilesDaf(name, Internal(; is_frozen = true, packed_default = packed), abspath(path), mode, "r")
+        writable_files = FilesDaf(
+            name,
+            Internal(; is_frozen = true, packed_default = packed),
+            abspath(path),
+            mode,
+            "r",
+            Int(min_mapped_kb),
+        )
         ensure_metadata_json!(writable_files)
         file = read_only(writable_files)
     else
-        file = FilesDaf(name, Internal(; is_frozen = false, packed_default = packed), abspath(path), mode, "r+")
+        file = FilesDaf(
+            name,
+            Internal(; is_frozen = false, packed_default = packed),
+            abspath(path),
+            mode,
+            "r+",
+            Int(min_mapped_kb),
+        )
         ensure_metadata_json!(file)
     end
     @debug "Daf: $(brief(file)) path: $(path)" _group = :daf_repos
@@ -563,7 +599,7 @@ function Formats.format_axis_vector(
     axis::AbstractString,
 )::Tuple{AbstractVector{<:AbstractString}, Formats.CacheGroup}
     @assert Formats.has_data_read_lock(files)
-    return (mmap_file_lines("$(files.path)/axes/$(axis).txt"), Formats.MappedData)
+    return file_lines(files, "$(files.path)/axes/$(axis).txt")
 end
 
 function Formats.format_axis_length(files::FilesDaf, axis::AbstractString)::Int64
@@ -595,12 +631,12 @@ function Formats.format_set_vector!(
     if vector isa AbstractString
         @assert !(contains(vector, '\n'))
         write_dense_array_json(files, base_key, String)
-        fill_file("$(files.path)/$(base_key).txt", vector, Formats.format_axis_length(files, axis))
+        fill_file(files, "$(files.path)/$(base_key).txt", vector, Formats.format_axis_length(files, axis))
 
     elseif vector isa StorageScalar
         @assert vector isa StorageReal
         write_dense_array_json(files, base_key, typeof(vector))
-        fill_file("$(files.path)/$(base_key).data", vector, Formats.format_axis_length(files, axis))
+        fill_file(files, "$(files.path)/$(base_key).data", vector, Formats.format_axis_length(files, axis))
 
     elseif issparse(vector)
         flame_timed("FilesDaf.write_sparse_vector") do
@@ -820,11 +856,11 @@ function Formats.format_set_matrix!(
     base_key = "matrices/$(rows_axis)/$(columns_axis)/$(name)"
     if matrix isa StorageReal
         write_dense_array_json(files, base_key, typeof(matrix))
-        fill_file("$(files.path)/$(base_key).data", matrix, nrows * ncols)
+        fill_file(files, "$(files.path)/$(base_key).data", matrix, nrows * ncols)
 
     elseif matrix isa AbstractString
         write_dense_array_json(files, base_key, String)
-        fill_file("$(files.path)/$(base_key).txt", matrix, nrows * ncols)
+        fill_file(files, "$(files.path)/$(base_key).txt", matrix, nrows * ncols)
 
     elseif issparse(matrix)
         @assert matrix isa AbstractMatrix
@@ -1120,17 +1156,67 @@ function get_names_set(path::AbstractString, suffix::AbstractString)::Set{String
     end
 end
 
-function mmap_file_lines(path::AbstractString)::AbstractVector{<:AbstractString}
-    return flame_timed("FilesDaf.mmap_file_lines") do
-        key = (:daf, :mmap_lines, "r")
-        return get_through_global_weak_cache(abspath(path), key) do _
-            size = filesize(path)
-            text = StringView(mmap_file_data(path, Vector{UInt8}, size, "r"))
-            lines = split(text, "\n")
-            last_line = pop!(lines)
-            @assert isempty(last_line)
-            return lines
+# Whether a file of `n_bytes` of the `files` is memory-mapped, rather than read into memory.
+function is_mapped_file_size(files::FilesDaf, n_bytes::Integer)::Bool
+    return is_mapped_file_size(files.min_mapped_kb, n_bytes)
+end
+
+# Whether a file of `n_bytes` is memory-mapped when files under `min_mapped_kb` KB are read into memory.
+function is_mapped_file_size(min_mapped_kb::Integer, n_bytes::Integer)::Bool
+    return n_bytes >= min_mapped_kb * 1024
+end
+
+# The lines of the text file at the `path`, and their cache group. The text is memory-mapped, unless the file is smaller
+# than the `min_mapped_kb` of the `files`.
+function file_lines(files::FilesDaf, path::AbstractString)::Tuple{AbstractVector{<:AbstractString}, Formats.CacheGroup}
+    return file_lines(path, files.min_mapped_kb)
+end
+
+# The lines of the text file at the `path`, and their cache group. The text is memory-mapped, unless the file is smaller
+# than `min_mapped_kb` KB.
+function file_lines(
+    path::AbstractString,
+    min_mapped_kb::Integer,
+)::Tuple{AbstractVector{<:AbstractString}, Formats.CacheGroup}
+    return flame_timed("FilesDaf.file_lines") do
+        size = filesize(path)
+        if is_mapped_file_size(min_mapped_kb, size)
+            lines = get_through_global_weak_cache(abspath(path), (:daf, :mmap_lines, "r")) do _
+                return text_lines(mmap_file_data(path, Vector{UInt8}, size, "r"))
+            end
+            return (lines, Formats.MappedData)
+        else
+            # A copy doesn't keep its file open, so a new file may get the same inode once the file is deleted. The
+            # global weak cache tells files apart only by their inodes, so a copy isn't shared through it.
+            return (text_lines(read_file_with_cached_pages(path, Vector{UInt8}, size)), Formats.MemoryData)
         end
+    end
+end
+
+# The lines of the text in the `bytes`, each ending with a newline.
+function text_lines(bytes::Vector{UInt8})::AbstractVector{<:AbstractString}
+    lines = split(StringView(bytes), "\n")
+    last_line = pop!(lines)
+    @assert isempty(last_line)
+    return lines
+end
+
+# The array of `dims` elements in the file at the `path`, and its cache group. It is memory-mapped, unless the file is
+# smaller than the `min_mapped_kb` of the `files`.
+function file_data(
+    files::FilesDaf,
+    path::AbstractString,
+    ::Type{A},
+    dims::Union{Integer, Tuple{<:Integer, <:Integer}},
+)::Tuple{A, Formats.CacheGroup} where {A <: Union{Vector, Matrix}}
+    if is_mapped_file_size(files, prod(dims) * sizeof(eltype(A)))
+        return (mmap_file_data(path, A, dims, files.files_mode), Formats.MappedData)
+    else
+        # Not shared through the global weak cache, as in [`file_lines`](@ref).
+        array = flame_timed("FilesDaf.read_file_data") do
+            return read_file_with_cached_pages(path, A, dims)
+        end
+        return (array, Formats.MemoryData)
     end
 end
 
@@ -1148,7 +1234,7 @@ function mmap_file_data(
     end
 end
 
-function fill_file(path::AbstractString, value::StorageScalar, size::Integer)::Nothing
+function fill_file(files::FilesDaf, path::AbstractString, value::StorageScalar, size::Integer)::Nothing
     flame_timed("FilesDaf.fill_file") do
         if value isa AbstractString
             @assert !contains(value, '\n')
@@ -1158,6 +1244,8 @@ function fill_file(path::AbstractString, value::StorageScalar, size::Integer)::N
                 end
             end
 
+        elseif !is_mapped_file_size(files, size * sizeof(value))
+            write_file_with_cached_pages(path, fill(value, size))
         else
             vector = mmap_new_file_with_small_pages(path, Vector{typeof(value)}, size)
             if value != 0
@@ -1232,7 +1320,7 @@ function packed_read_lines(
     files::FilesDaf,
     key::AbstractString,
 )::Tuple{AbstractVector{<:AbstractString}, Formats.CacheGroup}
-    return (mmap_file_lines("$(files.path)/$(key)"), Formats.MappedData)
+    return file_lines(files, "$(files.path)/$(key)")
 end
 
 function packed_read_typed_vector(
@@ -1241,8 +1329,7 @@ function packed_read_typed_vector(
     ::Type{T},
     n_elements::Integer,
 )::Tuple{Vector{T}, Formats.CacheGroup} where {T}
-    vector = mmap_file_data("$(files.path)/$(key)", Vector{T}, Int(n_elements), files.files_mode)
-    return (vector, Formats.MappedData)
+    return file_data(files, "$(files.path)/$(key)", Vector{T}, Int(n_elements))
 end
 
 function packed_read_typed_matrix(
@@ -1252,8 +1339,7 @@ function packed_read_typed_matrix(
     nrows::Integer,
     ncols::Integer,
 )::Tuple{Matrix{T}, Formats.CacheGroup} where {T}
-    matrix = mmap_file_data("$(files.path)/$(key)", Matrix{T}, (Int(nrows), Int(ncols)), files.files_mode)
-    return (matrix, Formats.MappedData)
+    return file_data(files, "$(files.path)/$(key)", Matrix{T}, (Int(nrows), Int(ncols)))
 end
 
 function packed_open_array(
@@ -1263,8 +1349,13 @@ function packed_open_array(
     descriptor::AbstractDict,
     dims::NTuple{N, Int},
 )::ChunkedArray{T, N} where {T, N}
-    mmap_bytes = mmap_with_small_pages("$(files.path)/$(shard_key)", Vector{UInt8})
-    return open_packed_shard_from_buffer(mmap_bytes, T, descriptor, dims)
+    path = "$(files.path)/$(shard_key)"
+    if is_mapped_file_size(files, filesize(path))
+        shard_bytes = mmap_with_small_pages(path, Vector{UInt8})
+    else
+        shard_bytes = read_file_with_cached_pages(path, Vector{UInt8})
+    end
+    return open_packed_shard_from_buffer(shard_bytes, T, descriptor, dims)
 end
 
 function packed_reserve_typed_vector!(
@@ -1272,7 +1363,7 @@ function packed_reserve_typed_vector!(
     key::AbstractString,
     ::Type{T},
     n_elements::Integer,
-)::Vector{T} where {T <: StorageReal}
+)::Tuple{Vector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     return reserve_file_data(files, key, Vector{T}, Int(n_elements))
 end
 
@@ -1282,29 +1373,41 @@ function packed_reserve_typed_matrix!(
     ::Type{T},
     nrows::Integer,
     ncols::Integer,
-)::Matrix{T} where {T <: StorageReal}
+)::Tuple{Matrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     return reserve_file_data(files, key, Matrix{T}, (Int(nrows), Int(ncols)))
 end
 
 # Create the file of the reserved entry at the `key`, mapped for writing, and cache the mapping as `mmap_file_data`
-# does.
+# does. If it is smaller than the `min_mapped_kb` of the `files`, return a zeroed array in memory instead, which
+# [`packed_finalize_entry!`](@ref) writes to the file.
 function reserve_file_data(
     files::FilesDaf,
     key::AbstractString,
     ::Type{A},
     dims::Union{Integer, Tuple{<:Integer, <:Integer}},
-)::A where {A <: Union{Vector, Matrix}}
+)::Tuple{A, Maybe{Formats.CacheGroup}} where {A <: Union{Vector, Matrix}}
+    if !is_mapped_file_size(files, prod(dims) * sizeof(eltype(A)))
+        return (zeros(eltype(A), dims), nothing)
+    end
     path = "$(files.path)/$(key)"
     array = mmap_new_file_with_small_pages(path, A, dims)
     report_created!(path)
-    return get_through_global_weak_cache(abspath(path), (:daf, :mmap_data, "r+"); purge = true) do _
+    cached_array = get_through_global_weak_cache(abspath(path), (:daf, :mmap_data, "r+"); purge = true) do _
         return array
     end
+    return (cached_array, Formats.MappedData)
 end
 
-# Send the data of the reserved entry at the `key` to the server in the background.
-function packed_finalize_entry!(files::FilesDaf, key::AbstractString)::Nothing
-    sync_in_background("$(files.path)/$(key)")
+# Send the data of the reserved entry at the `key` to the server in the background, or write the `filled` array to its
+# file if it was reserved in memory.
+function packed_finalize_entry!(files::FilesDaf, key::AbstractString, filled::AbstractArray)::Nothing
+    path = "$(files.path)/$(key)"
+    if is_mapped_file_size(files, length(filled) * sizeof(eltype(filled)))
+        sync_in_background(path)
+    else
+        write_file_with_cached_pages(path, filled)
+        report_created!(path)
+    end
     return nothing
 end
 

@@ -413,10 +413,10 @@ nested_test("mmap_zip_stores") do
             end
         end
 
-        nested_test("append_past_max_file_size_errors") do
-            store = MmapZipStore(zip_path; writable = true, create = true, truncate = true, max_file_size = 256)
+        nested_test("append_past_max_file_kb_errors") do
+            store = MmapZipStore(zip_path; writable = true, create = true, truncate = true, max_file_kb = 1)
             try
-                @test_throws ErrorException store["too_big"] = Vector{UInt8}(undef, 1024)
+                @test_throws "would grow zip file past max_file_kb: 1 KB" store["too_big"] = Vector{UInt8}(undef, 2048)
             finally
                 close(store)
             end

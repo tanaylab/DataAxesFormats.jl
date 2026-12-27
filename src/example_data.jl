@@ -12,7 +12,8 @@ using ..Formats
 using ..MemoryFormat
 using ..Writers
 
-import ..FilesFormat.mmap_file_lines
+import ..FilesFormat.DAF_FILES_MIN_MAPPED_KB
+import ..FilesFormat.file_lines
 
 """
     example_cells_daf(; name::AbstractString = "cells!")::MemoryDaf
@@ -121,7 +122,8 @@ Base.@nospecializeinfer function load_axis(@nospecialize(daf::DafWriter), which:
     @assert suffix == "txt"
 
     if which in kind
-        entries = mmap_file_lines(joinpath(@__DIR__, "..", "test", "example_data", "axes", file))
+        entries =
+            first(file_lines(joinpath(@__DIR__, "..", "test", "example_data", "axes", file), DAF_FILES_MIN_MAPPED_KB))
         add_axis!(daf, axis, entries)
     end
 
@@ -135,7 +137,9 @@ Base.@nospecializeinfer function load_vector(@nospecialize(daf::DafWriter), whic
     @assert suffix == "txt"
 
     if which in kind
-        vector = mmap_file_lines(joinpath(@__DIR__, "..", "test", "example_data", "vectors", file))
+        vector = first(
+            file_lines(joinpath(@__DIR__, "..", "test", "example_data", "vectors", file), DAF_FILES_MIN_MAPPED_KB),
+        )
         vector = cast_vector(vector)
         set_vector!(daf, axis, property, vector)
     end
@@ -171,7 +175,9 @@ Base.@nospecializeinfer function load_matrix(@nospecialize(daf::DafWriter), whic
     @assert suffix == "csv"
 
     if which in kind
-        lines = mmap_file_lines(joinpath(@__DIR__, "..", "test", "example_data", "matrices", file))
+        lines = first(
+            file_lines(joinpath(@__DIR__, "..", "test", "example_data", "matrices", file), DAF_FILES_MIN_MAPPED_KB),
+        )
         n_lines = length(lines)
         n_values = length(split(lines[1], ","))
 

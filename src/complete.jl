@@ -44,6 +44,7 @@ using ..ZipFormat
 using TanayLabUtilities
 
 import ..Chains.RecordedBase
+import ..FilesFormat.DAF_FILES_MIN_MAPPED_KB
 
 """
     complete_daf(
@@ -51,6 +52,7 @@ import ..Chains.RecordedBase
         mode::AbstractString = "r";
         [name::Maybe{AbstractString} = nothing,
         packed::Bool = false,
+        min_mapped_kb::Maybe{Integer} = nothing,
         skip_missing::Bool = false]
     )::Union{DafReader, DafWriter}
 
@@ -59,6 +61,9 @@ only "r" and "r+"; if the latter, only the `leaf` repository is opened in write 
 
 If `packed` is `true`, the leaf repository (the only one opened in write mode under "r+") gets `packed = true` as its
 per-daf default. Base repositories are always opened in "r" mode and the `packed` value is irrelevant for them.
+
+The `min_mapped_kb` is passed to [`open_daf`](@ref) for the leaf repository. The base repositories use the default of
+their format (e.g., [`DAF_FILES_MIN_MAPPED_KB`](@ref DataAxesFormats.FilesFormat.DAF_FILES_MIN_MAPPED_KB)).
 
 If `skip_missing` is `true`, a recorded base whose path doesn't exist is skipped, and reported in an info message. This
 allows opening a repository whose bases were published separately, using only the ones that were downloaded. A skipped
@@ -76,6 +81,7 @@ function complete_daf(
     mode::AbstractString = "r";
     name::Maybe{AbstractString} = nothing,
     packed::Bool = false,
+    min_mapped_kb::Maybe{Integer} = nothing,
     skip_missing::Bool = false,
 )::Union{DafReader, DafWriter}
     return flame_timed("complete_daf") do
@@ -88,6 +94,7 @@ function complete_daf(
                 path = leaf,
                 mode,
                 is_packed = packed,
+                min_mapped_kb,
                 skip_missing,
                 indent = "",
                 index = 0,
@@ -112,12 +119,13 @@ function collect_dafs(;
     path::AbstractString,
     mode::AbstractString,
     is_packed::Bool,
+    min_mapped_kb::Maybe{Integer},
     skip_missing::Bool,
     indent::AbstractString,
     index::Integer,
 )::Vector{DafReader}
     @debug "$(indent)- Open $(path) $(mode)" _group = :daf_repos
-    daf = open_daf(path, mode; packed = is_packed)
+    daf = open_daf(path, mode; packed = is_packed, min_mapped_kb)
 
     bases = get_base_daf_links(daf)
     if bases === nothing
@@ -152,6 +160,7 @@ function collect_base(;
         path,
         mode = "r",
         is_packed = false,
+        min_mapped_kb = nothing,
         skip_missing,
         indent = indent * "  ",
         index = index + 1,
@@ -183,7 +192,8 @@ end
         path::AbstractString,
         mode::AbstractString = "r";
         [name::Maybe{AbstractString} = nothing,
-        packed::Bool = false]
+        packed::Bool = false,
+        min_mapped_kb::Maybe{Integer} = nothing]
     )::Union{DafReader, DafWriter}
 
 Open a `Daf` data set, dispatching to the appropriate backend based on `path`:
@@ -198,28 +208,41 @@ Open a `Daf` data set, dispatching to the appropriate backend based on `path`:
     file (or a group in one).
   - Otherwise, open a [`FilesDaf`](@ref).
 
-The `packed` kwarg is forwarded to the chosen backend; see each backend's constructor for what it controls.
+The `packed` kwarg is forwarded to the chosen backend; see each backend's constructor for what it controls. The
+`min_mapped_kb` kwarg is forwarded to a [`FilesDaf`](@ref) or a [`ZarrDaf`](@ref); if it is `nothing`, they use their
+default. Giving it for any other backend, which doesn't map a file per property, is an error.
 """
 function open_daf(
     path::AbstractString,
     mode::AbstractString = "r";
     name::Maybe{AbstractString} = nothing,
     packed::Bool = false,
+    min_mapped_kb::Maybe{Integer} = nothing,
 )::Union{DafReader, DafWriter}
     if endswith(path, ".daf.zarr") || endswith(path, ".daf.zarr.zip") || occursin(".dafs.zarr.zip#", path)
-        return ZarrDaf(path, mode; name, packed)
+        return ZarrDaf(path, mode; name, packed, min_mapped_kb)
     elseif endswith(path, ".daf.zip") || occursin(".dafs.zip#", path)
+        verify_no_min_mapped_kb(min_mapped_kb, path)
         return ZipDaf(path, mode; name, packed)
     elseif startswith(path, "http://") || startswith(path, "https://")
         if mode != "r"
             error("can't open an http(s)://... HttpDaf in mode: $(mode); the HTTP backend is read-only: $(path)")
         end
+        verify_no_min_mapped_kb(min_mapped_kb, path)
         return HttpDaf(path; name, packed)
     elseif endswith(path, ".h5df") || occursin(".h5dfs#", path)
+        verify_no_min_mapped_kb(min_mapped_kb, path)
         return H5df(path, mode; name, packed)
     else
-        return FilesDaf(path, mode; name, packed)
+        return FilesDaf(path, mode; name, packed, min_mapped_kb = something(min_mapped_kb, DAF_FILES_MIN_MAPPED_KB))
     end
+end
+
+function verify_no_min_mapped_kb(min_mapped_kb::Maybe{Integer}, path::AbstractString)::Nothing
+    if min_mapped_kb !== nothing
+        error("can't give min_mapped_kb for a data set that doesn't map a file per property: $(path)")
+    end
+    return nothing
 end
 
 end

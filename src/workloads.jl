@@ -104,11 +104,13 @@ function memory_storage(::AbstractString)::Function
     return () -> daf
 end
 
-# Write the data into a files repository in the `directory`, and return how to open it to be written to.
+# Write the data into a files repository in the `directory`, and return how to open it to be written to. Its files are
+# all memory-mapped, as the larger files of real data are, while the chains below read their files (which are smaller
+# than `DAF_FILES_MIN_MAPPED_KB`) into memory, so the workload covers both.
 function files_storage(directory::AbstractString)::Function
     path = joinpath(directory, "files")
-    write_base_data(Core.invokelatest(FilesDaf, path, "w"; name = "files"))
-    return () -> Core.invokelatest(FilesDaf, path, "r+"; name = "files")
+    write_base_data(Core.invokelatest(FilesDaf, path, "w"; name = "files", min_mapped_kb = 0))
+    return () -> Core.invokelatest(FilesDaf, path, "r+"; name = "files", min_mapped_kb = 0)
 end
 
 # The number of rows of the packed matrix. Its column is then 8 KB of `Float32`. This is `DAF_PACKED_TARGET_CHUNK_KB`,

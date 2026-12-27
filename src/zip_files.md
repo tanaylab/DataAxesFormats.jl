@@ -2,7 +2,7 @@
 
 ```@docs
 DataAxesFormats.ZipFormat
-DataAxesFormats.ZipFormat.DAF_ZIP_MAX_FILE_SIZE
+DataAxesFormats.ZipFormat.DAF_ZIP_MAX_FILE_KB
 DataAxesFormats.ZipFormat.ZipDaf
 DataAxesFormats.ZipFormat.SharedMmapZipStoreHandle
 DataAxesFormats.ZipFormat.acquire_shared_mmap_zip_store!

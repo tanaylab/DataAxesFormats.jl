@@ -34,7 +34,7 @@ file on the local filesystem. It serves two complementary use cases:
 On open, `MmapZipStore` memory-maps the archive file once into a single `Vector{UInt8}` owned by
 the store. A read-only open uses an ordinary file-backed `mmap` covering exactly the current file
 size. A writable open uses a two-step mapping that keeps the virtual address of the archive stable
-across file growth: first, `max_file_size` bytes of virtual address space are reserved via an
+across file growth: first, `max_file_kb` KB of virtual address space are reserved via an
 anonymous `PROT_NONE` mapping (which consumes VA only, with zero RAM, zero disk and zero file bytes); then
 the file is overlaid onto the first `filesize` bytes of that reservation via `MAP_SHARED | MAP_FIXED`.
 Each append calls `ftruncate` to extend the real (non-sparse) file, followed by a re-overlay with
@@ -45,7 +45,7 @@ syscalls. The only writes through the IO stream are the initial bootstrap of an 
 `ftruncate` calls. Each open therefore consumes a single reservation plus one file overlay
 regardless of entry count, and every stored (method-`0`) entry is served directly out of the shared
 mapping with no copy. The file on disk remains a normal, non-sparse file of exactly `filesize`
-bytes. Copying the archive with ordinary tools does not inflate to `max_file_size`.
+bytes. Copying the archive with ordinary tools does not inflate to `max_file_kb`.
 
 # On-disk protocol
 
@@ -187,7 +187,7 @@ end
         [writable::Bool = false,
         create::Bool = false,
         truncate::Bool = false,
-        max_file_size::Integer = 1 << 40]
+        max_file_kb::Integer = 1 << 30]
     )
 
 Open (and optionally create or truncate) a ZIP archive at `path` as a Zarr store.
@@ -202,14 +202,14 @@ The `writable`, `create`, and `truncate` flags interact as follows (matching
 | `true`     | `true`   | `false`    | Read/write open, creating an empty archive if missing (mode `w+`) |
 | `true`     | `true`   | `true`     | Discard any existing archive and create an empty one (mode `w`)   |
 
-On a writable open, the store reserves `max_file_size` bytes of virtual address space via a single
+On a writable open, the store reserves `max_file_kb` KB (1024 bytes each) of virtual address space via a single
 anonymous `PROT_NONE` mapping and overlays the file onto the first `filesize` bytes of that
 reservation (`MAP_SHARED | MAP_FIXED`). Each append calls `ftruncate` to grow the file by exactly
 the bytes needed (real, non-sparse) and re-overlays the file at the same base address to extend
 the accessible portion of the reservation. Reads slice into this single mapping, so the number of
 VMAs per open is small and fixed regardless of entry count. An append that would grow the file
-past `max_file_size` fails with an explicit error. Read-only opens memory-map exactly the current
-file size and ignore `max_file_size`.
+past `max_file_kb` fails with an explicit error. Read-only opens memory-map exactly the current
+file size and ignore `max_file_kb`.
 
 On open, the existing central directory is parsed and cached in memory. On a write-mode open, an
 interrupted tail of the central directory (entries whose local file header or CRC32 does not
@@ -219,7 +219,7 @@ mutable struct MmapZipStore <: Zarr.AbstractStore
     path::String
     io_stream::IOStream
     is_writable::Bool
-    max_file_size::UInt64
+    max_file_bytes::UInt64
     overlay_length::UInt64
     file_mmap::Vector{UInt8}
     entries::Vector{ZipEntry}
@@ -240,7 +240,7 @@ function MmapZipStore(
     writable::Bool = false,
     create::Bool = false,
     truncate::Bool = false,
-    max_file_size::Integer = 1 << 40,
+    max_file_kb::Integer = 1 << 30,
 )::MmapZipStore
     if truncate
         @assert writable
@@ -263,7 +263,7 @@ function MmapZipStore(
 
     io_stream = open(path, writable ? "r+" : "r")
     store = try
-        parse_existing_zip_archive(String(path), io_stream, UInt64(max_file_size); is_writable = writable)
+        parse_existing_zip_archive(String(path), io_stream, UInt64(max_file_kb); is_writable = writable)
     catch exception
         close(io_stream)  # UNTESTED
         rethrow(exception)  # UNTESTED
@@ -287,21 +287,22 @@ end
 function parse_existing_zip_archive(
     path::String,
     io_stream::IOStream,
-    max_file_size::UInt64;
+    max_file_kb::UInt64;
     is_writable::Bool,
 )::MmapZipStore
+    max_file_bytes = max_file_kb * 1024
     file_size = UInt64(filesize(path))
     if file_size < END_OF_CENTRAL_DIRECTORY_SIZE
         error("file too small to be a zip archive: $(path)")  # UNTESTED
     end
 
     if is_writable
-        if file_size > max_file_size
+        if file_size > max_file_bytes
             error(  # UNTESTED
-                "zip file size: $(file_size) exceeds max_file_size: $(max_file_size) for writable open: $(path)",
+                "zip file size: $(file_size) bytes exceeds max_file_kb: $(max_file_kb) KB for writable open: $(path)",
             )
         end
-        file_mmap = mmap_with_small_pages(io_stream, Vector{UInt8}, Int(file_size); reserved_bytes = Int(max_file_size))
+        file_mmap = mmap_with_small_pages(io_stream, Vector{UInt8}, Int(file_size); reserved_kb = Int(max_file_kb))
     else
         file_mmap = mmap_with_small_pages(io_stream, Vector{UInt8}, Int(file_size))
     end
@@ -336,7 +337,7 @@ function parse_existing_zip_archive(
         path,
         io_stream,
         is_writable,
-        max_file_size,
+        max_file_bytes,
         overlay_length,
         file_mmap,
         entries,
@@ -368,7 +369,7 @@ end
 # bytes of the reservation (the remainder reverts to the original PROT_NONE reservation).
 function resize_file_overlay!(store::MmapZipStore, new_file_size::UInt64)::Nothing
     @assert store.is_writable
-    @assert new_file_size <= store.max_file_size
+    @assert new_file_size <= store.max_file_bytes
     truncate(store.io_stream, Int(new_file_size))
     remap_with_small_pages!(store.file_mmap, store.io_stream, Int(new_file_size))
     store.overlay_length = new_file_size
@@ -621,9 +622,9 @@ function commit_new_entry!(
         new_central_directory_offset +
         new_central_directory_size +
         UInt64(TRAILING_END_OF_CENTRAL_DIRECTORY_REGION_SIZE)
-    if required_file_size > store.max_file_size
+    if required_file_size > store.max_file_bytes
         error(
-            "append of: $(name) would grow zip file past max_file_size: $(store.max_file_size) bytes " *
+            "append of: $(name) would grow zip file past max_file_kb: $(div(store.max_file_bytes, 1024)) KB " *
             "(required: $(required_file_size) bytes) in: $(store.path)",
         )
     end

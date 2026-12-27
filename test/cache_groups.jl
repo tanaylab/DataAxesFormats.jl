@@ -90,7 +90,7 @@ nested_test("cache_groups") do
 
     nested_test("files") do
         mktempdir() do path
-            daf = FilesDaf(path * "/files", "w+"; name = "files!")
+            daf = FilesDaf(path * "/files", "w+"; name = "files!", min_mapped_kb = 0)
             populate_data!(daf)
             empty_cache!(daf)
 
@@ -163,6 +163,38 @@ nested_test("cache_groups") do
                 empty_cache!(daf; clear = MappedData)
                 @test cache_group_of_vector(daf, "cell", "age") === nothing
                 @test cache_group_of_scalar(daf, "version") == MemoryData
+            end
+        end
+    end
+
+    nested_test("small_files") do
+        mktempdir() do path
+            daf = FilesDaf(path * "/files", "w+"; name = "files!")
+            populate_data!(daf)
+            empty_cache!(daf)
+
+            nested_test("reads_cache_as_memory") do
+                @test get_vector(daf, "cell", "age") == [1, 2, 3]
+                @test cache_group_of_vector(daf, "cell", "age") == MemoryData
+                @test get_matrix(daf, "cell", "gene", "UMIs") == [1 2; 3 4; 5 6]
+                @test cache_group_of_matrix(daf, "cell", "gene", "UMIs") == MemoryData
+            end
+
+            nested_test("empty_fills_skip_cache") do
+                empty_dense_vector!(daf, "cell", "weight", Float32) do vector
+                    vector .= [0.5, 1.5, 2.5]
+                    return nothing
+                end
+                @test cache_group_of_vector(daf, "cell", "weight") === nothing
+                @test get_vector(daf, "cell", "weight") == Float32[0.5, 1.5, 2.5]
+
+                empty_sparse_vector!(daf, "cell", "sparse_v", Float32, 2, Int32) do nzind, nzval
+                    nzind .= Int32[1, 3]
+                    nzval .= Float32[1, 3]
+                    return nothing
+                end
+                @test cache_group_of_vector(daf, "cell", "sparse_v") === nothing
+                @test get_vector(daf, "cell", "sparse_v") == Float32[1, 0, 3]
             end
         end
     end

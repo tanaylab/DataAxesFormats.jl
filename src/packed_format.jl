@@ -781,7 +781,7 @@ function Base.size(component::PackedSparseComponent)::Tuple{Int}
     return (component.n_elements,)
 end
 
-function Base.getindex(::PackedSparseComponent, ::Int)::Nothing  # NOT COMPILED
+function Base.getindex(::PackedSparseComponent, ::Int)::Nothing  # UNTESTED
     return error("can't read the elements of a streaming packed sparse component")
 end
 
@@ -4133,35 +4133,39 @@ Base.@nospecializeinfer function packed_format_write_sparse_numeric_vector!(
     return nothing
 end
 
-# Reserve a writable mmap-backed `Vector{T}` of length `n_elements` for the entry at the logical key, zero-initialised.
-# `FilesDaf` creates the underlying file (filled with zeros), then mmaps it `r+`. `ZipDaf` reserves an upper-bound
+# Reserve a writable `Vector{T}` of length `n_elements` for the entry at the logical key, zero-initialised, and the
+# cache group of the property it holds. `FilesDaf` creates the underlying file (filled with zeros), then mmaps it `r+`
+# (`MappedData`), unless it is smaller than its `min_mapped_kb`, in which case it returns a vector in memory (`nothing`,
+# as for any fresh buffer), written to the file by [`packed_finalize_entry!`](@ref). `ZipDaf` reserves an upper-bound
 # entry in the underlying `MmapZipStore` and returns a typed view onto its bytes.
 Base.@nospecializeinfer function packed_reserve_typed_vector!(  # UNTESTED
     @nospecialize(daf::PackedDaf),
     ::AbstractString,
     ::Type{T},
     ::Integer,
-)::Vector{T} where {T <: StorageReal}
+)::Tuple{Vector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     return error("packed_reserve_typed_vector! not implemented for $(typeof(daf))")
 end
 
-# Reserve a writable mmap-backed `Matrix{T}` of size `(nrows, ncols)` for the entry at the logical key. Same semantics
-# as [`packed_reserve_typed_vector!`](@ref).
+# Reserve a writable `Matrix{T}` of size `(nrows, ncols)` for the entry at the logical key. Same semantics as
+# [`packed_reserve_typed_vector!`](@ref).
 Base.@nospecializeinfer function packed_reserve_typed_matrix!(  # UNTESTED
     @nospecialize(daf::PackedDaf),
     ::AbstractString,
     ::Type{T},
     ::Integer,
     ::Integer,
-)::Matrix{T} where {T <: StorageReal}
+)::Tuple{Matrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     return error("packed_reserve_typed_matrix! not implemented for $(typeof(daf))")
 end
 
-# Mark a previously reserved entry as filled. `FilesDaf` closes the entry's file in the background. `ZipDaf` recomputes
-# the entry's CRC32 from the user-written bytes and patches the local + central directory headers.
+# Mark a previously reserved entry as filled with the `filled` array. `FilesDaf` closes the entry's file in the
+# background, or writes the `filled` array to it if it was reserved in memory. `ZipDaf` recomputes the entry's CRC32
+# from the user-written bytes and patches the local + central directory headers.
 Base.@nospecializeinfer function packed_finalize_entry!(  # UNTESTED
     @nospecialize(daf::PackedDaf),
     ::AbstractString,
+    ::AbstractArray,
 )::Nothing
     return error("packed_finalize_entry! not implemented for $(typeof(daf))")
 end
@@ -4412,7 +4416,7 @@ Base.@nospecializeinfer function packed_format_get_empty_dense_vector!(
     json_bytes = dense_array_json_bytes(T)
     packed_write_bytes!(daf, "$(base_key).json", json_bytes)
     packed_register_metadata!(daf, base_key, json_bytes)
-    return (packed_reserve_typed_vector!(daf, "$(base_key).data", T, n_elements), Formats.MappedData)
+    return packed_reserve_typed_vector!(daf, "$(base_key).data", T, n_elements)
 end
 
 Base.@nospecializeinfer function packed_format_filled_empty_dense_vector!(
@@ -4430,7 +4434,7 @@ Base.@nospecializeinfer function packed_format_filled_empty_dense_vector!(
         @assert chunk_shape !== nothing
         packed_format_write_dense_array!(daf, base_key, filled, chunk_shape)
     else
-        packed_finalize_entry!(daf, "$(base_key).data")
+        packed_finalize_entry!(daf, "$(base_key).data", filled)
     end
     return nothing
 end
@@ -4453,9 +4457,19 @@ Base.@nospecializeinfer function packed_format_get_empty_sparse_vector!(
     json_bytes = sparse_vector_json_bytes(T, I, Int(nnz))
     packed_write_bytes!(daf, "$(base_key).json", json_bytes)
     packed_register_metadata!(daf, base_key, json_bytes)
-    nzind_vector = packed_reserve_typed_vector!(daf, "$(base_key).nzind", I, nnz)
-    nzval_vector = packed_reserve_typed_vector!(daf, "$(base_key).nzval", T, nnz)
-    return (nzind_vector, nzval_vector, Formats.MappedData)
+    nzind_vector, nzind_cache_group = packed_reserve_typed_vector!(daf, "$(base_key).nzind", I, nnz)
+    nzval_vector, nzval_cache_group = packed_reserve_typed_vector!(daf, "$(base_key).nzval", T, nnz)
+    return (nzind_vector, nzval_vector, mapped_cache_group(nzind_cache_group, nzval_cache_group))
+end
+
+# `MappedData` if all the `cache_groups` of the parts of a property are, and `nothing` (not cached) if any is a fresh
+# buffer in memory.
+function mapped_cache_group(cache_groups::Maybe{Formats.CacheGroup}...)::Maybe{Formats.CacheGroup}
+    if all(cache_group -> cache_group == Formats.MappedData, cache_groups)
+        return Formats.MappedData
+    else
+        return nothing
+    end
 end
 
 Base.@nospecializeinfer function packed_format_filled_empty_sparse_vector!(
@@ -4469,8 +4483,8 @@ Base.@nospecializeinfer function packed_format_filled_empty_sparse_vector!(
         # The packed branch in `packed_format_get_empty_sparse_vector!` defers all writes until fill time.
         packed_format_write_sparse_numeric_vector!(daf, axis, name, filled; is_packed = true)
     else
-        packed_finalize_entry!(daf, "$(base_key).nzind")
-        packed_finalize_entry!(daf, "$(base_key).nzval")
+        packed_finalize_entry!(daf, "$(base_key).nzind", filled.nzind)
+        packed_finalize_entry!(daf, "$(base_key).nzval", filled.nzval)
     end
     return nothing
 end
@@ -4493,8 +4507,7 @@ Base.@nospecializeinfer function packed_format_get_empty_dense_matrix!(
     json_bytes = dense_array_json_bytes(T)
     packed_write_bytes!(daf, "$(base_key).json", json_bytes)
     packed_register_metadata!(daf, base_key, json_bytes)
-    matrix = packed_reserve_typed_matrix!(daf, "$(base_key).data", T, nrows, ncols)
-    return (matrix, Formats.MappedData)
+    return packed_reserve_typed_matrix!(daf, "$(base_key).data", T, nrows, ncols)
 end
 
 Base.@nospecializeinfer function packed_format_filled_empty_dense_matrix!(
@@ -4508,7 +4521,7 @@ Base.@nospecializeinfer function packed_format_filled_empty_dense_matrix!(
     if filled isa PackedDenseMatrix
         flush_packed_dense_matrix!(filled)
     else
-        packed_finalize_entry!(daf, "$(base_key).data")
+        packed_finalize_entry!(daf, "$(base_key).data", filled)
     end
     return nothing
 end
@@ -4562,10 +4575,15 @@ Base.@nospecializeinfer function packed_format_get_empty_sparse_matrix!(
     json_bytes = sparse_matrix_json_bytes(T, I, Int(nnz), Int(n_columns))
     packed_write_bytes!(daf, "$(base_key).json", json_bytes)
     packed_register_metadata!(daf, base_key, json_bytes)
-    colptr_vector = packed_reserve_typed_vector!(daf, "$(base_key).colptr", I, n_columns + 1)
-    rowval_vector = packed_reserve_typed_vector!(daf, "$(base_key).rowval", I, nnz)
-    nzval_vector = packed_reserve_typed_vector!(daf, "$(base_key).nzval", T, nnz)
-    return (colptr_vector, rowval_vector, nzval_vector, Formats.MappedData)
+    colptr_vector, colptr_cache_group = packed_reserve_typed_vector!(daf, "$(base_key).colptr", I, n_columns + 1)
+    rowval_vector, rowval_cache_group = packed_reserve_typed_vector!(daf, "$(base_key).rowval", I, nnz)
+    nzval_vector, nzval_cache_group = packed_reserve_typed_vector!(daf, "$(base_key).nzval", T, nnz)
+    return (
+        colptr_vector,
+        rowval_vector,
+        nzval_vector,
+        mapped_cache_group(colptr_cache_group, rowval_cache_group, nzval_cache_group),
+    )
 end
 
 Base.@nospecializeinfer function packed_format_filled_empty_sparse_matrix!(
@@ -4585,9 +4603,9 @@ Base.@nospecializeinfer function packed_format_filled_empty_sparse_matrix!(
         filled = Formats.filled_sparse_matrix(daf, rows_axis, colptr, rowval, nzval)
         packed_format_write_sparse_numeric_matrix!(daf, rows_axis, columns_axis, name, filled; is_packed = true)
     else
-        packed_finalize_entry!(daf, "$(base_key).colptr")
-        packed_finalize_entry!(daf, "$(base_key).rowval")
-        packed_finalize_entry!(daf, "$(base_key).nzval")
+        packed_finalize_entry!(daf, "$(base_key).colptr", colptr)
+        packed_finalize_entry!(daf, "$(base_key).rowval", rowval)
+        packed_finalize_entry!(daf, "$(base_key).nzval", nzval)
     end
     return nothing
 end

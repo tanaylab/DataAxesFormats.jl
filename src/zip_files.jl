@@ -172,7 +172,7 @@ import ..PackedFormat.v3_bytes_codecs_for
 import SparseArrays.indtype
 
 """
-The virtual address reservation size used for writable [`MmapZipStore`](@ref
+The virtual address reservation size, in KB (1024 bytes each), used for writable [`MmapZipStore`](@ref
 DataAxesFormats.MmapZipStores.MmapZipStore) opens of a [`ZipDaf`](@ref) (modes `r+`, `w+`, `w`).
 Each such open reserves this much virtual address space via a single anonymous `PROT_NONE`
 mapping and overlays the real file onto its first `filesize` bytes; subsequent `ftruncate` +
@@ -182,7 +182,7 @@ live stores on platforms with ~128 TiB of user VA (Apple Silicon). Set to a larg
 opening a `ZipDaf` whose ZIP archive might grow past this bound. An append that would cross the
 bound fails with an explicit error pointing back here.
 """
-DAF_ZIP_MAX_FILE_SIZE::Int = 1 << 37
+DAF_ZIP_MAX_FILE_KB::Int = 1 << 27
 
 """
 A weak-cache entry pairing an open [`MmapZipStore`](@ref) with the `data_lock` shared by every
@@ -204,7 +204,7 @@ end
         is_read_only::Bool,
         create_if_missing::Bool,
         truncate::Bool,
-        max_file_size::Integer,
+        max_file_kb::Integer,
     )::SharedMmapZipStoreHandle
 
 Acquire (or open, if not already open in this process) the [`SharedMmapZipStoreHandle`](@ref)
@@ -224,7 +224,7 @@ function acquire_shared_mmap_zip_store!(;
     is_read_only::Bool,
     create_if_missing::Bool,
     truncate::Bool,
-    max_file_size::Integer,
+    max_file_kb::Integer,
 )::SharedMmapZipStoreHandle
     full_container_path = String(container_path)
     shared_handle = get_through_global_weak_cache(full_container_path, (:daf, :zip); purge = truncate) do _
@@ -234,7 +234,7 @@ function acquire_shared_mmap_zip_store!(;
                 writable = !is_read_only,
                 create = create_if_missing,
                 truncate = truncate,
-                max_file_size = max_file_size,
+                max_file_kb = max_file_kb,
             ),
             ExtendedReadWriteLock(),
             !is_read_only,
@@ -385,7 +385,7 @@ function ZipDaf(
         is_read_only = is_read_only,
         create_if_missing = create_if_missing,
         truncate = purge,
-        max_file_size = DAF_ZIP_MAX_FILE_SIZE,
+        max_file_kb = DAF_ZIP_MAX_FILE_KB,
     )
     store = shared_handle.store
 
@@ -563,7 +563,7 @@ function owned_entry_bytes(zip_daf::ZipDaf, key::AbstractString)::Vector{UInt8}
 end
 
 # Read the contents of a `.txt` / `.nztxt` entry as one `SubString` per line. Mirrors
-# `FilesFormat.mmap_file_lines` but draws bytes from the archive
+# `FilesFormat.file_lines` but draws bytes from the archive
 # rather than the filesystem.
 function read_entry_lines(
     zip_daf::ZipDaf,
@@ -746,10 +746,10 @@ function packed_reserve_typed_vector!(
     key::AbstractString,
     ::Type{T},
     n_elements::Integer,
-)::Vector{T} where {T <: StorageReal}
+)::Tuple{Vector{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     byte_count = Int(n_elements) * sizeof(T)
     raw_view = reserve_mmap_zip_entry!(zip_daf.store, entry_key(zip_daf, key), byte_count)
-    return reinterpreted_array(T, raw_view, Int(n_elements))
+    return (reinterpreted_array(T, raw_view, Int(n_elements)), Formats.MappedData)
 end
 
 function packed_reserve_typed_matrix!(
@@ -758,17 +758,17 @@ function packed_reserve_typed_matrix!(
     ::Type{T},
     nrows::Integer,
     ncols::Integer,
-)::Matrix{T} where {T <: StorageReal}
+)::Tuple{Matrix{T}, Maybe{Formats.CacheGroup}} where {T <: StorageReal}
     matrix_dims = (Int(nrows), Int(ncols))
     byte_count = prod(matrix_dims) * sizeof(T)
     raw_view = reserve_mmap_zip_entry!(zip_daf.store, entry_key(zip_daf, key), byte_count)
-    return reinterpreted_array(T, raw_view, matrix_dims)
+    return (reinterpreted_array(T, raw_view, matrix_dims), Formats.MappedData)
 end
 
 # `ZipDaf` finalises a reserved entry by recomputing its CRC32 from the user-written bytes and patching the local +
 # central directory headers. The streaming-shard sink does its own shrink + CRC patch on the shard entry, so this is
 # only invoked for non-streaming reserved entries (`.data`, `.colptr`, `.rowval`, `.nzval`, `.nzind`).
-function packed_finalize_entry!(zip_daf::ZipDaf, key::AbstractString)::Nothing
+function packed_finalize_entry!(zip_daf::ZipDaf, key::AbstractString, ::AbstractArray)::Nothing
     patch_mmap_zip_entry_crc!(zip_daf.store, entry_key(zip_daf, key))
     return nothing
 end

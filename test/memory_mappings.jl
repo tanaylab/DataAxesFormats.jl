@@ -13,7 +13,12 @@ function is_mapped_with_small_pages(array::AbstractArray)::Bool
             return occursin(" nh", line)
         end
     end
-    return false  # UNTESTED
+    return false
+end
+
+# The cache group of the vector `name` of the `cell` axis of the `daf`, which must have been read.
+function vector_cache_group(daf::DafReader, name::AbstractString)::CacheGroup
+    return daf.internal.cache[DataAxesFormats.Formats.vector_cache_key("cell", name)].cache_group
 end
 
 # Every flat format maps its vectors and matrices through `mmap_with_small_pages`.
@@ -23,10 +28,10 @@ nested_test("memory_mappings") do
             if endswith(name, "_flat")
                 nested_test(name) do
                     daf = new_daf()
-                    add_axis!(daf, "cell", ["c$(index)" for index in 1:1000])
+                    add_axis!(daf, "cell", ["c$(index)" for index in 1:4000])
                     add_axis!(daf, "gene", ["g$(index)" for index in 1:20])
-                    set_vector!(daf, "cell", "score", Float64.(1:1000))
-                    set_matrix!(daf, "cell", "gene", "UMIs", Float32.(reshape(1:20_000, 1000, 20)); relayout = false)
+                    set_vector!(daf, "cell", "score", Float64.(1:4000))
+                    set_matrix!(daf, "cell", "gene", "UMIs", Float32.(reshape(1:80_000, 4000, 20)); relayout = false)
                     empty_cache!(daf)
                     @test is_mapped_with_small_pages(get_vector(daf, "cell", "score"))
                     @test is_mapped_with_small_pages(get_matrix(daf, "cell", "gene", "UMIs"; relayout = false))
@@ -63,6 +68,164 @@ nested_test("memory_mappings") do
                         end
                         @test matrix == expected
                     end
+                    return nothing
+                end
+            end
+        end
+
+        # Reading many small properties maps none of their files, so a daf of many small properties stays under the
+        # process's limit on memory maps. H5df maps each dataset; A18 (H5df maps each file once) covers it.
+        for (name, _) in new_destinations(path)
+            if name != "memory" && !startswith(name, "h5df")
+                nested_test("$(name)_small_properties") do
+                    mktempdir() do small_path
+                        new_daf = Dict(new_destinations(small_path))[name]
+                        daf = new_daf()
+                        add_axis!(daf, "cell", ["c$(index)" for index in 1:100])
+                        for index in 1:1000
+                            set_vector!(daf, "cell", "score_$(index)", Float32.(1:100) .+ index)
+                        end
+                        empty_cache!(daf)
+                        @test get_vector(daf, "cell", "score_1") == Float32.(1:100) .+ 1
+                        n_maps_before = countlines("/proc/self/maps")
+                        vectors = [get_vector(daf, "cell", "score_$(index)") for index in 1:1000]
+                        n_maps_after = countlines("/proc/self/maps")
+                        @test vectors[1000] == Float32.(1:100) .+ 1000
+                        @test n_maps_after - n_maps_before < 100
+                        return nothing
+                    end
+                end
+            end
+        end
+
+        # Filling many small properties in place maps none of their files either, and their data is written.
+        for (name, _) in new_destinations(path)
+            if name != "memory" && !startswith(name, "h5df")
+                nested_test("$(name)_small_empty_properties") do
+                    mktempdir() do small_path
+                        new_daf = Dict(new_destinations(small_path))[name]
+                        daf = new_daf()
+                        add_axis!(daf, "cell", ["c$(index)" for index in 1:100])
+                        add_axis!(daf, "gene", ["g$(index)" for index in 1:10])
+                        empty_dense_vector!(daf, "cell", "warm_up", Float32) do vector
+                            vector .= 1
+                            return nothing
+                        end
+                        n_maps_before = countlines("/proc/self/maps")
+                        for index in 1:300
+                            empty_dense_vector!(daf, "cell", "dense_$(index)", Float32) do vector
+                                vector .= Float32.(1:100) .+ index
+                                return nothing
+                            end
+                            empty_sparse_vector!(daf, "cell", "sparse_$(index)", Float32, 2, Int32) do nzind, nzval
+                                nzind .= Int32[3, 7]
+                                nzval .= Float32[index, -index]
+                                return nothing
+                            end
+                            empty_dense_matrix!(daf, "cell", "gene", "dense_$(index)", Float32) do matrix
+                                matrix .= index
+                                return nothing
+                            end
+                            empty_sparse_matrix!(
+                                daf,
+                                "cell",
+                                "gene",
+                                "sparse_$(index)",
+                                Float32,
+                                1,
+                                Int32,
+                            ) do colptr, rowval, nzval
+                                colptr .= Int32[1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+                                rowval .= Int32[5]
+                                nzval .= Float32[index]
+                                return nothing
+                            end
+                        end
+                        n_maps_after = countlines("/proc/self/maps")
+                        @test n_maps_after - n_maps_before < 100
+                        empty_cache!(daf)
+                        @test get_vector(daf, "cell", "dense_300") == Float32.(1:100) .+ 300
+                        @test get_vector(daf, "cell", "sparse_300") == SparseVector(100, [3, 7], Float32[300, -300])
+                        @test get_matrix(daf, "cell", "gene", "dense_300"; relayout = false) ==
+                              fill(Float32(300), 100, 10)
+                        sparse_matrix = get_matrix(daf, "cell", "gene", "sparse_300"; relayout = false)
+                        @test sparse_matrix[5, 1] == 300
+                        @test sum(sparse_matrix) == 300
+                        return nothing
+                    end
+                end
+            end
+        end
+
+        # A file of exactly `min_mapped_kb` KB is mapped, and a smaller one is read into memory.
+        nested_test("min_mapped_kb") do
+            nested_test("files") do
+                mktempdir() do small_path
+                    daf = FilesDaf(joinpath(small_path, "edge.daf"), "w+"; min_mapped_kb = 1)
+                    add_axis!(daf, "cell", ["c$(index)" for index in 1:256])
+                    set_vector!(daf, "cell", "exact", Float32.(1:256))
+                    set_vector!(daf, "cell", "smaller", Int16.(1:256))
+                    set_vector!(daf, "cell", "filled", Float32(1))
+                    empty_cache!(daf)
+                    @test is_mapped_with_small_pages(get_vector(daf, "cell", "exact"))
+                    @test !is_mapped_with_small_pages(get_vector(daf, "cell", "smaller"))
+                    @test get_vector(daf, "cell", "smaller") == Int16.(1:256)
+                    @test is_mapped_with_small_pages(get_vector(daf, "cell", "filled"))
+                    @test vector_cache_group(daf, "exact") == MappedData
+                    @test vector_cache_group(daf, "smaller") == MemoryData
+                    held = get_vector(daf, "cell", "smaller")
+                    delete_vector!(daf, "cell", "smaller")
+                    set_vector!(daf, "cell", "smaller", Int16(7))
+                    @test get_vector(daf, "cell", "smaller") == fill(Int16(7), 256)
+                    @test held == Int16.(1:256)
+                    reopened = open_daf(joinpath(small_path, "edge.daf"), "r"; min_mapped_kb = 0)
+                    @test is_mapped_with_small_pages(get_vector(reopened, "cell", "smaller"))
+                    return nothing
+                end
+            end
+
+            nested_test("zarr") do
+                mktempdir() do small_path
+                    daf = ZarrDaf(joinpath(small_path, "edge.daf.zarr"), "w+"; min_mapped_kb = 1)
+                    add_axis!(daf, "cell", ["c$(index)" for index in 1:256])
+                    set_vector!(daf, "cell", "exact", Float32.(1:256))
+                    set_vector!(daf, "cell", "smaller", Int16.(1:256))
+                    empty_cache!(daf)
+                    @test is_mapped_with_small_pages(get_vector(daf, "cell", "exact"))
+                    @test !is_mapped_with_small_pages(get_vector(daf, "cell", "smaller"))
+                    @test get_vector(daf, "cell", "smaller") == Int16.(1:256)
+                    @test vector_cache_group(daf, "exact") == MappedData
+                    @test vector_cache_group(daf, "smaller") == MemoryData
+                    return nothing
+                end
+            end
+
+            nested_test("small default") do
+                mktempdir() do small_path
+                    daf = FilesDaf(joinpath(small_path, "default.daf"), "w+")
+                    add_axis!(daf, "cell", ["c$(index)" for index in 1:100])
+                    set_vector!(daf, "cell", "filled", Float32(1))
+                    empty_cache!(daf)
+                    @test !is_mapped_with_small_pages(get_vector(daf, "cell", "filled"))
+                    @test get_vector(daf, "cell", "filled") == fill(Float32(1), 100)
+                    return nothing
+                end
+            end
+
+            nested_test("not mapped per property") do
+                mktempdir() do small_path
+                    zarr_zip_path = joinpath(small_path, "edge.daf.zarr.zip")
+                    @test_throws "can't give min_mapped_kb for a zip-backed ZarrDaf" ZarrDaf(
+                        zarr_zip_path,
+                        "w+";
+                        min_mapped_kb = 1,
+                    )
+                    @test_throws "can't give min_mapped_kb for an http(s)://... ZarrDaf" ZarrDaf(
+                        "http://localhost/edge.daf.zarr";
+                        min_mapped_kb = 1,
+                    )
+                    h5df_path = joinpath(small_path, "edge.h5df")
+                    @test_throws "doesn't map a file per property" open_daf(h5df_path, "w+"; min_mapped_kb = 1)
                     return nothing
                 end
             end
