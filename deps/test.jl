@@ -51,11 +51,17 @@ if !isempty(trace_prefix)
     end
 end
 
-# The coverage counts the methods of every copy of the package (see `package_paths.jl`). The test process writes it to
-# the tracefile `coverage-<pid>.info`, in the directory `TEST_COVERAGE_DIRECTORY`, from which `coverage_files.jl`
-# writes the package's own coverage files.
+# The coverage counts the methods of every copy of the package (see `package_paths.jl`), by a prefix of their files'
+# paths. The path of the live tree is a prefix of the paths of the worktrees in its gate directories. A copy elsewhere
+# (a clone, or a plain worktree) loads only caches it compiled itself, whose methods name its own files, so its own path
+# is the prefix. The test process writes the coverage to the tracefile `coverage-<pid>.info`, in the directory
+# `TEST_COVERAGE_DIRECTORY`, from which `coverage_files.jl` writes the package's own coverage files.
+coverage_prefix = live_repository_directory()
+if !startswith(current_repository_directory(), coverage_prefix)
+    coverage_prefix = current_repository_directory()
+end
 push!(julia_args, "--code-coverage=$(joinpath(ENV["TEST_COVERAGE_DIRECTORY"], "coverage-%p.info"))")
-Pkg.test(; coverage = "@$(live_repository_directory())", julia_args = julia_args, test_args = Base.ARGS)
+Pkg.test(; coverage = "@$(coverage_prefix)", julia_args = julia_args, test_args = Base.ARGS)
 
 if CountWarnings.seen_problems > 1
     exit(1)

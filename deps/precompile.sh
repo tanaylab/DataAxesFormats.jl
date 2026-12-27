@@ -30,3 +30,37 @@ finally
     end
 end
 '
+
+# The package is loaded with each tool environment which loads it, without strict, so the extensions which only these
+# loads trigger compile (`deps/stage_loads.jl`).
+PIDS=()
+for ENVIRONMENT in aqua_env document_env jet_env
+do
+    julia --project=deps/$ENVIRONMENT deps/stage_loads.jl &
+    PIDS+=($!)
+done
+STATUS=0
+for PID in "${PIDS[@]}"
+do
+    wait "$PID" || STATUS=1
+done
+if [ $STATUS != 0 ]
+then
+    exit $STATUS
+fi
+
+# The package is loaded as the stages load it: by floss and the code lines, by the tests, and by JET. Each load fails
+# if its cache was compiled in a foreign copy of the repository (`deps/foreign_caches.jl`).
+PIDS=()
+julia --compiled-modules=strict --project=. deps/foreign_caches.jl &
+PIDS+=($!)
+julia --compiled-modules=strict --check-bounds=yes --project=test deps/foreign_caches.jl &
+PIDS+=($!)
+julia --compiled-modules=strict --project=deps/jet_env deps/foreign_caches.jl &
+PIDS+=($!)
+STATUS=0
+for PID in "${PIDS[@]}"
+do
+    wait "$PID" || STATUS=1
+done
+exit $STATUS

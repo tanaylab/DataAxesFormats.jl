@@ -1,5 +1,6 @@
-# Build the documentation of the package. Run as a script, this builds it locally into `docs/v<version>` so it will
-# appear in the github pages. This way, in github we have the head version documentation, while in the standard Julia
+# Build the documentation of the package. Run as a script, this builds it locally into `docs/v<version>`, which git
+# ignores, and `publish_docs.sh` publishes it to the github pages (the branch `gh-pages`). This way, in github we have
+# the head version documentation, while in the standard Julia
 # packages documentation we have the documentation of the last published version, built by `docs/make.jl`.
 #
 # The package-specific settings are in `docs/metadata.toml`:

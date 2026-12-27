@@ -19,18 +19,30 @@ repository_directory = readchomp(`git rev-parse --show-toplevel`)
 @assert islink(GATE_DIRECTORY) || !ispath(GATE_DIRECTORY) "the gate directory already exists: $(GATE_DIRECTORY)"
 
 # The gate directory, `<package>.gates/<tag>` in the directory of the packages, holds the worktree under the package's
-# own name, beside a link to each live tree of the directory of the packages. So the worktree and its siblings have the
-# same paths relative to the gate directory as the live trees have relative to the directory of the packages, and the
-# caches compiled in either serve the other. The path of every copy of the package starts with the path of the live
-# package, so the tests' coverage counts the methods of any copy.
+# own name, beside a link to each other repository of the directory of the packages: to its worktree of the same tag if
+# there is one, or else to its live tree. So the worktree and its siblings have the same paths relative to the gate
+# directory as the live trees have relative to the directory of the packages, and the caches compiled in either serve
+# the other. The path of every copy of the package starts with the path of the live package, so the tests' coverage
+# counts the methods of any copy.
 # A removed worktree left a link in place of its gate directory, which the new gate directory replaces.
 if islink(GATE_DIRECTORY)
     rm(GATE_DIRECTORY)
 end
 mkpath(GATE_DIRECTORY)
+# A sibling with a gate directory of the same tag is linked to it, so a change that spans packages is gated with the
+# worktree of each. Once that worktree is removed, its gate directory is a link to `..`, so the same link leads to the
+# sibling's live tree. So a change across packages makes the worktree of the lowest package first.
 for name in readdir(SOURCES_DIRECTORY)
     if name != PACKAGE_NAME && isdir(joinpath(SOURCES_DIRECTORY, name, ".git"))
-        symlink(joinpath("..", "..", name), joinpath(GATE_DIRECTORY, name))
+        sibling_gate_directory = joinpath(SOURCES_DIRECTORY, "$(name).gates", TAG)
+        if isdir(joinpath(sibling_gate_directory, name))
+            symlink(joinpath("..", "..", "$(name).gates", TAG, name), joinpath(GATE_DIRECTORY, name))
+            if !islink(sibling_gate_directory)
+                println("Uses the worktree: $(joinpath(SOURCES_DIRECTORY, "$(name).$(TAG)"))")
+            end
+        else
+            symlink(joinpath("..", "..", name), joinpath(GATE_DIRECTORY, name))
+        end
     end
 end
 run(`git worktree add --quiet --detach $(WORKTREE_DIRECTORY) $(COMMIT)`)

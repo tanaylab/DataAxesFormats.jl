@@ -10,12 +10,13 @@ include("package_paths.jl")
 function counts_of_tracefile(
     tracefile_path::AbstractString,
     live_directory::AbstractString,
+    current_directory::AbstractString,
 )::Dict{String, Dict{Int, Int}}
     counts_per_path = Dict{String, Dict{Int, Int}}()
     counts = nothing
     for line in eachline(tracefile_path)
         if startswith(line, "SF:")
-            path = path_in_repository(line[4:end], live_directory)
+            path = path_in_repository(line[4:end], live_directory, current_directory)
             counts = path === nothing ? nothing : get!(Dict{Int, Int}, counts_per_path, path)
         elseif startswith(line, "DA:") && counts !== nothing
             fields = split(line[4:end], ",")
@@ -44,7 +45,7 @@ current_directory = current_repository_directory()
 for tracefile_name in readdir(ARGS[1])
     pid_match = match(r"^coverage-([0-9]+)\.info$", tracefile_name)
     @assert pid_match !== nothing "not a tracefile: $(joinpath(ARGS[1], tracefile_name))"
-    for (path, counts) in counts_of_tracefile(joinpath(ARGS[1], tracefile_name), live_directory)
+    for (path, counts) in counts_of_tracefile(joinpath(ARGS[1], tracefile_name), live_directory, current_directory)
         file = joinpath(current_directory, path)
         write_coverage_file("$(file).$(pid_match[1]).cov", file, counts)
     end

@@ -183,10 +183,16 @@ docs: deps/.did.docs
 deps/.did.docs: src/*.jl src/*.md deps/document.sh deps/document.jl deps/document.py \
     docs/metadata.toml docs/make.jl deps/modules_to_dot.py
 	@$(call RUN_LOGGED,deps/document.sh,document)
-	@# The documentation is generated into the repository, so the check that nothing is left unstaged would
-	@# otherwise trip over the files this very rule just wrote.
+	@# The manual (`docs/v<version>`) is ignored by git, but the diagrams this very rule wrote are committed, so the
+	@# check that nothing is left unstaged would otherwise trip over them.
 	@git add -A docs $(wildcard src/assets)
 	@touch deps/.did.docs
+
+# Use `make publish_docs` after pushing a commit, to publish the manual its gate built to the branch `gh-pages`, which
+# GitHub serves as the package's pages. It doesn't build the manual, since a build after the push could stage files.
+.PHONY: publish_docs
+publish_docs:
+	deps/publish_docs.sh
 
 .PHONY: clean
 clean:
