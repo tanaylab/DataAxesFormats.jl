@@ -740,7 +740,7 @@ Base.@nospecializeinfer function concatenate_axis_matrix(;
     )
     if sparse_saves >= sparse_if_saves_storage_fraction
         @assert numeric_empty_value === nothing || numeric_empty_value == 0
-        sparse_matrices = sparsify_concatenated_matrices(matrices, eltype, nrows, sizes)
+        sparse_matrices = sparse_concatenation_matrices(matrices, eltype, nrows, sizes)
         concatenate_axis_sparse_matrices(
             destination,
             other_axis,
@@ -816,10 +816,24 @@ Base.@nospecializeinfer function concatenate_axis_sparse_matrices(
     matrix_property::AbstractString;
     eltype::Type,
     offsets::AbstractVector{<:Integer},
-    matrices::AbstractVector{<:AbstractSparseMatrixCSC},
+    matrices::AbstractVector{<:AbstractMatrix},
     overwrite::Bool,
 )::Nothing
-    nnz_offsets, _, total_nnz = nnz_arrays(matrices)
+    # A dense source is copied as its non-zero values, counted here to size the output. The counts of a column-major one
+    # are also its `colptr`; a row-major one is counted by rows, so its copy counts its columns again.
+    n_nonzeros_per_column_per_matrix =
+        Maybe{Vector{Int}}[issparse(matrix) ? nothing : dense_n_nonzeros_per_column(matrix) for matrix in matrices]
+    nnz_sizes = Int[
+        if n_nonzeros_per_column !== nothing
+            sum(n_nonzeros_per_column; init = 0)
+        elseif issparse(matrix)
+            nnz(matrix)
+        else
+            count(!iszero, matrix)
+        end for (matrix, n_nonzeros_per_column) in zip(matrices, n_nonzeros_per_column_per_matrix)
+    ]
+    nnz_offsets = cumsum(nnz_sizes) .- nnz_sizes
+    total_nnz = sum(nnz_sizes; init = 0)
 
     empty_sparse_matrix!(
         destination,
@@ -831,8 +845,17 @@ Base.@nospecializeinfer function concatenate_axis_sparse_matrices(
         overwrite,
         relayout = false,
     ) do sparse_colptr, sparse_rowval, sparse_nzval
-        for (matrix, column_offset, nnz_offset) in zip(matrices, offsets, nnz_offsets)
-            copy_columns!(sparse_colptr, sparse_rowval, sparse_nzval, matrix; column_offset, nnz_offset)
+        for (matrix, column_offset, nnz_offset, n_nonzeros_per_column) in
+            zip(matrices, offsets, nnz_offsets, n_nonzeros_per_column_per_matrix)
+            copy_columns!(
+                sparse_colptr,
+                sparse_rowval,
+                sparse_nzval,
+                matrix;
+                column_offset,
+                nnz_offset,
+                n_nonzeros_per_column = major_axis(matrix) == Columns ? n_nonzeros_per_column : nothing,
+            )
         end
         return nothing
     end
@@ -1507,38 +1530,23 @@ function sparsify_concatenated_vectors(
     return sparse_vectors
 end
 
-function sparsify_concatenated_matrices(
+# The matrices of the `sources` to concatenate into a sparse matrix. A matrix, sparse or dense, lazy or not, is kept as
+# is, to be copied column by column (a dense one as its non-zero values). A source without the matrix gives zeros.
+function sparse_concatenation_matrices(
     matrices::AbstractArray{<:Maybe{<:NamedMatrix}},
     eltype::Type,
     nrows::Integer,
     sizes::AbstractArray{<:Integer},
-)::Vector{AbstractSparseMatrixCSC}
+)::Vector{AbstractMatrix}
     @assert eltype <: Real
-    sparse_matrices = Vector{AbstractSparseMatrixCSC}(undef, length(matrices))
-
-    n_sources = length(matrices)
-    parallel_loop_wo_rng(
-        1:n_sources;
-        name = "sparsify_concatenated_matrices",
-        progress = DebugProgress(n_sources; group = :daf_loops, desc = "sparsify_concatenated_matrices"),
-    ) do source_index
-        matrix = matrices[source_index]
-        ncols = sizes[source_index]
+    return AbstractMatrix[
         if matrix === nothing
-            sparse_matrices[source_index] = spzeros(eltype, nrows, ncols)
+            spzeros(eltype, nrows, ncols)
         else
             @assert size(matrix) == (nrows, ncols)
-            # A sparse matrix, lazy or not, is kept as is, to be copied column by column. A dense matrix is converted.
-            matrix = canonical_array(matrix)
-            if !issparse(matrix)
-                matrix = sparse(plain_array(matrix))
-            end
-            sparse_matrices[source_index] = matrix
-        end
-        return nothing
-    end
-
-    return sparse_matrices
+            canonical_array(matrix)
+        end for (matrix, ncols) in zip(matrices, sizes)
+    ]
 end
 
 function nnz_arrays(
