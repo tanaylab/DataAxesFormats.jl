@@ -725,41 +725,82 @@ end
 # type, or to a `reader_type`, gives a value of known type.
 #
 # A function of the `modules` which returns a value of unknown type is also a source of such values, and so is a call
-# given such a function. So the methods are checked again until no more such functions are found.
+# given such a function.
 #
-# Not seen: a value of unknown type from any other source (e.g. an abstract field), and the arguments of a method.
+# Passing such a value to a `@nospecialize` parameter of a method of the package (for a keyword argument, of the body of
+# the method with keyword arguments) isn't a call on it: the method is compiled once, for every type of the parameter.
+# Instead, that method is checked with the parameter as a value of unknown type, unless its declared type is of known
+# type. The call is reported if any method it may call, by its number of arguments, isn't such a method. A method of
+# the package is defined in the `paths`, or is one of the `modules`' methods without a file, which a macro generates
+# (e.g. the outer function of `@documented`). The problems of the latter are reported at the call which gives it the
+# value, as it has no lines of its own.
+#
+# So the methods are checked again until no more such functions or parameters are found.
+#
+# Not seen: a value of unknown type from any other source (e.g. an abstract field), and the other arguments of a method.
 function unknown_type_calls(
     modules::Set{Module},
     paths::Set{String},
     source_module::Module,
     reader_type::Type,
 )::Vector{Tuple{String, Int, String}}
-    is_known_return_per_callee = IdDict{Any, Bool}()
-    unknown_return_functions = Base.IdSet{Any}()
+    context = UnknownTypeContext(
+        modules,
+        paths,
+        source_module,
+        reader_type,
+        IdDict{Any, Bool}(),
+        Base.IdSet{Any}(),
+        IdDict{Method, Set{Int}}(),
+        IdDict{Method, Tuple{String, Int}}(),
+    )
     while true
         calls = Set{Tuple{String, Int, String}}()
         did_find_function = false
-        foreach_package_method(modules, paths) do method, path
-            is_unknown_return = collect_unknown_type_calls!(
-                calls,
-                is_known_return_per_callee,
-                unknown_return_functions,
-                source_module,
-                reader_type,
-                method,
-                path,
-            )
+        unknown_slots_count = sum(length, values(context.unknown_slots_per_method); init = 0)
+        function check_method(method::Method, path::String, call_site::Union{Tuple{String, Int}, Nothing})::Nothing
+            is_unknown_return = collect_unknown_type_calls!(calls, context, method, path, call_site)
             returning_function = method_function(method)
-            if is_unknown_return && returning_function !== nothing && !(returning_function in unknown_return_functions)
-                push!(unknown_return_functions, returning_function)
+            if is_unknown_return &&
+               returning_function !== nothing &&
+               !(returning_function in context.unknown_return_functions)
+                push!(context.unknown_return_functions, returning_function)
                 did_find_function = true
             end
             return nothing
         end
-        if !did_find_function
+        foreach_package_method(modules, paths) do method, path
+            return check_method(method, path, nothing)
+        end
+        for (method, call_site) in collect(context.call_site_per_method)
+            check_method(method, call_site[1], call_site)
+        end
+        if !did_find_function && sum(length, values(context.unknown_slots_per_method); init = 0) == unknown_slots_count
             return sort!(collect(calls))
         end
     end
+end
+
+# What the check of the calls on values of unknown type knows (see `unknown_type_calls`), as it checks the methods
+# again and again. The call site of a method without a file is the first call which gives it a value of unknown type.
+struct UnknownTypeContext
+    modules::Set{Module}
+    paths::Set{String}
+    source_module::Module
+    reader_type::Type
+    is_known_return_per_callee::IdDict{Any, Bool}
+    unknown_return_functions::Base.IdSet{Any}
+    unknown_slots_per_method::IdDict{Method, Set{Int}}
+    call_site_per_method::IdDict{Method, Tuple{String, Int}}
+end
+
+# Whether a method of a function of the `modules` (or the body of one) belongs to the package: it is defined in the
+# `paths`, or has no file, as a macro generated it (e.g. the outer function of `@documented`).
+function is_package_method(method::Method, modules::Set{Module}, paths::Set{String})::Bool
+    if method.file === :none
+        return method.module in modules
+    end
+    return own_file_of(String(method.file)) in paths
 end
 
 # The function a method belongs to, or `nothing` for a closure which captures variables. The method which passes the
@@ -780,16 +821,16 @@ function method_function(method::Method)::Any
     end
 end
 
-# Collect the calls on values of unknown type in a method, and return whether it returns such a value.
+# Collect the calls on values of unknown type in a method, and return whether it returns such a value. A method without
+# a file reports its problems at the `call_site` which gives it such a value.
 function collect_unknown_type_calls!(
     calls::Set{Tuple{String, Int, String}},
-    is_known_return_per_callee::IdDict{Any, Bool},
-    unknown_return_functions::Base.IdSet{Any},
-    source_module::Module,
-    reader_type::Type,
+    context::UnknownTypeContext,
     method::Method,
     path::String,
+    call_site::Union{Tuple{String, Int}, Nothing},
 )::Bool
+    reader_type = context.reader_type
     code = Base.uncompressed_ir(method)
 
     # The slots of the arguments declared as the `reader_type` (the first slot is the function itself).
@@ -822,6 +863,14 @@ function collect_unknown_type_calls!(
     end
 
     tainted_values = Set{Int}()
+    # The `@nospecialize` parameters given a value of unknown type by a call (see `unknown_type_calls`).
+    entry_slots = get(context.unknown_slots_per_method, method, Set{Int}())
+    # A slot holds a value of unknown type at a statement if it may on some path which reaches it. The lowering reuses
+    # one unnamed slot for the value of each keyword argument in turn, so a slot which held such a value may later hold
+    # a known one. The slots holding such values before each statement, and after it.
+    predecessors_per_position, catch_positions = statement_predecessors(code)
+    slots_before = [Set{Int}() for _ in code.code]
+    slots_after = [Set{Int}() for _ in code.code]
     tainted_slots = Set{Int}()
     problem_per_position = Dict{Int, String}()
     is_tainted(value::Any)::Bool =
@@ -833,6 +882,22 @@ function collect_unknown_type_calls!(
     while did_change
         did_change = false
         for (position, statement) in enumerate(code.code)
+            empty!(tainted_slots)
+            if position == 1
+                union!(tainted_slots, entry_slots)
+            end
+            for predecessor in predecessors_per_position[position]
+                union!(tainted_slots, slots_after[predecessor])
+            end
+            if position in catch_positions
+                # A `catch` block may be reached from any statement of its `try` block.
+                foreach(slots -> union!(tainted_slots, slots), slots_after)
+            end
+            if tainted_slots != slots_before[position]
+                slots_before[position] = copy(tainted_slots)
+                did_change = true
+            end
+
             expression = unassigned_expression(statement)
             is_result_tainted = false
             if expression isa Core.SSAValue || expression isa Core.SlotNumber
@@ -841,16 +906,10 @@ function collect_unknown_type_calls!(
                 # Returning the value, or declaring its type, is allowed.
                 is_result_tainted = any(is_tainted, expression.args[2:end])
             elseif expression isa Expr && expression.head == :call
-                is_result_tainted, problem = unknown_type_call_effect(
-                    code,
-                    expression,
-                    is_tainted,
-                    reader_slots,
-                    source_module,
-                    reader_type,
-                    is_known_return_per_callee,
-                    unknown_return_functions,
-                )
+                statement_site =
+                    call_site === nothing ? (path, statement_line(code, method, position, method.line)) : call_site
+                is_result_tainted, problem =
+                    unknown_type_call_effect(code, expression, is_tainted, reader_slots, context, statement_site)
                 if problem !== nothing && !haskey(problem_per_position, position)
                     problem_per_position[position] = problem
                     did_change = true
@@ -863,25 +922,41 @@ function collect_unknown_type_calls!(
                 end
             end
 
-            if is_result_tainted
-                if statement isa Expr && statement.head == :(=) && statement.args[1] isa Core.SlotNumber
-                    did_change |= !(statement.args[1].id in tainted_slots)
+            if statement isa Expr && statement.head == :(=) && statement.args[1] isa Core.SlotNumber
+                if is_result_tainted
                     push!(tainted_slots, statement.args[1].id)
                 else
-                    did_change |= !(position in tainted_values)
-                    push!(tainted_values, position)
+                    delete!(tainted_slots, statement.args[1].id)
                 end
+            elseif is_result_tainted
+                did_change |= !(position in tainted_values)
+                push!(tainted_values, position)
+            end
+            if tainted_slots != slots_after[position]
+                slots_after[position] = copy(tainted_slots)
+                did_change = true
             end
         end
     end
 
     for (position, problem) in problem_per_position
-        push!(calls, (path, statement_line(code, method, position, method.line), problem))
+        if call_site === nothing
+            push!(calls, (path, statement_line(code, method, position, method.line), problem))
+        else
+            push!(calls, (call_site[1], call_site[2], problem))
+        end
     end
     # A declared return type of known type makes the returned value known, though its slot holds the value of unknown
     # type before it is converted.
     return any(enumerate(code.code)) do (position, statement)
-        if !(statement isa Core.ReturnNode && isdefined(statement, :val) && is_tainted(statement.val))
+        if !(statement isa Core.ReturnNode && isdefined(statement, :val))
+            return false
+        end
+        returned = statement.val
+        if !(
+            (returned isa Core.SSAValue && returned.id in tainted_values) ||
+            (returned isa Core.SlotNumber && returned.id in slots_before[position])
+        )
             return false
         end
         declared_type = returned_asserted_type(code, position)
@@ -889,18 +964,43 @@ function collect_unknown_type_calls!(
     end
 end
 
+# The positions of the statements of the lowered `code` which may run right before each one, and the positions where a
+# `catch` block starts.
+function statement_predecessors(code::Core.CodeInfo)::Tuple{Vector{Vector{Int}}, Set{Int}}
+    predecessors_per_position = [Int[] for _ in code.code]
+    catch_positions = Set{Int}()
+    for (position, statement) in enumerate(code.code)
+        if statement isa Core.GotoNode
+            push!(predecessors_per_position[statement.label], position)
+            continue
+        elseif statement isa Core.ReturnNode
+            continue
+        elseif statement isa Core.GotoIfNot
+            push!(predecessors_per_position[statement.dest], position)
+        elseif statement isa Core.EnterNode && statement.catch_dest != 0
+            push!(catch_positions, statement.catch_dest)
+        end
+        if position < length(code.code)
+            push!(predecessors_per_position[position + 1], position)
+        end
+    end
+    return (predecessors_per_position, catch_positions)
+end
+
 # Whether the result of a call is a value of unknown type, and the problem it is (or `nothing`). Only the first call on
-# such a value is reported, so its result doesn't count as of unknown type.
+# such a value is reported, so its result doesn't count as of unknown type. The `call_site` is where the call is
+# reported, and where a method without a file it gives such a value reports its problems.
 function unknown_type_call_effect(
     code::Core.CodeInfo,
     expression::Expr,
     is_tainted::Function,
     reader_slots::Set{Int},
-    source_module::Module,
-    reader_type::Type,
-    is_known_return_per_callee::IdDict{Any, Bool},
-    unknown_return_functions::Base.IdSet{Any},
+    context::UnknownTypeContext,
+    call_site::Tuple{String, Int},
 )::Tuple{Bool, Union{String, Nothing}}
+    source_module = context.source_module
+    reader_type = context.reader_type
+    unknown_return_functions = context.unknown_return_functions
     # The named tuple of a keyword call's arguments only packs them, so the keyword call itself is checked.
     constructed = expression.args[1]
     constructed = constructed isa Core.SSAValue ? code.code[constructed.id] : constructed
@@ -921,7 +1021,7 @@ function unknown_type_call_effect(
     end
 
     is_source_callee = callee isa Function && is_source_function(callee, source_module)
-    if is_source_callee && !cached_has_known_return(is_known_return_per_callee, callee, reader_type)
+    if is_source_callee && !cached_has_known_return(context.is_known_return_per_callee, callee, reader_type)
         return (true, nothing)
     end
     if callee === Base.getindex &&
@@ -949,10 +1049,98 @@ function unknown_type_call_effect(
         return (false, nothing)
     elseif callee === Core.invokelatest || callee isa Core.Builtin
         return (true, nothing)
-    else
+    end
+
+    unspecialized_slots =
+        unspecialized_passed_slots(code, expression, is_tainted, callee, context.modules, context.paths)
+    if unspecialized_slots === nothing
         name = callee === nothing ? "?" : String(nameof(callee))
         return (false, "Call on a value of unknown type: $(name)")
     end
+    for (callee_method, slot) in unspecialized_slots
+        signature = Base.unwrap_unionall(callee_method.sig)
+        if !is_known_type(parameter_type(callee_method.sig, signature.parameters[slot]), reader_type)
+            push!(get!(Set{Int}, context.unknown_slots_per_method, callee_method), slot)
+            if callee_method.file === :none
+                get!(context.call_site_per_method, callee_method, call_site)
+            end
+        end
+    end
+    # The method is inferred for its declared parameter types, so it may return a value of unknown type.
+    return (callee in unknown_return_functions, nothing)
+end
+
+# The `@nospecialize` parameters which a call passes its values of unknown type to, as `(method, slot)`, or `nothing` if
+# it passes any to another parameter (see `unknown_type_calls`). A slot is a position in the method's signature, where
+# the function is at 1. Each method of the `callee` which takes as many arguments as the call passes counts, and none
+# takes them as varargs. For a keyword call, each one's body (`Base.bodyfunction`) does, in which the parameters of the
+# keyword arguments come first, then the function, then the positional ones. A splatted call isn't seen.
+function unspecialized_passed_slots(
+    code::Core.CodeInfo,
+    expression::Expr,
+    is_tainted::Function,
+    callee::Any,
+    modules::Set{Module},
+    paths::Set{String},
+)::Union{Vector{Tuple{Method, Int}}, Nothing}
+    if !(callee isa Function) || is_call_of(expression, :_apply_iterate)
+        return nothing
+    end
+    is_keyword_call = is_call_of(expression, :kwcall)
+    arguments = expression.args[(is_keyword_call ? 4 : 2):end]
+    tainted_names = Symbol[]
+    if is_keyword_call
+        names_and_values = keyword_names_and_values(code, expression.args[2])
+        if names_and_values === nothing
+            return nothing
+        end
+        names, values = names_and_values
+        tainted_names = Symbol[name for (name, value) in zip(names, values) if is_tainted(value)]
+    end
+    tainted_indices = [index for (index, argument) in enumerate(arguments) if is_tainted(argument)]
+    parameters_count = length(arguments) + 1
+
+    slots = Tuple{Method, Int}[]
+    for callee_method in methods(callee)
+        signature = Base.unwrap_unionall(callee_method.sig)
+        if !(signature isa DataType) || (callee_method.isva && parameters_count >= length(signature.parameters) - 1)
+            return nothing
+        end
+        if length(signature.parameters) != parameters_count ||
+           (is_keyword_call && isempty(Base.kwarg_decl(callee_method)))
+            continue
+        end
+        if !is_package_method(callee_method, modules, paths)
+            return nothing
+        end
+        if is_keyword_call
+            body_function = Base.bodyfunction(callee_method)
+            body_methods = body_function === nothing ? Method[] : collect(methods(body_function))
+            if length(body_methods) != 1 || body_methods[1].isva
+                return nothing
+            end
+            passed_method = body_methods[1]
+            argument_names = Base.method_argnames(passed_method)
+            passed_slots = Int[passed_method.nargs - length(arguments) + index for index in tainted_indices]
+            for name in tainted_names
+                slot = findfirst(==(name), argument_names)
+                if slot === nothing
+                    return nothing
+                end
+                push!(passed_slots, slot)
+            end
+        else
+            passed_method = callee_method
+            passed_slots = Int[index + 1 for index in tainted_indices]
+        end
+        for slot in passed_slots
+            if passed_method.nospecialize & (1 << (slot - 2)) == 0
+                return nothing
+            end
+            push!(slots, (passed_method, slot))
+        end
+    end
+    return isempty(slots) ? nothing : slots
 end
 
 # Whether a function belongs to the `source_module` (or one of its submodules).
@@ -2039,6 +2227,78 @@ function calls_on_mapped_package_data(data::FakeDaf.Reader)::Int
     return length(values_per_data)  # UNKNOWN length
 end
 
+# Functions of the package which take a value of unknown type in a `@nospecialize` parameter: positionally, as a
+# keyword argument, and as the computed default of one. A body which only passes the value on is fine, and one which
+# computes with it is reported. A specialized parameter isn't checked, so the call which gives it the value is.
+Base.@nospecializeinfer function checks_unspecialized(@nospecialize(values::Any))::Bool
+    return values === nothing
+end
+
+Base.@nospecializeinfer function computes_with_unspecialized(@nospecialize(values::Any))::Int
+    return length(values)  # UNKNOWN length
+end
+
+Base.@nospecializeinfer function computes_with_unspecialized_keyword(; @nospecialize(values::Any = nothing))::Int
+    return values === nothing ? 0 : length(values)  # UNKNOWN length
+end
+
+# The lowering passes each keyword argument through the same unnamed slot, so `is_empty` follows `values` there.
+Base.@nospecializeinfer function computes_with_unspecialized_default(
+    data::FakeDaf.Reader;
+    @nospecialize(values::Any = FakeDaf.get_data(data, "x")),
+    is_empty::Bool = false,
+)::Int
+    return is_empty ? 0 : length(values)  # UNKNOWN length
+end
+
+function specialized_length(values::AbstractVector)::Int
+    return length(values)
+end
+
+function passes_data_to_unspecialized(data::FakeDaf.Reader)::Int
+    values = FakeDaf.get_data(data, "x")
+    if checks_unspecialized(values)
+        return computes_with_unspecialized_keyword(; values)
+    end
+    return computes_with_unspecialized(values) + computes_with_unspecialized_default(data)
+end
+
+# Functions without a file, as a wrapping macro (e.g. `@documented`) generates them: their bodies have no line numbers.
+# One passes its keyword argument on to an inner function of the package, and one computes with its argument, which is
+# reported where it is given the value.
+Base.@nospecializeinfer function computes_with_wrapped_inner(; @nospecialize(values::Any = nothing))::Int
+    return values === nothing ? 0 : length(values)  # UNKNOWN length
+end
+
+@eval $(Base.remove_linenums!(
+    quote
+        Base.@nospecializeinfer function computes_with_wrapper(; @nospecialize(values::Any = nothing))::Int
+            return computes_with_wrapped_inner(; values)
+        end
+        Base.@nospecializeinfer function computes_in_wrapper(@nospecialize(values::Any))::Int
+            return length(values)
+        end
+    end,
+))
+
+function passes_data_to_wrappers(data::FakeDaf.Reader)::Int
+    values = FakeDaf.get_data(data, "x")
+    count = computes_with_wrapper(; values)
+    return count + computes_in_wrapper(values)  # UNKNOWN length
+end
+
+function reassigns_data(data::FakeDaf.Reader)::Int
+    values = FakeDaf.get_data(data, "x")
+    FakeDaf.store!(data, values)
+    values = [1, 2]
+    return length(values)
+end
+
+function passes_data_to_specialized(data::FakeDaf.Reader)::Int
+    values = FakeDaf.get_data(data, "x")
+    return specialized_length(values)  # UNKNOWN specialized_length
+end
+
 # A stand-in for NamedArrays, with getters which return a `NamedArray` or `nothing`, and a union, as `get_vector` and
 # queries do.
 module FakeNamedArrays
@@ -2409,7 +2669,7 @@ function self_test()::Nothing
             FlossFixtures.FakeDaf.Reader,
         )
     ]
-    if found_unknown != expected_unknown || length(expected_unknown) != 11
+    if found_unknown != expected_unknown || length(expected_unknown) != 17
         error("floss self-test failed: calls on values of unknown type: $(found_unknown) expected: $(expected_unknown)")
     end
 

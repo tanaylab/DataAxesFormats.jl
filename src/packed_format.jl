@@ -1477,19 +1477,15 @@ function DiskArrays.readblock!(
     return nothing
 end
 
-# The decoded bytes each position of the parallel loop of `read_chunks_in_parallel!` reads, as in TanayLabUtilities'
-# `touch_mapped_pages`.
-const READ_PIECE_BYTES = 8 << 20
-
 # Read the chunks of the requested `ranges` into the `destination` in parallel, if they hold more than one piece of
-# `piece_bytes` and the read isn't inside a parallel loop. Otherwise return `false`, without reading anything. The
-# pieces are runs of whole chunks along the last dimension, read in their storage order. Each worker reads through its
-# own scratch, so the pool is neither read nor written.
+# `piece_bytes` (by default, `MEMORY_PIECE_BYTES` of decoded data) and the read isn't inside a parallel loop. Otherwise
+# return `false`, without reading anything. The pieces are runs of whole chunks along the last dimension, read in their
+# storage order. Each worker reads through its own scratch, so the pool is neither read nor written.
 function read_chunks_in_parallel!(
     array::ChunkedArray{T, N},
     destination::AbstractArray{<:Any, N},
     ranges::NTuple{N, <:AbstractUnitRange};
-    piece_bytes::Integer = READ_PIECE_BYTES,
+    piece_bytes::Integer = MEMORY_PIECE_BYTES,
 )::Bool where {T, N}
     if max_concurrent_workers() == 1
         return false
