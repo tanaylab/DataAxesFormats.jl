@@ -993,6 +993,9 @@ nested_test("operations") do
             reduction_result_type = DataAxesFormats.Registry.reduction_result_type
             compute_grouped_columns_reduction! = DataAxesFormats.Operations.compute_grouped_columns_reduction!
             column_indices_per_group = [[5, 1], [2, 4, 7], [6]]
+            columns_read_by_groups = DataAxesFormats.Operations.columns_read_by_groups
+            @test columns_read_by_groups(7, column_indices_per_group) == [1, 2, 4, 5, 6, 7]
+            @test columns_read_by_groups(7, [[3, 1, 2], [4, 5, 6, 7]]) === nothing
             integers = [
                 0 0 0 2 1 0 4
                 1 0 3 0 0 0 0

@@ -2736,34 +2736,55 @@ function compute_grouped_columns_reduction!(
     @assert size(output) == (size(matrix, 1), length(column_indices_per_group))
     @assert all(!isempty(column_indices) for column_indices in column_indices_per_group)
 
-    # The groups read their columns out of order, so a memory-mapped matrix is first read in its order.
-    touch_mapped_pages(canonical_array(matrix))
-
+    # The groups read their columns out of order. The readers prefetch the columns of the groups in storage order, and a
+    # read waits for the prefetch to reach its column.
     weight_per_group = n_values_per_group_of_columns(matrix, column_indices_per_group)
-    column_reader_per_worker = new_column_reader_per_worker(matrix; n_positions = length(column_indices_per_group))
-    with_result_type_check(operation, eltype(output)) do
-        if supports_grouped_reduction(operation)
-            compute_streamed_grouped_columns_reduction!(
-                output,
-                operation,
-                eltype(matrix),
-                column_reader_per_worker,
-                column_indices_per_group,
-                weight_per_group,
-            )
-        else
-            compute_buffered_grouped_columns_reduction!(
-                output,
-                operation,
-                buffer_reduction_eltype(operation, eltype(matrix)),
-                column_reader_per_worker,
-                column_indices_per_group,
-                weight_per_group,
-            )
+    with_column_reader_per_worker(
+        matrix;
+        n_positions = length(column_indices_per_group),
+        columns = columns_read_by_groups(size(matrix, 2), column_indices_per_group),
+    ) do column_reader_per_worker
+        with_result_type_check(operation, eltype(output)) do
+            if supports_grouped_reduction(operation)
+                compute_streamed_grouped_columns_reduction!(
+                    output,
+                    operation,
+                    eltype(matrix),
+                    column_reader_per_worker,
+                    column_indices_per_group,
+                    weight_per_group,
+                )
+            else
+                compute_buffered_grouped_columns_reduction!(
+                    output,
+                    operation,
+                    buffer_reduction_eltype(operation, eltype(matrix)),
+                    column_reader_per_worker,
+                    column_indices_per_group,
+                    weight_per_group,
+                )
+            end
+            return nothing
         end
         return nothing
     end
     return nothing
+end
+
+# The sorted indices of the columns some group reads, or `nothing` if the groups read all of the `n_columns`.
+function columns_read_by_groups(
+    n_columns::Integer,
+    column_indices_per_group::AbstractVector{<:AbstractVector{<:Integer}},
+)::Maybe{Vector{Int}}
+    is_read_per_column = falses(n_columns)
+    for column_indices in column_indices_per_group
+        is_read_per_column[column_indices] .= true
+    end
+    if all(is_read_per_column)
+        return nothing
+    else
+        return findall(is_read_per_column)
+    end
 end
 
 # The number of values the columns of each group hold: the stored ones for a sparse `matrix`, all of them otherwise.

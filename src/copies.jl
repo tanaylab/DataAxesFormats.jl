@@ -761,17 +761,21 @@ Base.@nospecializeinfer function locked_copy_matrix!(;
             value_column_per_column = zeros(Int, size(empty_matrix, 2))
             value_column_per_column[columns_indices] .= 1:length(columns_indices)
             n_destination_columns = size(empty_matrix, 2)
-            column_reader_per_worker =
-                new_column_reader_per_worker(parent(copied_value); n_positions = n_destination_columns)
-            parallel_loop_wo_rng(1:n_destination_columns; name = "copy_matrix!") do column_index
-                write_in_turn(empty_matrix, column_index) do
-                    fill_column!(empty_matrix, column_index) do column_values
-                        column_values .= empty
-                        value_column = value_column_per_column[column_index]
-                        if value_column > 0
-                            column_reader =
-                                column_reader_per_worker[current_worker_id(column_index, n_destination_columns)]
-                            column_values[rows_indices] .= read_column(column_reader, value_column)
+            with_column_reader_per_worker(
+                parent(copied_value);
+                n_positions = n_destination_columns,
+            ) do column_reader_per_worker
+                parallel_loop_wo_rng(1:n_destination_columns; name = "copy_matrix!") do column_index
+                    write_in_turn(empty_matrix, column_index) do
+                        fill_column!(empty_matrix, column_index) do column_values
+                            column_values .= empty
+                            value_column = value_column_per_column[column_index]
+                            if value_column > 0
+                                column_reader =
+                                    column_reader_per_worker[current_worker_id(column_index, n_destination_columns)]
+                                column_values[rows_indices] .= read_column(column_reader, value_column)
+                            end
+                            return nothing
                         end
                         return nothing
                     end
