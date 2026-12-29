@@ -290,9 +290,18 @@ function TanayLabUtilities.MemoryMappings.stored_entries_memory(
     entry_range::AbstractUnitRange{<:Integer},
 )::Vector{AbstractVector}
     return vcat(
-        stored_entries_memory(matrix.rowval_source, entry_range),
-        stored_entries_memory(matrix.nzval_source, entry_range),
+        source_entries_memory(matrix.rowval_source, entry_range),
+        source_entries_memory(matrix.nzval_source, entry_range),
     )
+end
+
+# The memory of the `entry_range` of a component `source` (see `stored_entries_memory`). The type of a source isn't
+# known where it is used, so this is a barrier, compiled in this package for each type of source.
+function source_entries_memory(
+    source::AbstractVector,
+    entry_range::AbstractUnitRange{<:Integer},
+)::Vector{AbstractVector}
+    return stored_entries_memory(source, entry_range)
 end
 
 # The number of entries a component source decodes together.
@@ -600,7 +609,17 @@ end
 # Base's `view` checks whether its indices alias the matrix, through `dataids`. The `SparseArrays` method would reach
 # the data through `rowvals`, which reads the whole matrix.
 function Base.dataids(matrix::LazySparseMatrix)::Tuple
-    return (Base.dataids(matrix.colptr)..., Base.dataids(matrix.rowval_source)..., Base.dataids(matrix.nzval_source)...)
+    return (
+        Base.dataids(matrix.colptr)...,
+        source_dataids(matrix.rowval_source)...,
+        source_dataids(matrix.nzval_source)...,
+    )
+end
+
+# The `dataids` of a component `source`. The type of a source isn't known where it is used, so this is a barrier,
+# compiled in this package for each type of source.
+function source_dataids(source::AbstractVector)::Tuple
+    return Base.dataids(source)
 end
 
 # Like `SparseArrays`' own constructors, these return a matrix owned by the caller. If a caller holds the

@@ -11,6 +11,7 @@ using ..Copies
 using ..FilesFormat
 using ..Formats
 using ..MemoryFormat
+using ..PackedFormat
 using ..Queries
 using ..ReadOnly
 using ..Readers
@@ -30,32 +31,50 @@ const GENES = ["A", "B", "C", "D", "E", "F"]
 const CELLS = ["C1", "C2", "C3", "C4"]
 const TYPES = ["T1", "T2"]
 
-# Write the genes and cells into the `daf`, with their properties. Their sizes don't matter, but their types do: each is
-# stored with the element type, dense or sparse layout, and sparse index type of a real metacells repository, since
-# Julia compiles separately for each of these.
-Base.@nospecializeinfer function write_base_data(@nospecialize(daf::DafWriter))::Nothing
-    Core.invokelatest(add_axis!, daf, "gene", GENES)
-    Core.invokelatest(add_axis!, daf, "cell", CELLS)
+# The pattern of the `fraction` per gene per cell, repeated over larger axes.
+const FRACTIONS = Float32[
+    0.1 0.2 0.3 0.4
+    0.4 0.3 0.2 0.1
+    0.0 0.1 0.0 0.1
+    0.2 0.2 0.2 0.2
+    0.1 0.1 0.1 0.1
+    0.3 0.0 0.3 0.0
+]
+
+# Write the `genes` and `cells` into the `daf`, with their properties. Their sizes don't matter, but their types do:
+# each is stored with the element type, dense or sparse layout, and sparse index type of a real metacells repository,
+# since Julia compiles separately for each of these. Larger axes start with the entries of `GENES` and `CELLS`, and
+# repeat their values, so every case reads the same names.
+Base.@nospecializeinfer function write_base_data(
+    @nospecialize(daf::DafWriter);
+    genes::AbstractVector{<:AbstractString} = GENES,
+    cells::AbstractVector{<:AbstractString} = CELLS,
+)::Nothing
+    n_genes = length(genes)
+    n_cells = length(cells)
+    Core.invokelatest(add_axis!, daf, "gene", genes)
+    Core.invokelatest(add_axis!, daf, "cell", cells)
     Core.invokelatest(add_axis!, daf, "type", TYPES)
 
     Core.invokelatest(set_scalar!, daf, "organism", "human")
 
-    Core.invokelatest(set_vector!, daf, "gene", "is_lateral", SparseVector(length(GENES), UInt16[2, 5], [true, true]))
-    Core.invokelatest(set_vector!, daf, "gene", "is_marker", [true, true, true, true, false, false])
-    Core.invokelatest(set_vector!, daf, "gene", "marker_rank", UInt32[1, 2, 3, 4, typemax(UInt32), typemax(UInt32)])
+    Core.invokelatest(set_vector!, daf, "gene", "is_lateral", SparseVector(n_genes, UInt16[2, 5], [true, true]))
+    is_marker_per_gene = Bool[mod1(gene_index, 6) <= 4 for gene_index in 1:n_genes]
+    Core.invokelatest(set_vector!, daf, "gene", "is_marker", is_marker_per_gene)
+    marker_rank_per_gene =
+        UInt32[is_marker_per_gene[gene_index] ? gene_index : typemax(UInt32) for gene_index in 1:n_genes]
+    Core.invokelatest(set_vector!, daf, "gene", "marker_rank", marker_rank_per_gene)
 
-    Core.invokelatest(set_vector!, daf, "cell", "type", ["T1", "T1", "T2", "T2"])
-    Core.invokelatest(set_vector!, daf, "cell", "n_UMIs", UInt32[10, 20, 30, 40])
-    Core.invokelatest(set_vector!, daf, "cell", "age", Float32[1, 2, 3, 4])
-    Core.invokelatest(set_vector!, daf, "cell", "neighbor", ["C2", "C1", "C4", "C3"])
+    type_per_cell = String[mod1(cell_index, 4) <= 2 ? "T1" : "T2" for cell_index in 1:n_cells]
+    Core.invokelatest(set_vector!, daf, "cell", "type", type_per_cell)
+    Core.invokelatest(set_vector!, daf, "cell", "n_UMIs", UInt32[10 * cell_index for cell_index in 1:n_cells])
+    Core.invokelatest(set_vector!, daf, "cell", "age", Float32[cell_index for cell_index in 1:n_cells])
+    neighbor_per_cell = String[cells[isodd(cell_index) ? cell_index + 1 : cell_index - 1] for cell_index in 1:n_cells]
+    Core.invokelatest(set_vector!, daf, "cell", "neighbor", neighbor_per_cell)
 
     fractions = Float32[
-        0.1 0.2 0.3 0.4
-        0.4 0.3 0.2 0.1
-        0.0 0.1 0.0 0.1
-        0.2 0.2 0.2 0.2
-        0.1 0.1 0.1 0.1
-        0.3 0.0 0.3 0.0
+        FRACTIONS[mod1(gene_index, size(FRACTIONS, 1)), mod1(cell_index, size(FRACTIONS, 2))] for
+        gene_index in 1:n_genes, cell_index in 1:n_cells
     ]
     Core.invokelatest(set_matrix!, daf, "gene", "cell", "fraction", fractions)
     Core.invokelatest(
@@ -74,6 +93,7 @@ Base.@nospecializeinfer function write_base_data(@nospecialize(daf::DafWriter)):
         "sparse_fraction",
         SparseMatrixCSC{Float32, UInt32}(sparse(fractions .* (fractions .> 0.25))),
     )
+    Core.invokelatest(set_matrix!, daf, "gene", "cell", "is_expressed", Bool[fraction > 0 for fraction in fractions])
     Core.invokelatest(
         set_matrix!,
         daf,
@@ -82,8 +102,16 @@ Base.@nospecializeinfer function write_base_data(@nospecialize(daf::DafWriter)):
         "UMIs",
         SparseMatrixCSC{UInt32, UInt32}(sparse(round.(UInt32, fractions .* 10))),
     )
+    Core.invokelatest(
+        set_matrix!,
+        daf,
+        "gene",
+        "cell",
+        "raw_UMIs",
+        SparseMatrixCSC{UInt32, Int64}(sparse(round.(UInt32, fractions .* 20))),
+    )
 
-    correlations = zeros(Float64, length(GENES), length(GENES))
+    correlations = zeros(Float64, n_genes, n_genes)
     correlations[1, 2] = correlations[2, 1] = 0.8
     correlations[1, 3] = correlations[3, 1] = -0.5
     Core.invokelatest(
@@ -117,18 +145,34 @@ end
 # the least size which is stored chunked. So the matrix is read as a lazy array.
 const N_PACKED_ROWS = 2048
 
+# The number of genes and of cells of the packed storage's base data.
+const N_PACKED_ENTRIES = 1024
+
+# The `DAF_PACKED_TARGET_CHUNK_KB` the packed storage is written with. Then a column of each property of its base data
+# (`N_PACKED_ENTRIES` entries) is at least one chunk, so each is stored chunked, as in a large repository, and is read
+# as a lazy array, without writing much data.
+const PACKED_CHUNK_KB = 1
+
 # Write the data into a files repository in the `directory`, with packed (chunked and compressed) properties, and return
-# how to open it to be written to. The base data is too small to be chunked. So this adds a `values` matrix per `row`
-# per `column`, which is large enough.
+# how to open it to be written to. Its base data has larger axes than the other storages, so that each property is
+# chunked. It also has a `values` matrix per `row` per `column`, which is chunked at the default chunk size.
 function packed_storage(directory::AbstractString)::Function
     path = joinpath(directory, "packed")
     memory = Core.invokelatest(MemoryDaf; name = "memory")
-    write_base_data(memory)
+    genes = vcat(GENES, String["G$(index)" for index in (length(GENES) + 1):N_PACKED_ENTRIES])
+    cells = vcat(CELLS, String["C$(index)" for index in (length(CELLS) + 1):N_PACKED_ENTRIES])
+    write_base_data(memory; genes, cells)
     Core.invokelatest(add_axis!, memory, "row", String["R$(index)" for index in 1:N_PACKED_ROWS])
     Core.invokelatest(add_axis!, memory, "column", ["C"])
     Core.invokelatest(set_matrix!, memory, "row", "column", "values", ones(Float32, N_PACKED_ROWS, 1))
     files = Core.invokelatest(FilesDaf, path, "w"; name = "packed")
-    Core.invokelatest(copy_all!; destination = files, source = memory, relayout = false, packed = true)
+    target_chunk_kb = PackedFormat.DAF_PACKED_TARGET_CHUNK_KB
+    PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = PACKED_CHUNK_KB
+    try
+        Core.invokelatest(copy_all!; destination = files, source = memory, relayout = false, packed = true)
+    finally
+        PackedFormat.DAF_PACKED_TARGET_CHUNK_KB = target_chunk_kb
+    end
     return () -> Core.invokelatest(FilesDaf, path, "r+"; name = "packed")
 end
 
@@ -362,6 +406,24 @@ Base.@nospecializeinfer function new_files(@nospecialize(daf::DafWriter), name::
     return Core.invokelatest(FilesDaf, path, "w"; name)
 end
 
+# Copy all of the `daf`, through a view, into a new packed files repository of only some of its cells, as the focus step
+# of a metacells pipeline copies its data. This reads each property of a packed `daf` through its lazy arrays.
+Base.@nospecializeinfer function copy_all_into_cells_subset(@nospecialize(daf::DafWriter))::Nothing
+    destination = new_files(daf, "cells_subset")
+    Core.invokelatest(add_axis!, destination, "gene", Core.invokelatest(axis_vector, daf, "gene"))
+    n_cells = Core.invokelatest(axis_length, daf, "cell")
+    Core.invokelatest(add_axis!, destination, "cell", Core.invokelatest(axis_entries, daf, "cell", 1:2:n_cells))
+    Core.invokelatest(
+        copy_all!;
+        source = Core.invokelatest(viewer, daf; name = "view"),
+        destination,
+        insist = false,
+        relayout = false,
+        packed = true,
+    )
+    return nothing
+end
+
 # The calls of a pipeline step, by name, between the chain it reads from and the chain it writes to.
 const STEPS = Pair{String, Function}[
     "complete_chain" => daf -> Core.invokelatest(
@@ -421,9 +483,9 @@ const STEPS = Pair{String, Function}[
     ),
 ]
 
-# The cases the workload covers. Each write is made on each writable storage, and each read on each storage except the
-# packed one. Each step call is made on the chain of files repositories opened to be written to. To cover a new case
-# (e.g. one a user's compile report shows), add a line to `WRITES`, `READS` or `STEPS`.
+# The cases the workload covers. Each write is made on each writable storage, and each read on each storage. Each step
+# call is made on the chain of files repositories opened to be written to. To cover a new case (e.g. one a user's
+# compile report shows), add a line to `WRITES`, `READS` or `STEPS`.
 const COMPILE_CASES = vcat(
     CompileCase[
         CompileCase("$(name).$(storage)", storage, call) for storage in ("memory", "files", "write_chain") for
@@ -431,10 +493,11 @@ const COMPILE_CASES = vcat(
     ],
     CompileCase[
         CompileCase("$(name).$(storage)", storage, call) for
-        storage in ("memory", "files", "files_chain", "write_chain") for (name, call) in READS
+        storage in ("memory", "files", "files_chain", "write_chain", "packed") for (name, call) in READS
     ],
     CompileCase[CompileCase("$(name).write_chain", "write_chain", call) for (name, call) in STEPS],
     CompileCase[CompileCase("get_matrix_then_empty_cache.packed", "packed", get_matrix_then_empty_cache)],
+    CompileCase[CompileCase("copy_all_into_cells_subset.packed", "packed", copy_all_into_cells_subset)],
 )
 
 # Run every compile case, each on its storage variant of the data, in a temporary directory. This runs when the package
