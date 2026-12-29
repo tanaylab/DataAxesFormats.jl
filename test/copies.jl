@@ -1629,6 +1629,92 @@ nested_test("copies") do
         end
     end
 
+    # A sparse matrix copied to a subset of its columns is streamed: its columns are read by the column readers and
+    # written one at a time, instead of first gathering all of them in memory.
+    nested_test("sparse_columns_subset") do
+        n_genes = 1000
+        n_cells = 2000
+        gene_names = ["g$(index)" for index in 1:n_genes]
+        cell_names = ["c$(index)" for index in 1:n_cells]
+        gene_index_per_stored = Int[]
+        cell_index_per_stored = Int[]
+        for cell_index in 1:n_cells
+            for gene_index in 1:n_genes
+                if (gene_index + cell_index) % 10 == 0
+                    push!(gene_index_per_stored, gene_index)
+                    push!(cell_index_per_stored, cell_index)
+                end
+            end
+        end
+        umis = sparse(
+            gene_index_per_stored,
+            cell_index_per_stored,
+            Float32.(gene_index_per_stored .+ cell_index_per_stored),
+            n_genes,
+            n_cells,
+        )
+        subset_cell_indices = collect(2:2:n_cells)
+        expected = umis[:, subset_cell_indices]
+
+        mktempdir() do path
+            function new_daf(
+                kind::AbstractString,
+                name::AbstractString,
+                cells::AbstractVector{<:AbstractString},
+            )::DafWriter
+                daf = if kind == "memory"
+                    MemoryDaf(; name)
+                else
+                    FilesDaf(joinpath(path, name), "w+"; name, packed = kind == "packed")
+                end
+                add_axis!(daf, "gene", gene_names)
+                add_axis!(daf, "cell", cells)
+                return daf
+            end
+
+            function copy_umis(from::DafReader, into::DafWriter)::Nothing
+                return copy_matrix!(;
+                    source = from,
+                    destination = into,
+                    rows_axis = "gene",
+                    columns_axis = "cell",
+                    name = "UMIs",
+                    relayout = false,
+                    overwrite = true,
+                )
+            end
+
+            for source_kind in ("memory", "flat", "packed")
+                nested_test(source_kind) do
+                    from = new_daf(source_kind, "source.$(source_kind)", cell_names)
+                    set_matrix!(from, "gene", "cell", "UMIs", umis; relayout = false)
+                    for destination_kind in ("memory", "flat", "packed")
+                        nested_test(destination_kind) do
+                            into = new_daf(
+                                destination_kind,
+                                "destination.$(source_kind).$(destination_kind)",
+                                cell_names[subset_cell_indices],
+                            )
+                            @test copy_umis(from, into) === nothing
+                            copied = get_matrix(into, "gene", "cell", "UMIs"; relayout = false).array
+                            @test issparse(copied)
+                            @test SparseArrays.indtype(copied) == Int
+                            @test copied == expected
+                            if source_kind == "flat" && destination_kind == "flat"
+                                # The second copy overwrites the first, so it is the third that compiles nothing. The
+                                # stored values of the subset take 1.2 MB, which gathering them would allocate.
+                                copy_umis(from, into)
+                                n_bytes = @allocated copy_umis(from, into)
+                                @test n_bytes < 1_000_000
+                            end
+                        end
+                    end
+                end
+            end
+            return nothing
+        end
+    end
+
     # A copy keeps the packing of each source property, unless `packed` overrides it. A value filled from the `default`
     # gets the packing default of the destination. With a 1 KB threshold, the 512 cells (2 KB) and the 300 genes
     # (1.2 KB) of a column of either layout clear it.

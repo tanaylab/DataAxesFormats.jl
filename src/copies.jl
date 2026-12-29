@@ -40,6 +40,7 @@ import ..Formats.begin_data_read_lock
 import ..Formats.begin_data_write_lock
 import ..Formats.end_data_read_lock
 import ..Formats.end_data_write_lock
+import ..LazySparse.n_stored_in_columns
 import ..Readers.stored_base_daf_links
 import ..Writers.relocated_base_daf_links
 import ..Writers.write_base_daf_links!
@@ -599,14 +600,26 @@ Base.@nospecializeinfer function locked_copy_matrix!(;
     end
 
     # An axis whose destination is a subset of the source's is reduced to it first. An axis whose source is a subset of
-    # the destination's is embedded below.
+    # the destination's is embedded below. A sparse matrix reduced only in its columns, into the same rows, becomes a
+    # view of these columns, which is streamed into the destination below. So its columns are read by the column readers
+    # in parallel, and written one at a time, instead of first gathering all of them in memory.
     is_rows_reduced = rows_relation.kind == :destination_is_subset
     is_columns_reduced = columns_relation.kind == :destination_is_subset
+    is_columns_view = false
     if is_rows_reduced || is_columns_reduced
         if !is_columns_reduced
             value = gathered_rows(parent(value), source_indices(rows_relation))
         elseif !is_rows_reduced
-            value = parent(value)[:, source_indices(columns_relation)]
+            sparse_value = canonical_array(parent(value))
+            if rows_relation.kind == :same &&
+               sparse_value isa SparseArrays.AbstractSparseMatrixCSC &&
+               major_axis(parent(value)) == Columns &&
+               !(eltype !== nothing && eltype <: AbstractString)
+                value = view(sparse_value, :, source_indices(columns_relation))
+                is_columns_view = true
+            else
+                value = parent(value)[:, source_indices(columns_relation)]
+            end
         else
             value = parent(value)[source_indices(rows_relation), source_indices(columns_relation)]
         end
@@ -626,7 +639,7 @@ Base.@nospecializeinfer function locked_copy_matrix!(;
     copied_relayout = relayout
 
     if rows_relation.kind == :same && columns_relation.kind == :same
-        if Base.eltype(copied_value) == concrete_eltype || concrete_eltype <: AbstractString
+        if !is_columns_view && (Base.eltype(copied_value) == concrete_eltype || concrete_eltype <: AbstractString)
             set_matrix!(
                 destination,
                 rows_reaxis,
@@ -638,14 +651,15 @@ Base.@nospecializeinfer function locked_copy_matrix!(;
                 packed,
             )
         else
-            if issparse(copied_value)
+            if is_columns_view || issparse(copied_value)
                 empty_sparse_matrix!(
                     destination,
                     rows_reaxis,
                     columns_reaxis,
                     rename,
                     concrete_eltype,
-                    nnz(copied_value);
+                    n_stored_values(copied_value, is_columns_view),
+                    is_columns_view ? SparseArrays.indtype(parent(copied_value)) : nothing;
                     overwrite,
                     relayout = copied_relayout,
                     packed,
@@ -1517,6 +1531,17 @@ function fill_columns!(
         return nothing
     end
     return nothing
+end
+
+# The number of stored values of a sparse `value`. For a view of some columns of a sparse matrix, this is read from the
+# `colptr` of its parent, without reading its stored values. The copy of such a view keeps the index type of its parent,
+# as a copy of the gathered columns did.
+function n_stored_values(value::AbstractMatrix, is_columns_view::Bool)::Int
+    if is_columns_view
+        return n_stored_in_columns(SparseArrays.getcolptr(parent(value)), parentindices(value)[2])
+    else
+        return nnz(value)
+    end
 end
 
 function new_name(rename::Maybe{AbstractString}, name::AbstractString)::AbstractString
