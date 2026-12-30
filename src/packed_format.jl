@@ -2322,13 +2322,70 @@ function resident_bytes_as_vector(bytes::AbstractVector{UInt8})::Vector{UInt8}
     return bytes_as_vector(plain_array(bytes)::AbstractVector{UInt8})
 end
 
-# The lines of the text in the `bytes`, each ending with a newline. The bytes are made resident first (see
-# `plain_array`), so splitting them doesn't wait for their pages one at a time.
-function text_lines(bytes::Vector{UInt8})::AbstractVector{<:AbstractString}
-    lines = split(StringView(plain_array(bytes)::Vector{UInt8}), "\n")
-    last_line = pop!(lines)
-    @assert isempty(last_line)
+# The lines of the text in the `bytes`, each ending with a newline. The text is split in parallel, in pieces of
+# `piece_bytes`: a first pass counts the newlines of each piece, and a second fills the lines whose newlines are in it.
+function text_lines(
+    bytes::Vector{UInt8};
+    piece_bytes::Integer = MEMORY_PIECE_BYTES,
+)::Vector{SubString{StringView{Vector{UInt8}}}}
+    n_bytes = length(bytes)
+    @assert n_bytes == 0 || bytes[n_bytes] == UInt8('\n')
+    n_pieces = cld(n_bytes, piece_bytes)
+
+    n_lines_per_piece = zeros(Int, n_pieces)
+    last_newline_per_piece = zeros(Int, n_pieces)
+    parallel_loop_wo_rng(1:n_pieces; name = "text_lines.count") do piece_index
+        piece_end = min(piece_index * piece_bytes, n_bytes)
+        n_lines = 0
+        last_newline = 0
+        newline = next_newline(bytes, (piece_index - 1) * piece_bytes + 1, piece_end)
+        while newline > 0
+            n_lines += 1
+            last_newline = newline
+            newline = next_newline(bytes, newline + 1, piece_end)
+        end
+        n_lines_per_piece[piece_index] = n_lines
+        last_newline_per_piece[piece_index] = last_newline
+        return nothing
+    end
+
+    first_line_per_piece = Vector{Int}(undef, n_pieces)
+    first_line_start_per_piece = Vector{Int}(undef, n_pieces)
+    n_lines_before = 0
+    last_newline_before = 0
+    for piece_index in 1:n_pieces
+        first_line_per_piece[piece_index] = n_lines_before + 1
+        first_line_start_per_piece[piece_index] = last_newline_before + 1
+        n_lines_before += n_lines_per_piece[piece_index]
+        last_newline_before = max(last_newline_before, last_newline_per_piece[piece_index])
+    end
+
+    text = StringView(bytes)
+    lines = Vector{SubString{StringView{Vector{UInt8}}}}(undef, n_lines_before)
+    parallel_loop_wo_rng(1:n_pieces; name = "text_lines.split") do piece_index
+        piece_end = min(piece_index * piece_bytes, n_bytes)
+        line_index = first_line_per_piece[piece_index]
+        line_start = first_line_start_per_piece[piece_index]
+        newline = next_newline(bytes, (piece_index - 1) * piece_bytes + 1, piece_end)
+        while newline > 0
+            lines[line_index] = SubString(text, line_start, prevind(text, newline))
+            line_index += 1
+            line_start = newline + 1
+            newline = next_newline(bytes, line_start, piece_end)
+        end
+        return nothing
+    end
     return lines
+end
+
+# The position of the first newline of the `bytes` from `first_position` through `last_position`, or 0 if there is none.
+function next_newline(bytes::Vector{UInt8}, first_position::Integer, last_position::Integer)::Int
+    newline = findnext(isequal(UInt8('\n')), bytes, first_position)
+    if newline === nothing || newline > last_position
+        return 0
+    else
+        return newline
+    end
 end
 
 # Reconstruct the [`PackedCodec`](@ref) recorded in a packed-property descriptor (JSON sidecar for

@@ -330,15 +330,22 @@ nested_test("memory_mappings") do
             return nothing
         end
 
-        # Text is made resident before it is split into lines.
-        nested_test("resident_text_lines") do
+        # Text is split into the same lines in any pieces, with empty lines, lines across pieces and a newline at the
+        # end of a piece.
+        nested_test("text_lines") do
             names = ["name_$(index)" for index in 1:50_000]
-            mapped = mapped_cold_file(joinpath(path, "lines.txt"), Vector{UInt8}(join(names, "\n") * "\n"))
-            with_small_prefetch_pieces() do
-                @test DataAxesFormats.PackedFormat.text_lines(mapped) == names
-                @test is_resident(mapped)
-                return nothing
+            names[7] = ""
+            names[8] = ""
+            names[100] = repeat("x", 50)
+            names[200] = "\u00e4"
+            names[201] = "na\u00efve_\u00e4"
+            text = Vector{UInt8}(join(names, "\n") * "\n")
+            for piece_bytes in (1, 3, 11, 12, 1000, length(text), length(text) + 1)
+                @test DataAxesFormats.PackedFormat.text_lines(text; piece_bytes) == names
             end
+            @test DataAxesFormats.PackedFormat.text_lines(text) == names
+            @test isempty(DataAxesFormats.PackedFormat.text_lines(UInt8[]; piece_bytes = 3))
+            @test DataAxesFormats.PackedFormat.text_lines(Vector{UInt8}("\n\n"); piece_bytes = 1) == ["", ""]
             return nothing
         end
     end
