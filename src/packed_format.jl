@@ -1168,14 +1168,14 @@ function ChunkedArray{T, N}(
 end
 
 # The encoded bytes of the chunks which hold the `entry_range` (in storage order) of a `ChunkedArray` read from a buffer
-# (a mapped shard file), as views of the buffer. The bytes of chunks which follow each other in the buffer (up to a ZIP
-# entry header between them) are one view. An array read by any other means has no memory to name.
+# (a mapped shard file), as memory of the buffer. The bytes of chunks which follow each other in the buffer (up to a ZIP
+# entry header between them) are one piece. An array read by any other means has no memory to name.
 function TanayLabUtilities.MemoryMappings.stored_entries_memory(
     array::ChunkedArray,
     entry_range::AbstractUnitRange{<:Integer},
-)::Vector{AbstractVector}
+)::Vector{StoredMemory}
     chunk_reader = array.chunk_reader
-    memory = AbstractVector[]
+    memory = StoredMemory[]
     if !isempty(entry_range) && chunk_reader isa EncodedChunkReader && chunk_reader.byte_fetcher isa BufferByteFetcher
         chunk_reader.ensure_index()
         push_chunks_memory!(memory, chunk_reader, entry_chunk_coords(array, entry_range))
@@ -1186,7 +1186,7 @@ end
 # Push to the `memory` the encoded bytes of the chunks at the `chunk_coords` read by the `chunk_reader` from its buffer,
 # merging the bytes of chunks which follow each other in the buffer.
 function push_chunks_memory!(
-    memory::Vector{AbstractVector},
+    memory::Vector{StoredMemory},
     chunk_reader::EncodedChunkReader,
     chunk_coords::CartesianIndices,
 )::Nothing
@@ -1201,7 +1201,10 @@ function push_chunks_memory!(
                 end_offset = chunk_end_offset
             else
                 if first_offset >= 0
-                    push!(memory, view(buffer, (first_offset + 1):end_offset))
+                    push!(
+                        memory,
+                        StoredMemory(Ptr{UInt8}(pointer(buffer, first_offset + 1)), end_offset - first_offset),
+                    )
                 end
                 first_offset = offset
                 end_offset = chunk_end_offset
@@ -1209,12 +1212,12 @@ function push_chunks_memory!(
         end
     end
     if first_offset >= 0
-        push!(memory, view(buffer, (first_offset + 1):end_offset))
+        push!(memory, StoredMemory(Ptr{UInt8}(pointer(buffer, first_offset + 1)), end_offset - first_offset))
     end
     return nothing
 end
 
-# The most bytes between the encoded bytes of two chunks for `stored_entries_memory` to name them as one view. This is
+# The most bytes between the encoded bytes of two chunks for `stored_entries_memory` to name them as one piece. This is
 # more than a ZIP entry header with its name.
 const MAX_MERGED_GAP_BYTES = 4096
 

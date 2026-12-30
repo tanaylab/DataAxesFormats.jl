@@ -60,7 +60,8 @@ nested_test("memory_mappings") do
                             @test isempty(memory)
                         else
                             @test !isempty(memory)
-                            @test sum(length, stored_entries_memory(matrix, 1:10)) < sum(length, memory)
+                            @test sum(piece -> piece.n_bytes, stored_entries_memory(matrix, 1:10)) <
+                                  sum(piece -> piece.n_bytes, memory)
                         end
                         with_stored_entries_prefetch(matrix) do prefetch
                             wait_for_stored_entries(prefetch, n_entries)
@@ -250,8 +251,8 @@ nested_test("memory_mappings") do
             )
             memory = stored_entries_memory(array, 5:35)
             @test length(memory) == 4
-            @test all(length(chunk_memory) == 100 for chunk_memory in memory)
-            @test pointer(memory[2]) == pointer(buffer, 10_001)
+            @test all(chunk_memory.n_bytes == 100 for chunk_memory in memory)
+            @test memory[2].address == pointer(buffer, 10_001)
             return nothing
         end
 

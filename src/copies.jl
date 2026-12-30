@@ -1566,7 +1566,12 @@ function converted_elements(convert_element::Function, ::Type{T}, value::NamedAr
 end
 
 function converted_elements(convert_element::Function, ::Type{T}, value::AbstractArray)::Array{T} where {T}
-    return T[convert_element(element) for element in plain_array(value)]
+    return Core.invokelatest(converted_plain_elements, convert_element, T, plain_array(value))::Array{T}
+end
+
+# The `convert_element` of each of the elements of the `plain_value`, compiled for its type (see `converted_elements`).
+function converted_plain_elements(convert_element::F, ::Type{T}, plain_value::AbstractArray)::Array{T} where {F, T}
+    return T[convert_element(element) for element in plain_value]
 end
 
 function target_types(type::Type)::Tuple{Type, Type}

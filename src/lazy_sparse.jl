@@ -288,7 +288,7 @@ end
 function TanayLabUtilities.MemoryMappings.stored_entries_memory(
     matrix::LazySparseMatrix,
     entry_range::AbstractUnitRange{<:Integer},
-)::Vector{AbstractVector}
+)::Vector{StoredMemory}
     return vcat(
         source_entries_memory(matrix.rowval_source, entry_range),
         source_entries_memory(matrix.nzval_source, entry_range),
@@ -297,10 +297,7 @@ end
 
 # The memory of the `entry_range` of a component `source` (see `stored_entries_memory`). The type of a source isn't
 # known where it is used, so this is a barrier, compiled in this package for each type of source.
-function source_entries_memory(
-    source::AbstractVector,
-    entry_range::AbstractUnitRange{<:Integer},
-)::Vector{AbstractVector}
+function source_entries_memory(source::AbstractVector, entry_range::AbstractUnitRange{<:Integer})::Vector{StoredMemory}
     return stored_entries_memory(source, entry_range)
 end
 

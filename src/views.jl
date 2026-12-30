@@ -1391,9 +1391,9 @@ function prepare_query(
         return maybe_query
     else
         @assert maybe_query isa AbstractString
-        query_string = String(strip(maybe_query))
+        query_string = String(strip(maybe_query))::String
         if query_string == "="
-            query_string = String(strip(name))
+            query_string = String(strip(name))::String
         end
         return parse_query(query_string, operand_only)
     end
