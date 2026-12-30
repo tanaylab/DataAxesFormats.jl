@@ -21,6 +21,44 @@ function vector_cache_group(daf::DafReader, name::AbstractString)::CacheGroup
     return daf.internal.cache[DataAxesFormats.Formats.vector_cache_key("cell", name)].cache_group
 end
 
+# Whether all the pages of the `bytes` are resident.
+function is_resident(bytes::AbstractVector{UInt8})::Bool
+    return GC.@preserve bytes TanayLabUtilities.MemoryMappings.is_memory_resident(
+        StoredMemory(Ptr{UInt8}(pointer(bytes)), length(bytes)),
+    )
+end
+
+# Whether none of the pages of the `bytes` are resident.
+function is_not_resident(bytes::AbstractVector{UInt8})::Bool
+    page_bytes = Int(ccall(:getpagesize, Cint, ()))
+    return all(1:page_bytes:length(bytes)) do offset
+        return !is_resident(view(bytes, offset:offset))
+    end
+end
+
+# A new file at the `path` with the `bytes`, written to the disk and dropped from the page cache, mapped to memory.
+function mapped_cold_file(path::AbstractString, bytes::Vector{UInt8})::Vector{UInt8}
+    open(path, "w") do io
+        write(io, bytes)
+        flush(io)
+        @assert ccall(:fsync, Cint, (Cint,), fd(io)) == 0
+        @assert ccall(:posix_fadvise, Cint, (Cint, Int64, Int64, Cint), fd(io), 0, 0, 4) == 0  # POSIX_FADV_DONTNEED
+        return nothing
+    end
+    return mmap_with_small_pages(path, Vector{UInt8})
+end
+
+# Run the `action` with prefetch pieces of 16 KB.
+function with_small_prefetch_pieces(action::Function)::Nothing
+    TanayLabUtilities.MemoryMappings.PREFETCH_SIZES_OVERRIDE[] = (16 * 1024, 4)
+    try
+        action()
+    finally
+        TanayLabUtilities.MemoryMappings.PREFETCH_SIZES_OVERRIDE[] = nothing
+    end
+    return nothing
+end
+
 # Every flat format maps its vectors and matrices through `mmap_with_small_pages`.
 nested_test("memory_mappings") do
     mktempdir() do path
@@ -273,6 +311,34 @@ nested_test("memory_mappings") do
             set_vector!(daf, "cell", "score", Float64.(1:1000))
             daf = ZipDaf(zip_path, "r"; name = "zip_read_only!")
             @test is_mapped_with_small_pages(get_vector(daf, "cell", "score"))
+            return nothing
+        end
+
+        # An index read serially is made resident first, and only its own bytes.
+        nested_test("resident_index_bytes") do
+            mapped = mapped_cold_file(joinpath(path, "index.bin"), rand(Random.MersenneTwister(123), UInt8, 1 << 20))
+            index_bytes = view(mapped, (256 * 1024 + 1):(768 * 1024))
+            @test is_not_resident(mapped)
+            with_small_prefetch_pieces() do
+                index_vector = DataAxesFormats.PackedFormat.resident_bytes_as_vector(index_bytes)
+                @test index_vector == index_bytes
+                @test pointer(index_vector) == pointer(index_bytes)
+                @test is_resident(index_bytes)
+                return nothing
+            end
+            @test is_not_resident(view(mapped, (896 * 1024 + 1):(1024 * 1024)))
+            return nothing
+        end
+
+        # Text is made resident before it is split into lines.
+        nested_test("resident_text_lines") do
+            names = ["name_$(index)" for index in 1:50_000]
+            mapped = mapped_cold_file(joinpath(path, "lines.txt"), Vector{UInt8}(join(names, "\n") * "\n"))
+            with_small_prefetch_pieces() do
+                @test DataAxesFormats.PackedFormat.text_lines(mapped) == names
+                @test is_resident(mapped)
+                return nothing
+            end
             return nothing
         end
     end

@@ -105,7 +105,6 @@ using ..Writers
 using DiskArrays
 using JSON
 using SparseArrays
-using StringViews
 using TanayLabUtilities
 using ZipArchives
 
@@ -118,6 +117,7 @@ import ..MmapZipStores.mark_reservation!
 import ..MmapZipStores.roll_back_reservation!
 import ..Operations.DTYPE_BY_NAME
 import ..PackedFormat.ChunkedArray
+import ..PackedFormat.text_lines
 import ..PackedFormat.chunks_for
 import ..PackedFormat.dense_array_json_bytes
 import ..PackedFormat.eltype_for_descriptor
@@ -539,7 +539,7 @@ end
 # Return the raw bytes of an entry, prefering a zero-copy memory-mapped view (returned with
 # `MappedData`) when the entry is stored uncompressed at an aligned offset; otherwise returning
 # a decoded in-memory copy (returned with `MemoryData`).
-function read_entry_raw_bytes(zip_daf::ZipDaf, key::AbstractString)::Tuple{AbstractVector{UInt8}, Formats.CacheGroup}
+function read_entry_raw_bytes(zip_daf::ZipDaf, key::AbstractString)::Tuple{Vector{UInt8}, Formats.CacheGroup}
     byte_count = Int(entry_byte_size(zip_daf, key))
     mapped_bytes = try_mmap_entry_as(zip_daf.store, key, UInt8, byte_count)
     if mapped_bytes !== nothing
@@ -562,19 +562,14 @@ function owned_entry_bytes(zip_daf::ZipDaf, key::AbstractString)::Vector{UInt8}
     end
 end
 
-# Read the contents of a `.txt` / `.nztxt` entry as one `SubString` per line. Mirrors
-# `FilesFormat.file_lines` but draws bytes from the archive
-# rather than the filesystem.
+# Read the contents of a `.txt` / `.nztxt` entry as one `SubString` per line (see `text_lines`), as
+# `FilesFormat.file_lines` does for a file.
 function read_entry_lines(
     zip_daf::ZipDaf,
     key::AbstractString,
 )::Tuple{AbstractVector{<:AbstractString}, Formats.CacheGroup}
     raw_bytes, cache_group = read_entry_raw_bytes(zip_daf, key)
-    text = StringView(raw_bytes)
-    lines = split(text, '\n')
-    last_line = pop!(lines)
-    @assert isempty(last_line)
-    return (lines, cache_group)
+    return (text_lines(raw_bytes), cache_group)
 end
 
 # Wrap an entry's bytes as a `Vector{T}` of length `element_count`. Returns `(vector, cache_group)`. The vector keeps

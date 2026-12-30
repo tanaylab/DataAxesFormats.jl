@@ -2019,7 +2019,11 @@ function PackedDenseArray(
         else
             byte_fetcher(0, index_size)
         end
-        return Zarr.Codecs.V3Codecs.decode_shard_index(bytes_as_vector(index_bytes), chunks_per_shard, sharding_codec)
+        return Zarr.Codecs.V3Codecs.decode_shard_index(
+            resident_bytes_as_vector(index_bytes),
+            chunks_per_shard,
+            sharding_codec,
+        )
     end
 
     function ensure_index()::Nothing
@@ -2100,7 +2104,7 @@ function ZipShardArray(
         # A concrete `Vector{UInt8}` keeps every `chunk_byte_range`'s `parse_zip_central_directory_entry` calls
         # type-stable. An abstract container boxes every `getindex` (measured ~1800x slowdown + N allocations per read
         # on the hot path).
-        return bytes_as_vector(byte_fetcher(Int(cd_offset), Int(prod(chunks_per_shard) * cd_entry_size)))
+        return resident_bytes_as_vector(byte_fetcher(Int(cd_offset), Int(prod(chunks_per_shard) * cd_entry_size)))
     end
 
     function ensure_index()::Nothing
@@ -2309,6 +2313,22 @@ end
 
 function bytes_as_vector(bytes::AbstractVector{UInt8})::Vector{UInt8}
     return reinterpreted_array(UInt8, bytes, length(bytes))
+end
+
+# The `bytes` of an index which is read serially (a ZIP central directory or a Zarr shard index) as a `Vector{UInt8}`
+# (see [`bytes_as_vector`](@ref)), made resident first (see `plain_array`), so its reads don't wait for its pages one at
+# a time.
+function resident_bytes_as_vector(bytes::AbstractVector{UInt8})::Vector{UInt8}
+    return bytes_as_vector(plain_array(bytes)::AbstractVector{UInt8})
+end
+
+# The lines of the text in the `bytes`, each ending with a newline. The bytes are made resident first (see
+# `plain_array`), so splitting them doesn't wait for their pages one at a time.
+function text_lines(bytes::Vector{UInt8})::AbstractVector{<:AbstractString}
+    lines = split(StringView(plain_array(bytes)::Vector{UInt8}), "\n")
+    last_line = pop!(lines)
+    @assert isempty(last_line)
+    return lines
 end
 
 # Reconstruct the [`PackedCodec`](@ref) recorded in a packed-property descriptor (JSON sidecar for

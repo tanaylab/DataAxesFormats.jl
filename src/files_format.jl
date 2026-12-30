@@ -223,7 +223,6 @@ using ProgressMeter
 
 import ProgressMeter.AbstractProgress
 using SparseArrays
-using StringViews
 using TanayLabUtilities
 
 import ..Formats
@@ -246,6 +245,7 @@ import ..PackedFormat.packed_array_json_bytes
 import ..PackedFormat.packed_can_stream_concurrently
 import ..PackedFormat.packed_entry_size
 import ..PackedFormat.packed_finalize_entry!
+import ..PackedFormat.text_lines
 import ..PackedFormat.packed_format_filled_empty_dense_matrix!
 import ..PackedFormat.packed_format_filled_empty_dense_vector!
 import ..PackedFormat.packed_format_filled_empty_sparse_matrix!
@@ -1191,14 +1191,6 @@ function file_lines(
             return (text_lines(read_file_with_cached_pages(path, Vector{UInt8}, size)), Formats.MemoryData)
         end
     end
-end
-
-# The lines of the text in the `bytes`, each ending with a newline.
-function text_lines(bytes::Vector{UInt8})::AbstractVector{<:AbstractString}
-    lines = split(StringView(bytes), "\n")
-    last_line = pop!(lines)
-    @assert isempty(last_line)
-    return lines
 end
 
 # The array of `dims` elements in the file at the `path`, and its cache group. It is memory-mapped, unless the file is
